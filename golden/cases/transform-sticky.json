@@ -1,0 +1,319 @@
+{
+  "description": "sticky notes: corner/side resize (layout fit, bound arrow follows), multi resize, stroke color ink sync with the label, background on the label goes to the note, font size sets the ceiling, text edit grows the note",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "N",
+        "type": "stickynote",
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 200,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffec99",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a1",
+        "seed": 5001,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "nl",
+            "type": "text"
+          },
+          {
+            "id": "na",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "baseHeight": 200
+      },
+      {
+        "id": "nl",
+        "type": "text",
+        "x": 16,
+        "y": 87.5,
+        "width": 168,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a2",
+        "seed": 5002,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "remember the milk",
+        "originalText": "remember the milk",
+        "textAlign": "center",
+        "verticalAlign": "middle",
+        "containerId": "N",
+        "lineHeight": 1.25,
+        "autoResize": true,
+        "baseFontSize": 20
+      },
+      {
+        "id": "R",
+        "type": "rectangle",
+        "x": 400,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 3
+        },
+        "index": "a3",
+        "seed": 5003,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "na",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "na",
+        "type": "arrow",
+        "x": 205,
+        "y": 100,
+        "width": 190,
+        "height": 50,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 2
+        },
+        "index": "a4",
+        "seed": 5004,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            190,
+            -50
+          ]
+        ],
+        "startBinding": {
+          "elementId": "N",
+          "fixedPoint": [
+            0.5001,
+            0.5001
+          ],
+          "mode": "orbit"
+        },
+        "endBinding": {
+          "elementId": "R",
+          "fixedPoint": [
+            0.5001,
+            0.5001
+          ],
+          "mode": "orbit"
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "N2",
+        "type": "stickynote",
+        "x": 0,
+        "y": 400,
+        "width": 150,
+        "height": 150,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffec99",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a5",
+        "seed": 5005,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "baseHeight": 150
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "N"
+      ],
+      "handle": "se",
+      "pointer": [
+        150,
+        120
+      ],
+      "keepAspectRatio": true
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "N"
+      ],
+      "handle": "e",
+      "pointer": [
+        320,
+        100
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "N"
+      ],
+      "handle": "s",
+      "pointer": [
+        100,
+        60
+      ]
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeStrokeColor",
+      "ids": [
+        "N"
+      ],
+      "value": {
+        "color": "#e03131"
+      }
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeStrokeColor",
+      "ids": [],
+      "editingTextId": "nl",
+      "value": {
+        "color": "transparent"
+      }
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeBackgroundColor",
+      "ids": [],
+      "editingTextId": "nl",
+      "value": {
+        "color": "#b2f2bb"
+      }
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeBackgroundColor",
+      "ids": [
+        "N2"
+      ],
+      "value": {
+        "color": "transparent"
+      }
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeFontSize",
+      "ids": [
+        "N"
+      ],
+      "value": 36
+    },
+    {
+      "op": "updateText",
+      "id": "nl",
+      "text": "remember the milk and the bread and the butter and the jam"
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "N",
+        "R"
+      ],
+      "handle": "se",
+      "pointer": [
+        700,
+        500
+      ]
+    }
+  ]
+}

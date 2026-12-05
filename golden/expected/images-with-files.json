@@ -1,0 +1,192 @@
+{
+  "description": "image elements: status/scale/crop defaults, files map passed through restore untouched (including a file only referenced by a deleted image)",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "restore",
+      "elements": [
+        {
+          "id": "img1",
+          "type": "image",
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a0",
+          "seed": 1028,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "fileId": "f1",
+          "status": "saved",
+          "scale": [
+            1,
+            1
+          ],
+          "crop": null
+        },
+        {
+          "id": "img2",
+          "type": "image",
+          "x": 100,
+          "y": 0,
+          "width": 32,
+          "height": 16,
+          "fileId": "f2",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a1",
+          "isDeleted": false,
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "seed": 1,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "status": "pending",
+          "scale": [
+            1,
+            1
+          ],
+          "crop": null
+        },
+        {
+          "id": "img3",
+          "type": "image",
+          "x": 200,
+          "y": 0,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a2",
+          "seed": 1028,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "fileId": "f3",
+          "status": "error",
+          "scale": [
+            -1,
+            1
+          ],
+          "crop": {
+            "x": 10,
+            "y": 10,
+            "width": 30,
+            "height": 30,
+            "naturalWidth": 100,
+            "naturalHeight": 100
+          }
+        },
+        {
+          "id": "img4",
+          "type": "image",
+          "x": 300,
+          "y": 0,
+          "width": 100,
+          "height": 100,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a3",
+          "seed": 1028,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": true,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "fileId": "f4",
+          "status": "pending",
+          "scale": [
+            1,
+            1
+          ],
+          "crop": null
+        }
+      ],
+      "appState": {
+        "gridSize": 20,
+        "gridStep": 5,
+        "gridModeEnabled": false,
+        "viewBackgroundColor": "#ffffff",
+        "lockedMultiSelections": {}
+      },
+      "files": {
+        "f1": {
+          "mimeType": "image/png",
+          "id": "f1",
+          "dataURL": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "created": 1700000000000,
+          "lastRetrieved": 1700000000000
+        },
+        "f2": {
+          "mimeType": "image/svg+xml",
+          "id": "f2",
+          "dataURL": "data:image/svg+xml;base64,PHN2Zy8+",
+          "created": 1700000000001
+        },
+        "f4": {
+          "mimeType": "image/jpeg",
+          "id": "f4",
+          "dataURL": "data:image/jpeg;base64,/9j/",
+          "created": 1,
+          "version": 2
+        }
+      }
+    }
+  ]
+}

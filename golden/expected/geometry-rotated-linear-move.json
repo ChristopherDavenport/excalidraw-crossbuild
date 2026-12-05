@@ -1,0 +1,835 @@
+{
+  "description": "rotated lines/arrows (straight, curved, filled polygon line): moving them uses their rough-curve bounds (common bounds, grid snapping)",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "restore",
+      "elements": [
+        {
+          "id": "ln",
+          "type": "line",
+          "x": 40,
+          "y": 30,
+          "width": 170,
+          "height": 92.4,
+          "angle": 0.6447741904932416,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a0",
+          "seed": 3001,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              67.3,
+              92.4
+            ],
+            [
+              -102.7,
+              52.1
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        },
+        {
+          "id": "ar",
+          "type": "arrow",
+          "x": 220,
+          "y": 80,
+          "width": 130,
+          "height": 40,
+          "angle": 0.3,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 2,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a1",
+          "seed": 3002,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              130,
+              40
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "poly",
+          "type": "line",
+          "x": 400,
+          "y": 200,
+          "width": 60,
+          "height": 70,
+          "angle": -1.1,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "#a5d8ff",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 0,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a2",
+          "seed": 3003,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              60,
+              10
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": true
+        },
+        {
+          "id": "cr",
+          "type": "arrow",
+          "x": 100,
+          "y": 300,
+          "width": 220,
+          "height": 60,
+          "angle": 2.2,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "dashed",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a3",
+          "seed": 3004,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              80,
+              -40
+            ],
+            [
+              160,
+              20
+            ],
+            [
+              220,
+              -10
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        }
+      ],
+      "appState": {
+        "gridSize": 20,
+        "gridStep": 5,
+        "gridModeEnabled": false,
+        "viewBackgroundColor": "#ffffff",
+        "lockedMultiSelections": {}
+      },
+      "files": {}
+    },
+    {
+      "op": "moveElements",
+      "elements": [
+        {
+          "id": "ln",
+          "type": "line",
+          "x": 53.3,
+          "y": 22.9,
+          "width": 170,
+          "height": 92.4,
+          "angle": 0.6447741904932416,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a0",
+          "seed": 3001,
+          "version": 2,
+          "versionNonce": 48271,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              67.3,
+              92.4
+            ],
+            [
+              -102.7,
+              52.1
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        },
+        {
+          "id": "ar",
+          "type": "arrow",
+          "x": 233.3,
+          "y": 72.9,
+          "width": 130,
+          "height": 40,
+          "angle": 0.3,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 2,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a1",
+          "seed": 3002,
+          "version": 2,
+          "versionNonce": 182605793,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              130,
+              40
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "poly",
+          "type": "line",
+          "x": 400,
+          "y": 200,
+          "width": 60,
+          "height": 70,
+          "angle": -1.1,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "#a5d8ff",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 0,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a2",
+          "seed": 3003,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              60,
+              10
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": true
+        },
+        {
+          "id": "cr",
+          "type": "arrow",
+          "x": 100,
+          "y": 300,
+          "width": 220,
+          "height": 60,
+          "angle": 2.2,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "dashed",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a3",
+          "seed": 3004,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              80,
+              -40
+            ],
+            [
+              160,
+              20
+            ],
+            [
+              220,
+              -10
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        }
+      ]
+    },
+    {
+      "op": "moveElements",
+      "elements": [
+        {
+          "id": "ln",
+          "type": "line",
+          "x": 53.3,
+          "y": 22.9,
+          "width": 170,
+          "height": 92.4,
+          "angle": 0.6447741904932416,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a0",
+          "seed": 3001,
+          "version": 2,
+          "versionNonce": 48271,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              67.3,
+              92.4
+            ],
+            [
+              -102.7,
+              52.1
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        },
+        {
+          "id": "ar",
+          "type": "arrow",
+          "x": 233.3,
+          "y": 72.9,
+          "width": 130,
+          "height": 40,
+          "angle": 0.3,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 2,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a1",
+          "seed": 3002,
+          "version": 2,
+          "versionNonce": 182605793,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              130,
+              40
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "poly",
+          "type": "line",
+          "x": 414.80014124491754,
+          "y": 203.0761238374825,
+          "width": 60,
+          "height": 70,
+          "angle": -1.1,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "#a5d8ff",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 0,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a2",
+          "seed": 3003,
+          "version": 2,
+          "versionNonce": 1291342511,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              60,
+              10
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": true
+        },
+        {
+          "id": "cr",
+          "type": "arrow",
+          "x": 100,
+          "y": 300,
+          "width": 220,
+          "height": 60,
+          "angle": 2.2,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "dashed",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a3",
+          "seed": 3004,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              80,
+              -40
+            ],
+            [
+              160,
+              20
+            ],
+            [
+              220,
+              -10
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        }
+      ]
+    },
+    {
+      "op": "moveElements",
+      "elements": [
+        {
+          "id": "ln",
+          "type": "line",
+          "x": 48.982706129833346,
+          "y": 41.66417010568548,
+          "width": 170,
+          "height": 92.4,
+          "angle": 0.6447741904932416,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a0",
+          "seed": 3001,
+          "version": 3,
+          "versionNonce": 1533981633,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              67.3,
+              92.4
+            ],
+            [
+              -102.7,
+              52.1
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        },
+        {
+          "id": "ar",
+          "type": "arrow",
+          "x": 233.3,
+          "y": 72.9,
+          "width": 130,
+          "height": 40,
+          "angle": 0.3,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 2,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a1",
+          "seed": 3002,
+          "version": 2,
+          "versionNonce": 182605793,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              130,
+              40
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "poly",
+          "type": "line",
+          "x": 414.80014124491754,
+          "y": 203.0761238374825,
+          "width": 60,
+          "height": 70,
+          "angle": -1.1,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "#a5d8ff",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 0,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": "a2",
+          "seed": 3003,
+          "version": 2,
+          "versionNonce": 1291342511,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              60,
+              10
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": true
+        },
+        {
+          "id": "cr",
+          "type": "arrow",
+          "x": 95.68270612983335,
+          "y": 318.7641701056855,
+          "width": 220,
+          "height": 60,
+          "angle": 2.2,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "dashed",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": {
+            "type": 2
+          },
+          "index": "a3",
+          "seed": 3004,
+          "version": 2,
+          "versionNonce": 1591223503,
+          "isDeleted": false,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              80,
+              -40
+            ],
+            [
+              160,
+              20
+            ],
+            [
+              220,
+              -10
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        }
+      ]
+    }
+  ]
+}

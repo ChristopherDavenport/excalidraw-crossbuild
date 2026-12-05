@@ -1,0 +1,120 @@
+{
+  "description": "boundElementIds (pre-boundElements format) become arrow entries in boundElements; the arrow carries legacy focus/gap bindings, migrated to fixedPoint/mode",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "box",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#000000",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "seed": 1021,
+        "version": 5,
+        "versionNonce": 1,
+        "isDeleted": false,
+        "updated": 1,
+        "link": null,
+        "boundElementIds": [
+          "arr"
+        ],
+        "strokeSharpness": "sharp"
+      },
+      {
+        "id": "box2",
+        "type": "ellipse",
+        "x": 300,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#000000",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "seed": 1028,
+        "version": 5,
+        "versionNonce": 1,
+        "isDeleted": false,
+        "updated": 1,
+        "link": null,
+        "boundElementIds": [
+          "arr"
+        ],
+        "strokeSharpness": "sharp"
+      },
+      {
+        "id": "arr",
+        "type": "arrow",
+        "x": 105,
+        "y": 50,
+        "width": 190,
+        "height": 0,
+        "angle": 0,
+        "strokeColor": "#000000",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "seed": 1021,
+        "version": 5,
+        "versionNonce": 1,
+        "isDeleted": false,
+        "updated": 1,
+        "link": null,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            190,
+            0
+          ]
+        ],
+        "startBinding": {
+          "elementId": "box",
+          "focus": 0,
+          "gap": 5
+        },
+        "endBinding": {
+          "elementId": "box2",
+          "focus": 0.2,
+          "gap": 5
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "strokeSharpness": "round"
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "description": "legacy text: `font: \"20px Virgil\"` split into fontSize/fontFamily, unknown legacy font name, missing lineHeight detected from height, rawText dropped, missing originalText, non-numeric fontSize, null text, unknown/string font families kept",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "t1",
+        "type": "text",
+        "x": 0,
+        "y": 0,
+        "width": 20,
+        "height": 50,
+        "font": "20px Virgil",
+        "text": "hi",
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      },
+      {
+        "id": "t2",
+        "type": "text",
+        "x": 0,
+        "y": 100,
+        "width": 40,
+        "height": 40,
+        "font": "16px Cascadia",
+        "text": "two\nlines",
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      },
+      {
+        "id": "t3",
+        "type": "text",
+        "x": 0,
+        "y": 200,
+        "width": 40,
+        "height": 30,
+        "font": "30px Comic Sans",
+        "text": "abc",
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      },
+      {
+        "id": "t4",
+        "type": "text",
+        "x": 0,
+        "y": 300,
+        "width": 40,
+        "height": 25,
+        "fontSize": 20,
+        "fontFamily": 1,
+        "text": "raw",
+        "rawText": "raw",
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      },
+      {
+        "id": "t5",
+        "type": "text",
+        "x": 0,
+        "y": 400,
+        "width": 40,
+        "height": "unknown",
+        "fontSize": "big",
+        "fontFamily": 42,
+        "text": "hi",
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      },
+      {
+        "id": "t6",
+        "type": "text",
+        "x": 0,
+        "y": 500,
+        "width": 40,
+        "height": 25,
+        "fontSize": 20,
+        "fontFamily": "google:Roboto",
+        "text": "roboto",
+        "originalText": "roboto",
+        "lineHeight": 1.2,
+        "labelPosition": 3,
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      },
+      {
+        "id": "t7",
+        "type": "text",
+        "x": 0,
+        "y": 600,
+        "width": 40,
+        "height": 25,
+        "fontSize": 20,
+        "text": null,
+        "version": 2,
+        "versionNonce": 3,
+        "seed": 1
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore",
+      "deleteInvisibleElements": false
+    }
+  ]
+}

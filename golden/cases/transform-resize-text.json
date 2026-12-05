@@ -1,0 +1,172 @@
+{
+  "description": "transformElements on free text: e/w wrap (autoResize off), corners and n/s scale the font, rotated text, too small a font is refused",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "t1",
+        "type": "text",
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a1",
+        "seed": 5001,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "hello wide world",
+        "originalText": "hello wide world",
+        "textAlign": "left",
+        "verticalAlign": "top",
+        "containerId": null,
+        "lineHeight": 1.25,
+        "autoResize": true
+      },
+      {
+        "id": "t2",
+        "type": "text",
+        "x": 300,
+        "y": 0,
+        "width": 100,
+        "height": 50,
+        "angle": 0.5,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a2",
+        "seed": 5002,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "two\nlines",
+        "originalText": "two\nlines",
+        "textAlign": "center",
+        "verticalAlign": "top",
+        "containerId": null,
+        "lineHeight": 1.25,
+        "autoResize": true
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t1"
+      ],
+      "handle": "e",
+      "pointer": [
+        90,
+        10
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t1"
+      ],
+      "handle": "w",
+      "pointer": [
+        -40,
+        10
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t1"
+      ],
+      "handle": "se",
+      "pointer": [
+        200,
+        60
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t1"
+      ],
+      "handle": "n",
+      "pointer": [
+        50,
+        -30
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t1"
+      ],
+      "handle": "s",
+      "pointer": [
+        50,
+        0.2
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t2"
+      ],
+      "handle": "nw",
+      "pointer": [
+        280,
+        -30
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "t2"
+      ],
+      "handle": "e",
+      "pointer": [
+        430,
+        40
+      ],
+      "fromCenter": true
+    }
+  ]
+}

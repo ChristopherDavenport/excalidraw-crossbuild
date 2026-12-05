@@ -1,0 +1,135 @@
+{
+  "description": "elements with only id/type/geometry: every base default filled in (version 1, seed 1, fill solid, ...); per-type defaults for text, arrow, freedraw, image, frame, embeddable; a missing id gets a random id; selection elements are dropped; unknown props kept",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "r",
+        "type": "rectangle",
+        "x": 1,
+        "y": 2,
+        "width": 3,
+        "height": 4
+      },
+      {
+        "type": "ellipse",
+        "x": 10,
+        "y": 10,
+        "width": 30,
+        "height": 30
+      },
+      {
+        "id": "sel",
+        "type": "selection",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10
+      },
+      {
+        "id": "t",
+        "type": "text",
+        "x": 0,
+        "y": 50,
+        "width": 30,
+        "height": 25,
+        "text": "abc"
+      },
+      {
+        "id": "a",
+        "type": "arrow",
+        "x": 0,
+        "y": 100,
+        "width": 50,
+        "height": 50,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            50,
+            50
+          ]
+        ]
+      },
+      {
+        "id": "f",
+        "type": "freedraw",
+        "x": 0,
+        "y": 200,
+        "width": 20,
+        "height": 10,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            5
+          ],
+          [
+            20,
+            10
+          ]
+        ]
+      },
+      {
+        "id": "img",
+        "type": "image",
+        "x": 0,
+        "y": 300,
+        "width": 40,
+        "height": 40,
+        "fileId": "file1"
+      },
+      {
+        "id": "frm",
+        "type": "frame",
+        "x": -50,
+        "y": -50,
+        "width": 400,
+        "height": 500
+      },
+      {
+        "id": "emb",
+        "type": "embeddable",
+        "x": 400,
+        "y": 0,
+        "width": 300,
+        "height": 200,
+        "link": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      },
+      {
+        "id": "unk",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 5,
+        "height": 5,
+        "someFutureProp": {
+          "nested": [
+            1,
+            2
+          ]
+        },
+        "customData": {
+          "a": 1
+        }
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    }
+  ]
+}

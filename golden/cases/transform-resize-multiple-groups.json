@@ -1,0 +1,316 @@
+{
+  "description": "transformElements with several elements: a group forces a uniform scale, images flip their scale, an arrow label scales its font, rotated text; flips across both axes",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "G1",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 60,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "g"
+        ],
+        "frameId": null,
+        "roundness": {
+          "type": 3
+        },
+        "index": "a1",
+        "seed": 5001,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "G2",
+        "type": "ellipse",
+        "x": 150,
+        "y": 20,
+        "width": 80,
+        "height": 80,
+        "angle": 0.3,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "g"
+        ],
+        "frameId": null,
+        "roundness": null,
+        "index": "a2",
+        "seed": 5002,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "I",
+        "type": "image",
+        "x": 0,
+        "y": 150,
+        "width": 120,
+        "height": 80,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a3",
+        "seed": 5003,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fileId": "file1",
+        "status": "saved",
+        "scale": [
+          1,
+          1
+        ],
+        "crop": null
+      },
+      {
+        "id": "A",
+        "type": "arrow",
+        "x": 200,
+        "y": 150,
+        "width": 150,
+        "height": 80,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 2
+        },
+        "index": "a4",
+        "seed": 5004,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "al",
+            "type": "text"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            80
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "al",
+        "type": "text",
+        "x": 245,
+        "y": 177.5,
+        "width": 60,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a5",
+        "seed": 5005,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "arw",
+        "originalText": "arw",
+        "textAlign": "center",
+        "verticalAlign": "middle",
+        "containerId": "A",
+        "lineHeight": 1.25,
+        "autoResize": true,
+        "labelPosition": 0.5
+      },
+      {
+        "id": "t",
+        "type": "text",
+        "x": 0,
+        "y": 300,
+        "width": 100,
+        "height": 50,
+        "angle": 0.4,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a6",
+        "seed": 5006,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "rotated\ntext",
+        "originalText": "rotated\ntext",
+        "textAlign": "left",
+        "verticalAlign": "top",
+        "containerId": null,
+        "lineHeight": 1.25,
+        "autoResize": true
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "G1",
+        "G2"
+      ],
+      "handle": "e",
+      "pointer": [
+        300,
+        50
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "I",
+        "A"
+      ],
+      "handle": "ne",
+      "pointer": [
+        -100,
+        400
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "I",
+        "A",
+        "t"
+      ],
+      "handle": "sw",
+      "pointer": [
+        100,
+        100
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A",
+        "t"
+      ],
+      "handle": "w",
+      "pointer": [
+        -50,
+        200
+      ],
+      "keepAspectRatio": true
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "G1",
+        "G2",
+        "I"
+      ],
+      "handle": "n",
+      "pointers": [
+        [
+          100,
+          -50
+        ],
+        [
+          100,
+          400
+        ]
+      ],
+      "fromCenter": true
+    }
+  ]
+}

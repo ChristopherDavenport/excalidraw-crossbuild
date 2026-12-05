@@ -1,0 +1,800 @@
+//! Replays `golden/cases/*.json` and compares every step with the output the
+//! real upstream code produced (`golden/expected/*.json`). See golden/README.md.
+//!
+//! Ops this crate cannot run yet are reported as unsupported; from that point
+//! the runner adopts upstream's state for the step so later ops in the same
+//! case are still checked. Once state has been adopted, PRNG draws are out of
+//! sync with upstream, so `versionNonce` is masked for the rest of the case.
+//!
+//! Run with `cargo test -p excalidraw-core --test golden -- --nocapture` to
+//! see the per-case report. Set `GOLDEN_STRICT=1` to fail on unsupported ops.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use excalidraw_core::env::DeterministicEnv;
+use excalidraw_core::fractional_index::{sync_invalid_indices, sync_moved_indices};
+use excalidraw_core::geometry::{
+    drag_selected_elements, get_selected_element_ids, update_bound_elements,
+};
+use excalidraw_core::model::{Element, JsonMap};
+use excalidraw_core::mutate::{bump_version, mutate_element_json};
+use excalidraw_core::reconcile::{bump_element_versions, reconcile_elements, LocalInProgress};
+use excalidraw_core::restore::{restore_app_state, restore_elements, RestoreOptions};
+use excalidraw_core::text::{
+    element::get_container_element, measurements::TestMeasurer, redraw_text_bounding_box,
+};
+use serde_json::Value;
+use std::collections::HashSet;
+
+/// Steps known to fail because the port is incomplete: (case, step index, reason).
+/// They are reported but don't fail the test. Remove entries as gaps close;
+/// a listed step that passes is reported so the entry can be dropped.
+const KNOWN_GAPS: &[(&str, usize, &str)] = &[];
+
+fn golden_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../golden")
+}
+
+struct State {
+    elements: Vec<Element>,
+    /// The persisted appState (`cleanAppStateForExport`), as of the last restore.
+    app_state: JsonMap,
+    env: DeterministicEnv,
+    /// True once we adopted upstream output (PRNG no longer in sync).
+    mask_nonce: bool,
+    /// `originalContainerCache` (module state upstream), for the transform ops.
+    container_cache: excalidraw_core::transform::OriginalContainerCache,
+}
+
+enum Outcome {
+    Ok,
+    Unsupported(String),
+    Error(String),
+}
+
+fn decode_all(values: &[Value]) -> Result<Vec<Element>, String> {
+    values
+        .iter()
+        .map(|v| Element::from_json(v.clone()).map_err(|e| e.to_string()))
+        .collect()
+}
+
+fn str_list(v: &Value) -> Result<Vec<String>, String> {
+    Ok(v.as_array()
+        .ok_or("expected array of ids")?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect())
+}
+
+fn find<'a>(elements: &'a mut [Element], id: &str) -> Result<&'a mut Element, String> {
+    elements
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("no element {id}"))
+}
+
+fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
+    let name = op.get("op").and_then(Value::as_str).unwrap_or("");
+    let res: Result<(), String> = match name {
+        // data/blob.ts `loadSceneOrLibraryFromBlob`
+        "restore" => (|| {
+            let raw: Vec<Value> = state.elements.iter().map(Element::to_json).collect();
+            let local = match op.get("localElements").and_then(Value::as_array) {
+                Some(l) => Some(decode_all(l)?),
+                None => None,
+            };
+            let flag =
+                |k: &str, default: bool| op.get(k).and_then(Value::as_bool).unwrap_or(default);
+            let opts = RestoreOptions {
+                refresh_dimensions: flag("refreshDimensions", false),
+                repair_bindings: flag("repairBindings", true),
+                delete_invisible_elements: flag("deleteInvisibleElements", true),
+            };
+            state.elements = restore_elements(
+                &raw,
+                local.as_deref(),
+                opts,
+                &TestMeasurer::new(),
+                &mut state.env,
+            );
+            state.app_state = restore_app_state(&state.app_state);
+            Ok(())
+        })(),
+        "mutate" => (|| {
+            let id = op["id"].as_str().ok_or("id")?;
+            let updates = op["updates"].as_object().ok_or("updates")?;
+            let el = find(&mut state.elements, id)?;
+            mutate_element_json(el, &mut state.env, updates).map_err(|e| e.to_string())?;
+            Ok(())
+        })(),
+        "bumpVersion" => (|| {
+            let id = op["id"].as_str().ok_or("id")?;
+            let version = op.get("version").and_then(Value::as_i64);
+            let el = find(&mut state.elements, id)?;
+            bump_version(el, &mut state.env, version);
+            Ok(())
+        })(),
+        "reorder" => (|| {
+            let ids: Vec<&str> = op["ids"]
+                .as_array()
+                .ok_or("ids")?
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            let mut next = Vec::with_capacity(ids.len());
+            for id in ids {
+                let pos = state
+                    .elements
+                    .iter()
+                    .position(|e| e.id == id)
+                    .ok_or("unknown id")?;
+                next.push(state.elements.remove(pos));
+            }
+            next.append(&mut state.elements);
+            state.elements = next;
+            Ok(())
+        })(),
+        "syncInvalidIndices" => {
+            sync_invalid_indices(&mut state.elements, &mut state.env).map_err(|e| e.to_string())
+        }
+        "syncMovedIndices" => (|| {
+            let ids: HashSet<String> = str_list(&op["ids"])?.into_iter().collect();
+            sync_moved_indices(&mut state.elements, &ids, &mut state.env).map_err(|e| e.to_string())
+        })(),
+        "reconcile" => (|| {
+            let remote = decode_all(op["remote"].as_array().ok_or("remote")?)?;
+            let local = match op.get("local").and_then(Value::as_array) {
+                Some(l) => decode_all(l)?,
+                None => std::mem::take(&mut state.elements),
+            };
+            let app = op.get("localAppState");
+            let get = |k: &str| {
+                app.and_then(|a| a.get(k))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            };
+            let in_progress = LocalInProgress {
+                resizing_element_id: get("resizingElementId"),
+                new_element_id: get("newElementId"),
+            };
+            state.elements = reconcile_elements(local, remote, &in_progress, &mut state.env)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })(),
+        "bumpElementVersions" => (|| {
+            let local = decode_all(op["localElements"].as_array().ok_or("localElements")?)?;
+            bump_element_versions(&mut state.elements, Some(&local), &mut state.env);
+            Ok(())
+        })(),
+        "redrawTextBoundingBox" => (|| {
+            let text_id = op["textId"].as_str().ok_or("textId")?;
+            let container_id: Option<String> = match op.get("containerId") {
+                Some(Value::String(s)) => Some(s.clone()),
+                Some(_) => None,
+                // omitted: getContainerElement(text, nonDeletedElementsMap)
+                None => {
+                    let text = state
+                        .elements
+                        .iter()
+                        .find(|e| e.id == text_id)
+                        .ok_or("no text")?;
+                    get_container_element(text, &state.elements)
+                        .filter(|c| !c.is_deleted)
+                        .map(|c| c.id.clone())
+                }
+            };
+            redraw_text_bounding_box(
+                &mut state.elements,
+                text_id,
+                container_id.as_deref(),
+                &TestMeasurer::new(),
+                &mut state.env,
+            );
+            Ok(())
+        })(),
+        "updateBoundElements" => (|| {
+            let id = op["id"].as_str().ok_or("id")?;
+            // scene.getSelectedElements({selectedElementIds}) -> their ids
+            let simultaneously_updated: Option<HashSet<String>> =
+                match op.get("simultaneouslyUpdated") {
+                    Some(v) if !v.is_null() => {
+                        let ids = str_list(v)?;
+                        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+                        Some(
+                            get_selected_element_ids(&state.elements, &refs)
+                                .into_iter()
+                                .collect(),
+                        )
+                    }
+                    _ => None,
+                };
+            update_bound_elements(
+                &mut state.elements,
+                id,
+                simultaneously_updated.as_ref(),
+                &TestMeasurer::new(),
+                &mut state.env,
+            );
+            Ok(())
+        })(),
+        "moveElements" => (|| {
+            let ids = str_list(&op["ids"])?;
+            let dx = op["dx"].as_f64().ok_or("dx")?;
+            let dy = op["dy"].as_f64().ok_or("dy")?;
+            let grid_size = op.get("gridSize").and_then(Value::as_f64);
+            // pointer-down state: copies of all non-deleted elements
+            let original: Vec<Element> = state
+                .elements
+                .iter()
+                .filter(|e| !e.is_deleted)
+                .cloned()
+                .collect();
+            let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+            let selected = get_selected_element_ids(&state.elements, &refs);
+            drag_selected_elements(
+                &mut state.elements,
+                &original,
+                &selected,
+                [dx, dy],
+                [0.0, 0.0],
+                grid_size,
+                &TestMeasurer::new(),
+                &mut state.env,
+            );
+            Ok(())
+        })(),
+        "transform" | "changeProperty" | "updateText" | "bindText" | "unbindText" | "bindArrow"
+        | "bindArrowEnd" | "unbindArrow" => transform_ops::run(state, op),
+        "newElement" | "insertElements" | "paste" | "deleteSelected" | "duplicateSelection"
+        | "zindex" | "group" | "ungroup" => actions_ops::run(state, op),
+        other => return Outcome::Unsupported(other.to_owned()),
+    };
+    match res {
+        Ok(()) => Outcome::Ok,
+        Err(e) => Outcome::Error(e),
+    }
+}
+
+/// Structural JSON comparison: key order ignored, numbers compared as f64,
+/// `versionNonce` optionally ignored. Returns the first difference.
+fn diff(path: &str, a: &Value, b: &Value, mask_nonce: bool) -> Option<String> {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) if x.as_f64() == y.as_f64() => None,
+        (Value::Array(x), Value::Array(y)) => {
+            if x.len() != y.len() {
+                return Some(format!(
+                    "{path}: length {} vs expected {}",
+                    x.len(),
+                    y.len()
+                ));
+            }
+            x.iter()
+                .zip(y)
+                .enumerate()
+                .find_map(|(i, (x, y))| diff(&format!("{path}[{i}]"), x, y, mask_nonce))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            for (k, yv) in y {
+                if mask_nonce && k == "versionNonce" {
+                    continue;
+                }
+                let label = match x.get("id").and_then(Value::as_str) {
+                    Some(id) => format!("{path}({id}).{k}"),
+                    None => format!("{path}.{k}"),
+                };
+                match x.get(k) {
+                    None => return Some(format!("{label}: missing, expected {yv}")),
+                    Some(xv) => {
+                        if let Some(d) = diff(&label, xv, yv, mask_nonce) {
+                            return Some(d);
+                        }
+                    }
+                }
+            }
+            x.keys()
+                .find(|k| !y.contains_key(*k))
+                .map(|k| format!("{path}.{k}: unexpected key"))
+        }
+        _ if a == b => None,
+        _ => Some(format!("{path}: got {a}, expected {b}")),
+    }
+}
+
+#[derive(Default)]
+struct Tally {
+    steps_ok: usize,
+    steps_failed: usize,
+    steps_unsupported: usize,
+    unsupported_ops: std::collections::BTreeMap<String, usize>,
+    failures: Vec<String>,
+    known: Vec<String>,
+}
+
+fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
+    let seed = case["seed"].as_i64().unwrap_or(1);
+    // Initial state: the input elements as given (restore is an explicit op).
+    let input_elements = match &case["input"] {
+        Value::Array(a) => a.clone(),
+        v => v
+            .get("elements")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+    };
+    let elements = match decode_all(&input_elements) {
+        Ok(els) => els,
+        Err(e) => {
+            tally
+                .failures
+                .push(format!("{name}: cannot decode input: {e}"));
+            return;
+        }
+    };
+    let app_state = case["input"]
+        .get("appState")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut state = State {
+        elements,
+        app_state,
+        env: DeterministicEnv::new(seed),
+        mask_nonce: false,
+        container_cache: Default::default(),
+    };
+    let ops = case["ops"].as_array().cloned().unwrap_or_default();
+    let steps = expected["steps"].as_array().cloned().unwrap_or_default();
+
+    for (i, (op, step)) in ops.iter().zip(&steps).enumerate() {
+        let op = op.as_object().expect("op object");
+        let op_name = op["op"].as_str().unwrap_or("?");
+        let Some(exp_elements) = step.get("elements").and_then(Value::as_array) else {
+            // upstream threw; we don't replay error steps yet
+            tally.steps_unsupported += 1;
+            break;
+        };
+
+        let outcome = run_op(&mut state, op);
+
+        match &outcome {
+            Outcome::Ok => {
+                let got = Value::Array(state.elements.iter().map(Element::to_json).collect());
+                let mut d = diff(
+                    "elements",
+                    &got,
+                    &Value::Array(exp_elements.clone()),
+                    state.mask_nonce,
+                );
+                if let (None, Some(exp_app_state)) = (&d, step.get("appState")) {
+                    // restore steps also carry the persisted appState
+                    d = diff(
+                        "appState",
+                        &Value::Object(state.app_state.clone()),
+                        exp_app_state,
+                        false,
+                    );
+                }
+                match d {
+                    None => {
+                        tally.steps_ok += 1;
+                        if KNOWN_GAPS.iter().any(|(c, s, _)| *c == name && *s == i) {
+                            tally.known.push(format!(
+                                "{name} step {i}: listed in KNOWN_GAPS but passes; remove it"
+                            ));
+                        }
+                    }
+                    Some(d) => {
+                        if let Some((_, _, why)) =
+                            KNOWN_GAPS.iter().find(|(c, s, _)| *c == name && *s == i)
+                        {
+                            tally
+                                .known
+                                .push(format!("{name} step {i} ({op_name}): {d} [known: {why}]"));
+                        } else {
+                            tally.steps_failed += 1;
+                            tally
+                                .failures
+                                .push(format!("{name} step {i} ({op_name}): {d}"));
+                        }
+                    }
+                }
+            }
+            Outcome::Error(e) => {
+                tally.steps_failed += 1;
+                tally
+                    .failures
+                    .push(format!("{name} step {i} ({op_name}): error: {e}"));
+            }
+            Outcome::Unsupported(op) => {
+                tally.steps_unsupported += 1;
+                *tally.unsupported_ops.entry(op.clone()).or_default() += 1;
+            }
+        }
+
+        if !matches!(outcome, Outcome::Ok) {
+            // Adopt upstream's state so later steps can still be checked.
+            match decode_all(exp_elements) {
+                Ok(els) => {
+                    // The model must round-trip upstream's output losslessly.
+                    let back = Value::Array(els.iter().map(Element::to_json).collect());
+                    if let Some(d) = diff(
+                        "elements",
+                        &back,
+                        &Value::Array(exp_elements.clone()),
+                        false,
+                    ) {
+                        tally.failures.push(format!(
+                            "{name} step {i} ({op_name}): model round-trip: {d}"
+                        ));
+                    }
+                    state.elements = els;
+                    state.mask_nonce = true;
+                }
+                Err(e) => {
+                    tally.failures.push(format!(
+                        "{name} step {i} ({op_name}): cannot decode upstream output: {e}"
+                    ));
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn golden_cases() {
+    let dir = golden_dir();
+    let mut names: Vec<String> = fs::read_dir(dir.join("cases"))
+        .expect("golden/cases")
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter(|n| n.ends_with(".json"))
+        .collect();
+    names.sort();
+    assert!(!names.is_empty(), "no golden cases found");
+
+    let mut tally = Tally::default();
+    for name in &names {
+        let case: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("cases").join(name)).unwrap())
+                .unwrap();
+        let expected: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("expected").join(name)).unwrap())
+                .unwrap();
+        run_case(name.trim_end_matches(".json"), &case, &expected, &mut tally);
+    }
+
+    println!(
+        "golden: {} cases, {} steps ok, {} failed, {} unsupported",
+        names.len(),
+        tally.steps_ok,
+        tally.steps_failed,
+        tally.steps_unsupported
+    );
+    if !tally.unsupported_ops.is_empty() {
+        println!("  unsupported ops: {:?}", tally.unsupported_ops);
+    }
+    for k in &tally.known {
+        println!("  KNOWN {k}");
+    }
+    for f in &tally.failures {
+        println!("  FAIL {f}");
+    }
+    assert!(
+        tally.failures.is_empty(),
+        "{} golden failures",
+        tally.failures.len()
+    );
+    if std::env::var("GOLDEN_STRICT").is_ok() {
+        assert_eq!(tally.steps_unsupported, 0, "unsupported golden steps");
+    }
+}
+
+/// The transform ops (see "Transform ops" in golden/README.md).
+mod transform_ops {
+    use serde_json::Value;
+
+    use excalidraw_core::geometry::bounds::get_common_bounds_of;
+    use excalidraw_core::geometry::type_checks::ElementsMap;
+    use excalidraw_core::geometry::{get_selected_element_ids, StartOrEnd};
+    use excalidraw_core::model::{BindMode, JsonMap};
+    use excalidraw_core::text::measurements::TestMeasurer;
+
+    use excalidraw_core::transform::{
+        bind_arrow_end, bind_binding_element, bind_text, change_property, commit_text_edit,
+        text_edit_change, transform_elements, unbind_arrow_end, unbind_text, Property,
+        PropertyTarget, TransformHandleType, TransformOptions,
+    };
+
+    use super::{str_list, State};
+
+    fn ids(op: &JsonMap) -> Result<Vec<String>, String> {
+        match op.get("ids") {
+            Some(v) => str_list(v),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    fn point(v: &Value) -> Result<[f64; 2], String> {
+        let a = v.as_array().ok_or("expected [x, y]")?;
+        Ok([a[0].as_f64().ok_or("x")?, a[1].as_f64().ok_or("y")?])
+    }
+
+    fn start_or_end(op: &JsonMap) -> Result<StartOrEnd, String> {
+        match op["startOrEnd"].as_str() {
+            Some("start") => Ok(StartOrEnd::Start),
+            Some("end") => Ok(StartOrEnd::End),
+            _ => Err("startOrEnd".into()),
+        }
+    }
+
+    fn property(action: &str, value: &Value) -> Result<Property, String> {
+        Property::from_action(action, value)
+    }
+
+    pub(super) fn run(state: &mut State, op: &JsonMap) -> Result<(), String> {
+        let m = TestMeasurer::new();
+        let env = &mut state.env;
+        match op["op"].as_str().unwrap_or("") {
+            "transform" => {
+                let refs_owned = ids(op)?;
+                let refs: Vec<&str> = refs_owned.iter().map(String::as_str).collect();
+                let selected = get_selected_element_ids(&state.elements, &refs);
+                // pointer-down state: copies of all non-deleted elements
+                let original: Vec<_> = state
+                    .elements
+                    .iter()
+                    .filter(|e| !e.is_deleted)
+                    .cloned()
+                    .collect();
+                let map = ElementsMap::non_deleted(&state.elements);
+                let [x1, y1, x2, y2] =
+                    get_common_bounds_of(selected.iter().filter_map(|id| map.get(id)), map);
+                let center = [(x1 + x2) / 2.0, (y1 + y2) / 2.0];
+                let handle = TransformHandleType::parse(op["handle"].as_str().ok_or("handle")?)
+                    .ok_or("handle")?;
+                let flag = |k: &str| op.get(k).and_then(Value::as_bool).unwrap_or(false);
+                let opts = TransformOptions {
+                    should_rotate_with_discrete_angle: flag("discrete"),
+                    should_resize_from_center: flag("fromCenter"),
+                    should_maintain_aspect_ratio: flag("keepAspectRatio"),
+                };
+                let pointers: Vec<[f64; 2]> = match op.get("pointers") {
+                    Some(Value::Array(list)) => list.iter().map(point).collect::<Result<_, _>>()?,
+                    _ => vec![point(&op["pointer"])?],
+                };
+                for pointer in pointers {
+                    transform_elements(
+                        &mut state.elements,
+                        &original,
+                        handle,
+                        &selected,
+                        opts,
+                        pointer,
+                        center,
+                        &m,
+                        env,
+                    );
+                }
+                Ok(())
+            }
+            "changeProperty" => {
+                let action = op["action"].as_str().ok_or("action")?;
+                let property = property(action, op.get("value").unwrap_or(&Value::Null))?;
+                let selected = ids(op)?;
+                let target = PropertyTarget {
+                    selected_ids: &selected,
+                    editing_text_id: op.get("editingTextId").and_then(Value::as_str),
+                };
+                change_property(&mut state.elements, target, &property, &m, env);
+                Ok(())
+            }
+            "updateText" => {
+                let id = op["id"].as_str().ok_or("id")?;
+                let text = op["text"].as_str().ok_or("text")?;
+                let max_width = op.get("maxWidth").and_then(Value::as_f64);
+                text_edit_change(&mut state.elements, id, text, max_width, &m, env);
+                if op
+                    .get("fitContainer")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    excalidraw_core::transform::text_edit_fit_container(
+                        &mut state.elements,
+                        id,
+                        &mut state.container_cache,
+                        &m,
+                        env,
+                    );
+                }
+                commit_text_edit(
+                    &mut state.elements,
+                    id,
+                    text,
+                    max_width,
+                    &mut state.container_cache,
+                    &m,
+                    env,
+                );
+                Ok(())
+            }
+            "bindText" => {
+                bind_text(
+                    &mut state.elements,
+                    &ids(op)?,
+                    &mut state.container_cache,
+                    &m,
+                    env,
+                );
+                Ok(())
+            }
+            "unbindText" => {
+                unbind_text(
+                    &mut state.elements,
+                    &ids(op)?,
+                    &mut state.container_cache,
+                    &m,
+                    env,
+                );
+                Ok(())
+            }
+            "bindArrow" | "bindArrowEnd" => {
+                let arrow = op["arrowId"].as_str().ok_or("arrowId")?;
+                let target = op["targetId"].as_str().ok_or("targetId")?;
+                let mode = BindMode::parse(op["mode"].as_str().ok_or("mode")?);
+                let focus = match op.get("focusPoint") {
+                    Some(v) if !v.is_null() => Some(point(v)?),
+                    _ => None,
+                };
+                if op["op"] == "bindArrowEnd" {
+                    bind_arrow_end(
+                        &mut state.elements,
+                        arrow,
+                        target,
+                        mode,
+                        start_or_end(op)?,
+                        focus.ok_or("focusPoint")?,
+                        env,
+                    );
+                } else {
+                    bind_binding_element(
+                        &mut state.elements,
+                        arrow,
+                        target,
+                        mode,
+                        start_or_end(op)?,
+                        focus,
+                        env,
+                    );
+                }
+                Ok(())
+            }
+            "unbindArrow" => {
+                let arrow = op["arrowId"].as_str().ok_or("arrowId")?;
+                unbind_arrow_end(&mut state.elements, arrow, start_or_end(op)?, env);
+                Ok(())
+            }
+            other => Err(format!("not a transform op: {other}")),
+        }
+    }
+}
+
+/// The actions ops (see "Actions ops" in golden/README.md).
+mod actions_ops {
+    use serde_json::Value;
+
+    use excalidraw_core::actions::insert::{
+        insert_elements_at_index, insert_new_element, paste_elements, PasteOptions,
+    };
+    use excalidraw_core::actions::new_element::new_element_from_json;
+    use excalidraw_core::actions::{
+        action_bring_forward, action_bring_to_front, action_delete_selected,
+        action_duplicate_selection, action_group, action_send_backward, action_send_to_back,
+        action_ungroup, select_groups_for_selected_elements, ElementsState,
+    };
+    use excalidraw_core::text::measurements::TestMeasurer;
+
+    use super::{decode_all, str_list, State};
+
+    /// The state an action sees after the user selected `selectedElementIds`
+    /// (while editing `editingGroupId`), as the harness's `actionsAppState`.
+    fn action_state(
+        state: &State,
+        op: &serde_json::Map<String, Value>,
+    ) -> Result<ElementsState, String> {
+        let selected = match op.get("selectedElementIds") {
+            Some(v) => str_list(v)?,
+            None => Vec::new(),
+        };
+        let base = ElementsState {
+            selected_element_ids: selected.into_iter().collect(),
+            selected_group_ids: Default::default(),
+            editing_group_id: op
+                .get("editingGroupId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        };
+        Ok(select_groups_for_selected_elements(&base, &state.elements))
+    }
+
+    pub(super) fn run(
+        state: &mut State,
+        op: &serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        let m = TestMeasurer::new();
+        let env = &mut state.env;
+        let name = op["op"].as_str().unwrap_or("");
+        match name {
+            "newElement" => {
+                let type_name = op["type"].as_str().ok_or("type")?;
+                let empty = serde_json::Map::new();
+                let opts = op.get("opts").and_then(Value::as_object).unwrap_or(&empty);
+                let element = new_element_from_json(type_name, opts, &m, env)?;
+                insert_new_element(&mut state.elements, element, env).map_err(|e| e.to_string())
+            }
+            "insertElements" => {
+                let elements = decode_all(op["elements"].as_array().ok_or("elements")?)?;
+                let index = op.get("index").and_then(Value::as_u64).map(|i| i as usize);
+                insert_elements_at_index(&mut state.elements, elements, index, env)
+                    .map_err(|e| e.to_string())
+            }
+            "paste" => {
+                let pasted = op["elements"].as_array().ok_or("elements")?;
+                let opts = PasteOptions {
+                    grid_size: op.get("gridSize").and_then(Value::as_f64),
+                    retain_seed: op
+                        .get("retainSeed")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    preserve_frame_children_order: op
+                        .get("preserveFrameChildrenOrder")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                };
+                let x = op["x"].as_f64().ok_or("x")?;
+                let y = op["y"].as_f64().ok_or("y")?;
+                paste_elements(&mut state.elements, pasted, x, y, opts, &m, env)
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            _ => {
+                let selection = action_state(state, op)?;
+                let env = &mut state.env;
+                let elements = &mut state.elements;
+                let res = match name {
+                    "deleteSelected" => {
+                        let with_frame_children = op
+                            .get("withFrameChildren")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        action_delete_selected(elements, &selection, with_frame_children, env)
+                            .map(|_| ())
+                    }
+                    "duplicateSelection" => {
+                        action_duplicate_selection(elements, &selection, env).map(|_| ())
+                    }
+                    "zindex" => match op["action"].as_str().unwrap_or("") {
+                        "sendBackward" => {
+                            action_send_backward(elements, &selection, env).map(|_| ())
+                        }
+                        "bringForward" => {
+                            action_bring_forward(elements, &selection, env).map(|_| ())
+                        }
+                        "sendToBack" => action_send_to_back(elements, &selection, env).map(|_| ()),
+                        "bringToFront" => {
+                            action_bring_to_front(elements, &selection, env).map(|_| ())
+                        }
+                        other => return Err(format!("unknown zindex action {other}")),
+                    },
+                    "group" => action_group(elements, &selection, env).map(|_| ()),
+                    "ungroup" => action_ungroup(elements, &selection, env).map(|_| ()),
+                    other => return Err(format!("not an actions op: {other}")),
+                };
+                res.map_err(|e| e.to_string())
+            }
+        }
+    }
+}

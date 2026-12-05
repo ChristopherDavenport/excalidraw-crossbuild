@@ -1,0 +1,379 @@
+{
+  "description": "transformElements on lines (3 points, 2 points), an arrow with a label (keepAspectRatio scales its font), freedraw and an image (flip sets scale)",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "L",
+        "type": "line",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 120,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 2
+        },
+        "index": "a1",
+        "seed": 5001,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            50
+          ],
+          [
+            40,
+            120
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": null,
+        "polygon": false
+      },
+      {
+        "id": "A",
+        "type": "arrow",
+        "x": 200,
+        "y": 0,
+        "width": 150,
+        "height": 80,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 2
+        },
+        "index": "a2",
+        "seed": 5002,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "al",
+            "type": "text"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            80
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "al",
+        "type": "text",
+        "x": 245,
+        "y": 27.5,
+        "width": 60,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a3",
+        "seed": 5003,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "arw",
+        "originalText": "arw",
+        "textAlign": "center",
+        "verticalAlign": "middle",
+        "containerId": "A",
+        "lineHeight": 1.25,
+        "autoResize": true,
+        "labelPosition": 0.5
+      },
+      {
+        "id": "F",
+        "type": "freedraw",
+        "x": 0,
+        "y": 200,
+        "width": 80,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a4",
+        "seed": 5004,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            20,
+            10
+          ],
+          [
+            50,
+            40
+          ],
+          [
+            80,
+            5
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true
+      },
+      {
+        "id": "I",
+        "type": "image",
+        "x": 300,
+        "y": 200,
+        "width": 120,
+        "height": 80,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a5",
+        "seed": 5005,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fileId": "file1",
+        "status": "saved",
+        "scale": [
+          1,
+          1
+        ],
+        "crop": null
+      },
+      {
+        "id": "L2",
+        "type": "line",
+        "x": 500,
+        "y": 0,
+        "width": 100,
+        "height": 0,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 2
+        },
+        "index": "a6",
+        "seed": 5006,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            0
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": null,
+        "polygon": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "L"
+      ],
+      "handle": "se",
+      "pointer": [
+        160,
+        200
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "L"
+      ],
+      "handle": "nw",
+      "pointer": [
+        200,
+        300
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A"
+      ],
+      "handle": "se",
+      "pointer": [
+        420,
+        160
+      ],
+      "keepAspectRatio": true
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A"
+      ],
+      "handle": "e",
+      "pointer": [
+        300,
+        40
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "F"
+      ],
+      "handle": "ne",
+      "pointer": [
+        140,
+        150
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "I"
+      ],
+      "handle": "w",
+      "pointer": [
+        500,
+        230
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "I"
+      ],
+      "handle": "se",
+      "pointer": [
+        200,
+        150
+      ],
+      "keepAspectRatio": true
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "L2"
+      ],
+      "handle": "e",
+      "pointer": [
+        650,
+        20
+      ]
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "description": "strokeSharpness round/sharp becomes roundness: legacy (type 1) for rectangle/diamond/ellipse, proportional (type 2) otherwise; strokeSharpness is dropped",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "r",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 60,
+        "strokeSharpness": "round",
+        "version": 3,
+        "versionNonce": 11,
+        "seed": 5
+      },
+      {
+        "id": "d",
+        "type": "diamond",
+        "x": 200,
+        "y": 0,
+        "width": 100,
+        "height": 60,
+        "strokeSharpness": "round",
+        "version": 3,
+        "versionNonce": 12,
+        "seed": 6
+      },
+      {
+        "id": "e",
+        "type": "ellipse",
+        "x": 400,
+        "y": 0,
+        "width": 100,
+        "height": 60,
+        "strokeSharpness": "sharp",
+        "version": 3,
+        "versionNonce": 13,
+        "seed": 7
+      },
+      {
+        "id": "l",
+        "type": "line",
+        "x": 0,
+        "y": 200,
+        "width": 100,
+        "height": 50,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            50,
+            50
+          ],
+          [
+            100,
+            0
+          ]
+        ],
+        "strokeSharpness": "round",
+        "version": 3,
+        "versionNonce": 14,
+        "seed": 8
+      },
+      {
+        "id": "a",
+        "type": "arrow",
+        "x": 200,
+        "y": 200,
+        "width": 100,
+        "height": 0,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            0
+          ]
+        ],
+        "strokeSharpness": "sharp",
+        "version": 3,
+        "versionNonce": 15,
+        "seed": 9
+      },
+      {
+        "id": "r2",
+        "type": "rectangle",
+        "x": 0,
+        "y": 400,
+        "width": 10,
+        "height": 10,
+        "strokeSharpness": "round",
+        "roundness": {
+          "type": 3
+        },
+        "version": 3,
+        "versionNonce": 16,
+        "seed": 10
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    }
+  ]
+}

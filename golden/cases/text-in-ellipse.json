@@ -1,0 +1,120 @@
+{
+  "description": "bound text in a ellipse: restore, redrawTextBoundingBox (wraps to getBoundTextMaxWidth and centres), then longer text grows the container, then a container resize re-wraps",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "box",
+        "type": "ellipse",
+        "x": 100,
+        "y": 100,
+        "width": 200,
+        "height": 120,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a0",
+        "seed": 1021,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "label",
+            "type": "text"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "label",
+        "type": "text",
+        "x": 150,
+        "y": 127.5,
+        "width": 100,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": "a1",
+        "seed": 1035,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "fontSize": 20,
+        "fontFamily": 5,
+        "text": "label text",
+        "originalText": "label text",
+        "textAlign": "center",
+        "verticalAlign": "middle",
+        "containerId": "box",
+        "lineHeight": 1.25,
+        "autoResize": true
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "redrawTextBoundingBox",
+      "textId": "label",
+      "containerId": "box"
+    },
+    {
+      "op": "mutate",
+      "id": "label",
+      "updates": {
+        "originalText": "a much longer label that has to wrap across several lines",
+        "text": "a much longer label that has to wrap across several lines"
+      }
+    },
+    {
+      "op": "redrawTextBoundingBox",
+      "textId": "label"
+    },
+    {
+      "op": "mutate",
+      "id": "box",
+      "updates": {
+        "width": 350
+      }
+    },
+    {
+      "op": "redrawTextBoundingBox",
+      "textId": "label"
+    }
+  ]
+}

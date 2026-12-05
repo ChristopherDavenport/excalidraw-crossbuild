@@ -1,0 +1,138 @@
+{
+  "description": "freedraw: pressures default/alignment, invalid points dropped, strokeOptions defaults, simulatePressure kept",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "f1",
+        "type": "freedraw",
+        "x": 0,
+        "y": 0,
+        "width": 30,
+        "height": 20,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            10
+          ],
+          [
+            30,
+            20
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true,
+        "version": 4,
+        "versionNonce": 2,
+        "seed": 3
+      },
+      {
+        "id": "f2",
+        "type": "freedraw",
+        "x": 100,
+        "y": 0,
+        "width": 30,
+        "height": 20,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            "a",
+            1
+          ],
+          [
+            10,
+            10
+          ],
+          [
+            30,
+            20
+          ]
+        ],
+        "pressures": [
+          0.1,
+          0.2,
+          0.3,
+          0.4
+        ],
+        "simulatePressure": false,
+        "version": 4,
+        "versionNonce": 2,
+        "seed": 3
+      },
+      {
+        "id": "f3",
+        "type": "freedraw",
+        "x": 200,
+        "y": 0,
+        "width": 30,
+        "height": 20,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            30,
+            20
+          ]
+        ],
+        "pressures": [
+          0.5,
+          0.6
+        ],
+        "simulatePressure": false,
+        "strokeOptions": {
+          "variability": "constant",
+          "streamline": 0.3
+        },
+        "version": 4,
+        "versionNonce": 2,
+        "seed": 3
+      },
+      {
+        "id": "f4",
+        "type": "freedraw",
+        "x": 300,
+        "y": 0,
+        "width": 30,
+        "height": 20,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            30,
+            20
+          ]
+        ],
+        "strokeOptions": {
+          "variability": "wobbly"
+        },
+        "strokeWidth": 0.5,
+        "version": 4,
+        "versionNonce": 2,
+        "seed": 3
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    }
+  ]
+}

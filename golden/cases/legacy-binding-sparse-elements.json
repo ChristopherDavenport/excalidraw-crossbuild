@@ -1,0 +1,60 @@
+{
+  "description": "legacy focus/gap bindings on elements missing `angle` etc.: the migration runs on the raw elements, the rotation yields NaN and normalizeFixedPoint falls back to [0.5001, 0.5001]",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "box",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "boundElementIds": [
+          "arr"
+        ],
+        "version": 5,
+        "versionNonce": 1,
+        "seed": 2
+      },
+      {
+        "id": "arr",
+        "type": "arrow",
+        "x": 20,
+        "y": 30,
+        "width": 190,
+        "height": 0,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            190,
+            0
+          ]
+        ],
+        "startBinding": {
+          "elementId": "box",
+          "focus": 0,
+          "gap": 5
+        },
+        "version": 5,
+        "versionNonce": 1,
+        "seed": 4
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    }
+  ]
+}

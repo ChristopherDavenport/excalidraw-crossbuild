@@ -1,0 +1,16 @@
+[package]
+name = "excalidraw-core"
+description = "Read, normalize, edit and write Excalidraw scenes the way the official JS library does"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ryu-js.workspace = true
+thiserror.workspace = true
+flate2.workspace = true
+base64.workspace = true
+crc32fast.workspace = true

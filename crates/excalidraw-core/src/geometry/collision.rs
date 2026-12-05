@@ -1,0 +1,457 @@
+//! Hit testing and outline intersection. Port of the parts of
+//! `packages/element/src/collision.ts` binding needs.
+//!
+//! Upstream memoizes the last `hitElementItself` result; we don't (the
+//! result is the same).
+
+use super::bounds::{
+    do_bounds_intersect, element_center_point, get_center_for_bounds, get_element_bounds, Bounds,
+};
+use super::distance::distance_to_element;
+use super::linear_element_editor as lee;
+use super::math::{
+    curve_intersect_line_segment, ellipse, ellipse_segment_intercept_points,
+    is_point_within_bounds, line_segment, line_segment_intersection_points, point_from_vector,
+    point_rotate_rads, points_equal_default, vector_from_point_with, vector_normalize,
+    vector_scale, Curve, LineSegment, Point,
+};
+use super::type_checks::{
+    get_container_element, has_background, has_bound_text_element, is_arrow_element,
+    is_free_draw_element, is_iframe_like_element, is_image_element, is_linear_element,
+    is_text_element, ElementsMap,
+};
+use super::utils::{
+    deconstruct_diamond_element, deconstruct_linear_or_free_draw_element,
+    deconstruct_rectanguloid_element, is_path_a_loop,
+};
+use crate::model::{Element, ElementData};
+use crate::rough::jsmath;
+use crate::rough::shape::{get_cubic_bezier_curve_bound, is_transparent};
+
+/// `shouldTestInside(element)` (`collision.ts`): whether a point inside the
+/// element (not just on its outline) hits it.
+pub fn should_test_inside(element: &Element) -> bool {
+    if is_arrow_element(element) {
+        return false;
+    }
+    let is_draggable_from_inside = (has_background(element.type_name())
+        && !is_transparent(&element.background_color))
+        || has_bound_text_element(element)
+        || is_iframe_like_element(element)
+        || is_text_element(element);
+
+    if matches!(
+        element.data,
+        ElementData::Line { .. } | ElementData::Freedraw(_)
+    ) {
+        return is_draggable_from_inside && is_path_a_loop(element.points().unwrap_or(&[]), 1.0);
+    }
+    is_draggable_from_inside || is_image_element(element)
+}
+
+/// `FrameNameBounds` (`types.ts`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameNameBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub angle: f64,
+}
+
+/// Arguments of [`hit_element_itself`] (`HitTestArgs` in `collision.ts`).
+#[derive(Clone, Copy, Debug)]
+pub struct HitTestArgs<'a> {
+    pub point: Point,
+    pub element: &'a Element,
+    pub threshold: f64,
+    pub elements_map: ElementsMap<'a>,
+    pub frame_name_bound: Option<FrameNameBounds>,
+    pub override_should_test_inside: bool,
+}
+
+/// `hitElementItself(args)` (`collision.ts`): whether `point` hits the
+/// element: its outline within `threshold`, or its inside if it is
+/// filled (or `override_should_test_inside`), or the frame's name.
+///
+/// DEVIATION: freedraw bounds are not widened by the stroke radius
+/// (`getFreedrawMaxStrokeRadius` is not ported).
+pub fn hit_element_itself(args: HitTestArgs<'_>) -> bool {
+    let HitTestArgs {
+        point,
+        element,
+        threshold,
+        elements_map,
+        frame_name_bound,
+        override_should_test_inside,
+    } = args;
+
+    let hit_frame_name = frame_name_bound.is_some_and(|f| {
+        is_point_within_bounds(
+            [f.x - threshold, f.y - threshold],
+            point,
+            [f.x + f.width + threshold, f.y + f.height + threshold],
+        )
+    });
+
+    // Hit test against the extended, rotated bounding box of the element first
+    let bounds = get_element_bounds(element, elements_map, true);
+    let hit_bounds = is_point_in_rotated_bounds(point, bounds, element.angle, threshold);
+    if !hit_bounds && !hit_frame_name {
+        return false;
+    }
+
+    // an arrow label's stored coords can be stale
+    let accurate;
+    let element = if is_text_element(element) {
+        accurate = get_text_element_with_accurate_position(element, elements_map);
+        &accurate
+    } else {
+        element
+    };
+
+    let hit_element = if override_should_test_inside || should_test_inside(element) {
+        is_point_in_element(point, element, elements_map)
+            || is_point_on_element_outline(point, element, elements_map, threshold)
+    } else {
+        is_point_on_element_outline(point, element, elements_map, threshold)
+    };
+
+    hit_element || hit_frame_name
+}
+
+/// `getTextElementWithAccuratePosition` (`textElement.ts`): an arrow
+/// label with the position derived from its arrow.
+fn get_text_element_with_accurate_position(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+) -> Element {
+    let mut out = element.clone();
+    if let Some(container) = get_container_element(element, elements_map) {
+        if is_arrow_element(container) {
+            [out.x, out.y] = lee::get_bound_text_element_position(container, element, elements_map);
+        }
+    }
+    out
+}
+
+/// `isPointInRotatedBounds` (`collision.ts`).
+fn is_point_in_rotated_bounds(point: Point, bounds: Bounds, angle: f64, tolerance: f64) -> bool {
+    let adjusted_point = if angle == 0.0 {
+        point
+    } else {
+        point_rotate_rads(point, get_center_for_bounds(bounds), -angle)
+    };
+    is_point_within_bounds(
+        [bounds[0] - tolerance, bounds[1] - tolerance],
+        adjusted_point,
+        [bounds[2] + tolerance, bounds[3] + tolerance],
+    )
+}
+
+/// `hitElementBoundingBox(point, element, elementsMap, tolerance)` (`collision.ts`).
+pub fn hit_element_bounding_box(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    tolerance: f64,
+) -> bool {
+    let bounds = get_element_bounds(element, elements_map, true);
+    is_point_in_rotated_bounds(point, bounds, element.angle, tolerance)
+}
+
+/// `intersectElementWithLineSegment(element, elementsMap, line, offset,
+/// onlyFirst)` (`collision.ts`): where `line` crosses the element's outline
+/// grown by `offset`.
+pub fn intersect_element_with_line_segment(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    line: LineSegment,
+    offset: f64,
+    only_first: bool,
+) -> Vec<Point> {
+    // cheap check against the axis-aligned bounding box first
+    let intersector_bounds = [
+        jsmath::min(line[0][0] - offset, line[1][0] - offset),
+        jsmath::min(line[0][1] - offset, line[1][1] - offset),
+        jsmath::max(line[0][0] + offset, line[1][0] + offset),
+        jsmath::max(line[0][1] + offset, line[1][1] + offset),
+    ];
+    let element_bounds = get_element_bounds(element, elements_map, false);
+    if !do_bounds_intersect(intersector_bounds, element_bounds) {
+        return Vec::new();
+    }
+
+    match &element.data {
+        ElementData::Rectangle
+        | ElementData::StickyNote { .. }
+        | ElementData::Image(_)
+        | ElementData::Text(_)
+        | ElementData::Iframe
+        | ElementData::Embeddable
+        | ElementData::Frame { .. }
+        | ElementData::Selection
+        | ElementData::MagicFrame { .. } => intersect_rectanguloid_with_line_segment(
+            element,
+            elements_map,
+            line,
+            offset,
+            only_first,
+        ),
+        ElementData::Diamond => {
+            intersect_diamond_with_line_segment(element, elements_map, line, offset, only_first)
+        }
+        ElementData::Ellipse => {
+            intersect_ellipse_with_line_segment(element, elements_map, line, offset)
+        }
+        ElementData::Line { .. } | ElementData::Freedraw(_) | ElementData::Arrow(_) => {
+            intersect_linear_or_free_draw_with_line_segment(element, line, elements_map, only_first)
+        }
+        ElementData::Unknown(_) => Vec::new(),
+    }
+}
+
+/// `CURVE_BOUNDS_EPSILON` (`collision.ts`).
+const CURVE_BOUNDS_EPSILON: f64 = 1e-6;
+
+/// `curveIntersections` (`collision.ts`).
+fn curve_intersections(
+    curves: &[Curve],
+    segment: LineSegment,
+    intersections: &mut Vec<Point>,
+    center: Point,
+    angle: f64,
+    only_first: bool,
+) {
+    // pad so a segment through the joint of two curves still overlaps them
+    let b2 = [
+        jsmath::min(segment[0][0], segment[1][0]) - CURVE_BOUNDS_EPSILON,
+        jsmath::min(segment[0][1], segment[1][1]) - CURVE_BOUNDS_EPSILON,
+        jsmath::max(segment[0][0], segment[1][0]) + CURVE_BOUNDS_EPSILON,
+        jsmath::max(segment[0][1], segment[1][1]) + CURVE_BOUNDS_EPSILON,
+    ];
+    for c in curves {
+        let b1 = get_cubic_bezier_curve_bound(c[0], c[1], c[2], c[3]);
+        if !do_bounds_intersect(b1, b2) {
+            continue;
+        }
+        let hits = curve_intersect_line_segment(c, &segment, None, None);
+        if !hits.is_empty() {
+            for j in hits {
+                intersections.push(point_rotate_rads(j, center, angle));
+            }
+            if only_first {
+                return;
+            }
+        }
+    }
+}
+
+/// `lineIntersections` (`collision.ts`).
+fn line_intersections(
+    lines: &[LineSegment],
+    segment: LineSegment,
+    intersections: &mut Vec<Point>,
+    center: Point,
+    angle: f64,
+    only_first: bool,
+) {
+    for l in lines {
+        if let Some(intersection) = line_segment_intersection_points(*l, segment, None) {
+            intersections.push(point_rotate_rads(intersection, center, angle));
+            if only_first {
+                return;
+            }
+        }
+    }
+}
+
+/// `intersectLinearOrFreeDrawWithLineSegment` (`collision.ts`). The
+/// decomposition is already rotated.
+fn intersect_linear_or_free_draw_with_line_segment(
+    element: &Element,
+    segment: LineSegment,
+    elements_map: ElementsMap<'_>,
+    only_first: bool,
+) -> Vec<Point> {
+    let (lines, curves) = deconstruct_linear_or_free_draw_element(element, elements_map);
+    let mut intersections = Vec::new();
+
+    for l in &lines {
+        if let Some(intersection) = line_segment_intersection_points(*l, segment, None) {
+            intersections.push(intersection);
+            if only_first {
+                return intersections;
+            }
+        }
+    }
+
+    for c in &curves {
+        let b1 = get_cubic_bezier_curve_bound(c[0], c[1], c[2], c[3]);
+        let b2 = [
+            jsmath::min(segment[0][0], segment[1][0]),
+            jsmath::min(segment[0][1], segment[1][1]),
+            jsmath::max(segment[0][0], segment[1][0]),
+            jsmath::max(segment[0][1], segment[1][1]),
+        ];
+        if !do_bounds_intersect(b1, b2) {
+            continue;
+        }
+        let hits = curve_intersect_line_segment(c, &segment, None, Some(10));
+        if !hits.is_empty() {
+            intersections.extend(hits);
+            if only_first {
+                return intersections;
+            }
+        }
+    }
+    intersections
+}
+
+/// `intersectRectanguloidWithLineSegment` (`collision.ts`).
+fn intersect_rectanguloid_with_line_segment(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    segment: LineSegment,
+    offset: f64,
+    only_first: bool,
+) -> Vec<Point> {
+    let center = element_center_point(element, elements_map, 0.0, 0.0);
+    // rotate the segment the other way instead of rotating the rectangle
+    let rotated_a = point_rotate_rads(segment[0], center, -element.angle);
+    let rotated_b = point_rotate_rads(segment[1], center, -element.angle);
+    let rotated_intersector = line_segment(rotated_a, rotated_b);
+
+    let (sides, corners) = deconstruct_rectanguloid_element(element, offset);
+    let mut intersections = Vec::new();
+    line_intersections(
+        &sides,
+        rotated_intersector,
+        &mut intersections,
+        center,
+        element.angle,
+        only_first,
+    );
+    if only_first && !intersections.is_empty() {
+        return intersections;
+    }
+    curve_intersections(
+        &corners,
+        rotated_intersector,
+        &mut intersections,
+        center,
+        element.angle,
+        only_first,
+    );
+    intersections
+}
+
+/// `intersectDiamondWithLineSegment` (`collision.ts`).
+fn intersect_diamond_with_line_segment(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    l: LineSegment,
+    offset: f64,
+    only_first: bool,
+) -> Vec<Point> {
+    let center = element_center_point(element, elements_map, 0.0, 0.0);
+    let rotated_a = point_rotate_rads(l[0], center, -element.angle);
+    let rotated_b = point_rotate_rads(l[1], center, -element.angle);
+    let rotated_intersector = line_segment(rotated_a, rotated_b);
+
+    let (sides, corners) = deconstruct_diamond_element(element, offset);
+    let mut intersections = Vec::new();
+    line_intersections(
+        &sides,
+        rotated_intersector,
+        &mut intersections,
+        center,
+        element.angle,
+        only_first,
+    );
+    if only_first && !intersections.is_empty() {
+        return intersections;
+    }
+    curve_intersections(
+        &corners,
+        rotated_intersector,
+        &mut intersections,
+        center,
+        element.angle,
+        only_first,
+    );
+    intersections
+}
+
+/// `intersectEllipseWithLineSegment` (`collision.ts`).
+fn intersect_ellipse_with_line_segment(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    l: LineSegment,
+    offset: f64,
+) -> Vec<Point> {
+    let center = element_center_point(element, elements_map, 0.0, 0.0);
+    let rotated_a = point_rotate_rads(l[0], center, -element.angle);
+    let rotated_b = point_rotate_rads(l[1], center, -element.angle);
+    ellipse_segment_intercept_points(
+        &ellipse(
+            center,
+            element.width / 2.0 + offset,
+            element.height / 2.0 + offset,
+        ),
+        &line_segment(rotated_a, rotated_b),
+    )
+    .into_iter()
+    .map(|p| point_rotate_rads(p, center, element.angle))
+    .collect()
+}
+
+/// `isPointOnElementOutline(point, element, elementsMap, tolerance)` (`collision.ts`).
+fn is_point_on_element_outline(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    tolerance: f64,
+) -> bool {
+    distance_to_element(element, elements_map, point) <= tolerance
+}
+
+/// `isPointInElement(point, element, elementsMap)` (`collision.ts`):
+/// strictly inside the element's outline (odd number of crossings).
+///
+/// Not ported: freedraw elements (their fill polygon); returns `false`.
+pub fn is_point_in_element(point: Point, element: &Element, elements_map: ElementsMap<'_>) -> bool {
+    if (is_linear_element(element) || is_free_draw_element(element))
+        && !is_path_a_loop(element.points().unwrap_or(&[]), 1.0)
+    {
+        // There isn't any "inside" for a non-looping path
+        return false;
+    }
+    if is_free_draw_element(element) {
+        // TODO: freedraw fill polygon (`getFreedrawFillPolygon`)
+        return false;
+    }
+
+    let [x1, y1, x2, y2] = get_element_bounds(element, elements_map, false);
+    if !is_point_within_bounds([x1, y1], point, [x2, y2]) {
+        return false;
+    }
+
+    let center = [(x1 + x2) / 2.0, (y1 + y2) / 2.0];
+    let other_point = point_from_vector(
+        vector_scale(
+            vector_normalize(vector_from_point_with(point, center, Some(0.1), [0.0, 1.0])),
+            jsmath::max(element.width, element.height) * 2.0,
+        ),
+        center,
+    );
+    let intersector = line_segment(point, other_point);
+    let all = intersect_element_with_line_segment(element, elements_map, intersector, 0.0, false);
+    // dedupe (`findIndex(pointsEqual) === pos`)
+    let unique = all
+        .iter()
+        .enumerate()
+        .filter(|(pos, p)| all.iter().position(|q| points_equal_default(*q, **p)) == Some(*pos))
+        .count();
+    unique % 2 == 1
+}

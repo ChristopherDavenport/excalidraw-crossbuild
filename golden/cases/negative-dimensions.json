@@ -1,0 +1,53 @@
+{
+  "description": "negative width/height are flipped and x/y shifted (getNormalizedDimensions)",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "r",
+        "type": "rectangle",
+        "x": 100,
+        "y": 100,
+        "width": -60,
+        "height": -40,
+        "version": 2,
+        "versionNonce": 1,
+        "seed": 1
+      },
+      {
+        "id": "e",
+        "type": "ellipse",
+        "x": 0,
+        "y": 0,
+        "width": 50,
+        "height": -20,
+        "version": 2,
+        "versionNonce": 1,
+        "seed": 1
+      },
+      {
+        "id": "d",
+        "type": "diamond",
+        "x": 0,
+        "y": 0,
+        "width": -1.5,
+        "height": 20,
+        "version": 2,
+        "versionNonce": 1,
+        "seed": 1
+      }
+    ],
+    "appState": {
+      "viewBackgroundColor": "#ffffff"
+    },
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    }
+  ]
+}

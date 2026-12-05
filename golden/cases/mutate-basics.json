@@ -1,0 +1,161 @@
+{
+  "description": "mutateElement: unchanged values don't bump the version, changed values do; points change recomputes width/height (points[0] not compared); multiple mutations draw successive versionNonces; bumpVersion with explicit version",
+  "seed": 7,
+  "input": [
+    {
+      "id": "r",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "index": "a0",
+      "seed": 1007,
+      "version": 7,
+      "versionNonce": 99,
+      "isDeleted": false,
+      "boundElements": null,
+      "updated": 1,
+      "created": null,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "l",
+      "type": "line",
+      "x": 0,
+      "y": 0,
+      "width": 10,
+      "height": 10,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "index": "a1",
+      "seed": 1007,
+      "version": 2,
+      "versionNonce": 5,
+      "isDeleted": false,
+      "boundElements": null,
+      "updated": 1,
+      "created": null,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          10
+        ]
+      ],
+      "startBinding": null,
+      "endBinding": null,
+      "polygon": false
+    }
+  ],
+  "ops": [
+    {
+      "op": "mutate",
+      "id": "r",
+      "updates": {
+        "x": 0,
+        "y": 0,
+        "width": 100
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "r",
+      "updates": {
+        "x": 5,
+        "strokeColor": "#e03131"
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "l",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            10
+          ]
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "l",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            40,
+            -20
+          ],
+          [
+            80,
+            30
+          ]
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "l",
+      "updates": {
+        "points": [
+          [
+            5,
+            5
+          ],
+          [
+            40,
+            -20
+          ],
+          [
+            80,
+            30
+          ]
+        ]
+      }
+    },
+    {
+      "op": "bumpVersion",
+      "id": "r"
+    },
+    {
+      "op": "bumpVersion",
+      "id": "l",
+      "version": 20
+    }
+  ]
+}

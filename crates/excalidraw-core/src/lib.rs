@@ -1,0 +1,33 @@
+//! Read, normalize, edit and write Excalidraw scenes the way the official
+//! JS library (`@excalidraw/excalidraw`, `@excalidraw/element`) does.
+//!
+//! Layering, bottom up:
+//! - [`model`]: typed, lossless element model; [`json`]: `JSON.stringify`-compatible output.
+//! - [`env`]: randomness and clock, injectable for deterministic tests.
+//! - [`mutate`]: the edit primitive (version / versionNonce / updated).
+//! - [`fractional_index`]: z-order keys; [`reconcile`]: merging two copies of a scene.
+//! - [`text`]: text measurement, wrapping and bound-text layout.
+//! - [`geometry`]: shape math, bounds, arrow bindings.
+//! - [`rough`]: port of the roughjs generator (needed for linear-element bounds).
+//! - [`restore`]: normalization of files from the wild (`data/restore.ts`).
+//! - [`embed`]: scenes embedded in `.excalidraw.png` / `.excalidraw.svg`.
+//! - [`scene`]: the file-level document.
+
+pub mod actions;
+pub mod embed;
+pub mod env;
+pub mod fractional_index;
+pub mod geometry;
+pub mod json;
+pub mod model;
+pub mod mutate;
+pub mod reconcile;
+pub mod restore;
+pub mod rough;
+pub mod scene;
+pub mod text;
+pub mod transform;
+
+pub use env::{DeterministicEnv, Env, SystemEnv};
+pub use model::{Element, ElementData};
+pub use scene::{RawScene, Scene};
