@@ -10,7 +10,8 @@ use super::arrow_label;
 use super::font::{get_font_string, DEFAULT_FONT_SIZE};
 use super::measurements::{js_max, js_min, measure_text, TextMeasurer, BOUND_TEXT_PADDING};
 use super::sticky_note::{
-    update_sticky_note_layout, StickyNoteLayoutOpts, STICKY_NOTE_BODY_INSET_Y, STICKY_NOTE_PADDING,
+    update_sticky_note_layout, StickyBindings, StickyNoteLayoutOpts, STICKY_NOTE_BODY_INSET_Y,
+    STICKY_NOTE_PADDING,
 };
 use super::wrapping::wrap_text;
 use crate::env::Env;
@@ -171,6 +172,7 @@ pub fn redraw_text_bounding_box(
                 &container_id,
                 Some(text_id),
                 &StickyNoteLayoutOpts::default(),
+                StickyBindings::Update(None),
                 m,
                 env,
             );
@@ -283,6 +285,7 @@ pub fn handle_bind_text_resize(
             container_id,
             None,
             &StickyNoteLayoutOpts::default(),
+            StickyBindings::Skip,
             m,
             env,
         );

@@ -1,15 +1,11 @@
 //! The sticky-note parts of `packages/element/src/stickyNote.ts` that the
 //! transforms need beyond [`crate::text::sticky_note`].
 
-use std::collections::HashSet;
-
 use crate::env::Env;
 use crate::geometry::type_checks::{get_bound_text_element, ElementsMap};
-use crate::geometry::update_bound_elements;
 use crate::model::{Element, ElementData};
-use crate::mutate::mutate_element;
 use crate::text::element::VerticalResizeAnchor;
-use crate::text::sticky_note::{get_sticky_note_layout, StickyNoteLayoutOpts};
+use crate::text::sticky_note::StickyNoteLayoutOpts;
 use crate::text::TextMeasurer;
 
 use super::TransformHandleDirection;
@@ -89,17 +85,11 @@ pub fn get_sticky_note_resize_intent(
     }
 }
 
-/// The `bindings` option of `updateStickyNoteLayout`.
-pub(crate) enum StickyBindings<'a> {
-    /// `bindings: false`: the caller runs the bound-arrow pass itself.
-    Skip,
-    /// `bindings: { simultaneouslyUpdated }` (or omitted).
-    Update(Option<&'a HashSet<String>>),
-}
+pub(crate) use crate::text::sticky_note::StickyBindings;
 
 /// `updateStickyNoteLayout(container, scene, {bindings, ...layoutOpts})`
-/// (`stickyNote.ts`), with its `bindings` option (which
-/// [`crate::text::sticky_note::update_sticky_note_layout`] lacks).
+/// (`stickyNote.ts`) for a note in the scene; a deleted or missing note is
+/// left alone.
 pub(crate) fn update_sticky_note_layout(
     elements: &mut [Element],
     container_id: &str,
@@ -109,39 +99,20 @@ pub(crate) fn update_sticky_note_layout(
     env: &mut dyn Env,
 ) {
     let map = ElementsMap::non_deleted(elements);
-    let Some(ci) = map.index_of(container_id) else {
+    if map.index_of(container_id).is_none() {
         return;
-    };
-    let ti = get_bound_text_element(&elements[ci], map).and_then(|t| map.index_of(&t.id));
-    let layout = get_sticky_note_layout(&elements[ci], ti.map(|i| &elements[i]), opts, m);
-
-    let c = &layout.container;
-    mutate_element(&mut elements[ci], env, |e| {
-        e.x = c.x;
-        e.y = c.y;
-        e.width = c.width;
-        e.height = c.height;
-        if let ElementData::StickyNote { base_height } = &mut e.data {
-            *base_height = c.base_height;
-        }
-    });
-    if let (Some(ti), Some(t)) = (ti, &layout.text) {
-        mutate_element(&mut elements[ti], env, |e| {
-            e.width = t.width;
-            e.height = t.height;
-            e.x = t.x;
-            e.y = t.y;
-            e.angle = t.angle;
-            if let Some(td) = e.text_mut() {
-                td.text = t.text.clone();
-                td.font_size = t.font_size;
-                td.base_font_size = Some(t.base_font_size);
-            }
-        });
     }
-    if let StickyBindings::Update(simultaneously_updated) = bindings {
-        if !elements[ci].is_deleted {
-            update_bound_elements(elements, container_id, simultaneously_updated, m, env);
-        }
-    }
+    let text_id = map
+        .get(container_id)
+        .and_then(|c| get_bound_text_element(c, map))
+        .map(|t| t.id.clone());
+    crate::text::sticky_note::update_sticky_note_layout(
+        elements,
+        container_id,
+        text_id.as_deref(),
+        opts,
+        bindings,
+        m,
+        env,
+    );
 }

@@ -752,6 +752,7 @@ mod sticky_note {
             "s",
             None,
             &Default::default(),
+            excalidraw_core::text::sticky_note::StickyBindings::Update(None),
             &wide,
             &mut env,
         );

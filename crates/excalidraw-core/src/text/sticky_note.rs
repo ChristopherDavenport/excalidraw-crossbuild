@@ -100,6 +100,16 @@ pub struct StickyNoteLayoutOpts {
     pub anchor: VerticalResizeAnchor,
 }
 
+/// The `bindings` option of `updateStickyNoteLayout`.
+#[derive(Clone, Copy, Debug)]
+pub enum StickyBindings<'a> {
+    /// `bindings: false`: the caller runs the bound-arrow pass itself.
+    Skip,
+    /// `bindings: { simultaneouslyUpdated }` (or omitted): arrows bound to
+    /// the note follow it.
+    Update(Option<&'a std::collections::HashSet<String>>),
+}
+
 /// `StickyNoteLayout["container"]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StickyNoteContainerLayout {
@@ -363,6 +373,7 @@ pub fn update_sticky_note_layout(
     container_id: &str,
     text_id: Option<&str>,
     opts: &StickyNoteLayoutOpts,
+    bindings: StickyBindings<'_>,
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
 ) -> Option<StickyNoteLayout> {
@@ -399,8 +410,16 @@ pub fn update_sticky_note_layout(
             }
         });
     }
-    if !elements[ci].is_deleted {
-        crate::geometry::update_bound_elements(elements, container_id, None, m, env);
+    if let StickyBindings::Update(simultaneously_updated) = bindings {
+        if !elements[ci].is_deleted {
+            crate::geometry::update_bound_elements(
+                elements,
+                container_id,
+                simultaneously_updated,
+                m,
+                env,
+            );
+        }
     }
     Some(layout)
 }
