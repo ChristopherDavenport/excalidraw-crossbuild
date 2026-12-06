@@ -18,6 +18,8 @@
 //! | [`freedraw`] | freedraw stroke outline, fill and collision shape (`shape.ts`) |
 //! | [`perfect_freehand`] | the `perfect-freehand` package (variable-width stroke outlines) |
 //! | [`laser_pointer`] | `@excalidraw/laser-pointer` (constant-width stroke outlines) |
+//! | [`transform_handles`] | `packages/element/src/transformHandles.ts` (where selection handles are drawn) |
+//! | [`resize_test`] | `packages/element/src/resizeTest.ts` and `AppSelectionTool.getTransformHandleAt` (which handle is under a point) |
 //!
 //! Linear elements are measured on their rough (hand-drawn) curve, so their
 //! bounds depend on [`crate::rough`]. Upstream caches shapes and bounds per
@@ -40,7 +42,9 @@ pub mod laser_pointer;
 pub mod linear_element_editor;
 pub mod math;
 pub mod perfect_freehand;
+pub mod resize_test;
 pub mod shape;
+pub mod transform_handles;
 pub mod type_checks;
 pub mod utils;
 

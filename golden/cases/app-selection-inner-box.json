@@ -1,0 +1,223 @@
+{
+  "description": "ctrl/cmd box selection starting on an element (inner box selection), and alt-clicks within the drag threshold",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "R1",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 300,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "R2",
+        "type": "rectangle",
+        "x": 50,
+        "y": 50,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [
+          "A"
+        ],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "R3",
+        "type": "rectangle",
+        "x": 150,
+        "y": 150,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [
+          "A"
+        ],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "R4",
+        "type": "rectangle",
+        "x": 400,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 40,
+      "y": 40,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": -960,
+      "y": -960,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 110,
+      "y": 110,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 110,
+      "y": 110,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 40,
+      "y": 40,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": -960,
+      "y": -960,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 210,
+      "y": 210,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 40,
+      "y": 40,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 210,
+      "y": 210,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 210,
+      "y": 210,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 30,
+      "y": 30,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": -970,
+      "y": -970,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 290,
+      "y": 290,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 290,
+      "y": 290,
+      "ctrl": true
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 700
+    },
+    {
+      "op": "appClick",
+      "x": 25,
+      "y": 25
+    },
+    {
+      "op": "appPointerDown",
+      "x": 25,
+      "y": 25,
+      "alt": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 30,
+      "y": 30,
+      "alt": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 30,
+      "y": 30,
+      "alt": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 425,
+      "y": 25,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 425,
+      "y": 25,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 425,
+      "y": 25,
+      "ctrl": true,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 425,
+      "y": 25,
+      "ctrl": true,
+      "shift": true
+    }
+  ]
+}

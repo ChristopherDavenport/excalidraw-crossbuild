@@ -1,0 +1,194 @@
+{
+  "description": "selection tool clicks on the real editor: tap, shift-tap, empty canvas, bounding-box-only clicks, overlapping elements",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "B",
+        "type": "rectangle",
+        "x": 200,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "C",
+        "type": "ellipse",
+        "x": 400,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "D",
+        "type": "rectangle",
+        "x": 50,
+        "y": 50,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appClick",
+      "x": 10,
+      "y": 10
+    },
+    {
+      "op": "appClick",
+      "x": 250,
+      "y": 50
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 50
+    },
+    {
+      "op": "appClick",
+      "x": 450,
+      "y": 50,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 250,
+      "y": 50
+    },
+    {
+      "op": "appClick",
+      "x": 120,
+      "y": 120
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 10,
+      "y": 10
+    },
+    {
+      "op": "appClick",
+      "x": 450,
+      "y": 50,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 120,
+      "y": 120,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 250,
+      "y": 50,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 10,
+      "y": 10,
+      "shift": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "op": "appPointerUp",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "op": "appPointerDown",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "op": "appPointerUp",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "op": "appPointerDown",
+      "x": 10,
+      "y": 10
+    },
+    {
+      "op": "appPointerUp",
+      "x": 10,
+      "y": 10
+    },
+    {
+      "op": "appPointerDown",
+      "x": 10,
+      "y": 10,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 10,
+      "y": 10,
+      "shift": true
+    }
+  ]
+}

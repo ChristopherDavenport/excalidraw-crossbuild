@@ -1,0 +1,814 @@
+//! The selection and the selection tool: what the document has selected,
+//! the web editor's tap, drag, box-select and double-tap behaviour as
+//! pointer events, and the geometry an app needs to draw the selection
+//! (bounds, borders, transform handles).
+//!
+//! The rules are upstream's (`App.selection.ts`, `App.selectionTool.ts`,
+//! `transformHandles.ts`, `renderInteractiveScene`), ported in
+//! `excalidraw_core::actions::{app_selection, selection_tool}`,
+//! `excalidraw_core::geometry::{transform_handles, resize_test}` and
+//! `excalidraw_core::render::selection_overlay`.
+
+use excalidraw_core::actions::app_selection::{self, SelectOptions};
+use excalidraw_core::actions::frame::update_frame_membership_after_drag;
+use excalidraw_core::actions::groups::get_selected_group_ids;
+use excalidraw_core::actions::selection::{
+    get_selected_elements, BoxSelectionMode, SelectedElementsOpts,
+};
+use excalidraw_core::actions::selection_tool::{
+    action_select_all, handle_double_click_on_group, handle_selection_on_pointer_down,
+    handle_selection_on_pointer_move, handle_selection_on_pointer_up, SelectionModifiers,
+    SelectionPointerDown, SelectionPointerMove,
+};
+use excalidraw_core::geometry::bounds::{get_common_bounds_of, get_element_absolute_coords};
+use excalidraw_core::geometry::drag_elements::{
+    drag_selected_elements, get_selected_element_ids, DRAGGING_THRESHOLD,
+};
+use excalidraw_core::geometry::frame::{
+    get_element_at_position, get_elements_at_position, ElementAtPositionOptions, HitTestContext,
+};
+use excalidraw_core::geometry::resize_test::{get_transform_handle_at, TransformHandleAtState};
+use excalidraw_core::geometry::transform_handles::{
+    EditorInterface, FormFactor as CoreFormFactor, PointerType,
+};
+use excalidraw_core::geometry::type_checks::{is_image_element, ElementsMap};
+use excalidraw_core::history::CaptureUpdateAction;
+use excalidraw_core::model::{Element, ElementData};
+use excalidraw_core::render::selection_overlay::{
+    get_selection_overlay, SelectionBorderKind as CoreBorderKind, SelectionOverlayConfig,
+};
+use excalidraw_core::transform::resize::get_resize_offset_xy;
+use excalidraw_core::transform::{transform_elements, TransformHandleType, TransformOptions};
+use serde_json::Value;
+
+use crate::{
+    failed, frame_rendering, Capture, ExcalidrawDocument, ExcalidrawError, Gesture, Inner,
+};
+
+/// The kind of device, which decides the transform handles: phones resize
+/// from side handles, tablets and desktops from the sides' borders.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum FormFactor {
+    #[default]
+    Phone,
+    Tablet,
+    Desktop,
+}
+
+impl From<FormFactor> for EditorInterface {
+    fn from(f: FormFactor) -> Self {
+        let (form_factor, is_mobile_device) = match f {
+            FormFactor::Phone => (CoreFormFactor::Phone, true),
+            FormFactor::Tablet => (CoreFormFactor::Tablet, true),
+            FormFactor::Desktop => (CoreFormFactor::Desktop, false),
+        };
+        EditorInterface {
+            form_factor,
+            is_mobile_device,
+        }
+    }
+}
+
+/// What a pointer event comes from; handles are bigger to touch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PointerKind {
+    Touch,
+    Pen,
+    Mouse,
+}
+
+impl From<PointerKind> for PointerType {
+    fn from(p: PointerKind) -> Self {
+        match p {
+            PointerKind::Touch => PointerType::Touch,
+            PointerKind::Pen => PointerType::Pen,
+            PointerKind::Mouse => PointerType::Mouse,
+        }
+    }
+}
+
+/// Modifier keys held during a pointer event. On the web: Shift adds to the
+/// selection (and keeps aspect ratio / snaps angles while transforming),
+/// Ctrl/Cmd selects inside groups, Alt selects the element below (and
+/// resizes from the center).
+#[derive(Debug, Clone, Copy, Default, uniffi::Record)]
+pub struct PointerModifiers {
+    pub shift: bool,
+    pub ctrl_or_cmd: bool,
+    pub alt: bool,
+}
+
+impl From<PointerModifiers> for SelectionModifiers {
+    fn from(m: PointerModifiers) -> Self {
+        SelectionModifiers {
+            shift: m.shift,
+            ctrl_or_cmd: m.ctrl_or_cmd,
+            alt: m.alt,
+        }
+    }
+}
+
+/// What a pointer gesture is doing.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PointerAction {
+    /// Nothing beyond (possibly) changing the selection.
+    None,
+    /// Resizing or rotating the selection with a transform handle
+    /// (`"nw"`, `"e"`, …, `"rotation"`).
+    Transform { handle: String },
+    /// Moving the selection.
+    Drag,
+    /// Selecting with a rubber band; see
+    /// [`ExcalidrawDocument::selection_box`].
+    BoxSelect,
+}
+
+/// The selection.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Selection {
+    /// The selected elements (not deleted), in z-order.
+    pub element_ids: Vec<String>,
+    /// The selected groups.
+    pub group_ids: Vec<String>,
+    /// The group being edited (entered by double tap), if any.
+    pub editing_group_id: Option<String>,
+}
+
+/// An axis-aligned rectangle in scene coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Bounds {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+}
+
+/// An element's unrotated box `(x1, y1)-(x2, y2)` (bound text included),
+/// rotated by `angle` radians about `(cx, cy)` (`getElementAbsoluteCoords`).
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ElementBounds {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub cx: f64,
+    pub cy: f64,
+    pub angle: f64,
+}
+
+/// What a selection border outlines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SelectionBorderKind {
+    Element,
+    /// A selected group, or the group being edited.
+    Group,
+}
+
+/// A selection border as the web editor draws it: the rectangle
+/// `(x1, y1)-(x2, y2)` grown by `padding`, rotated by `angle` about
+/// `(cx, cy)`, stroked `1 / zoom` wide, dashed `[8 / zoom, 4 / zoom]` when
+/// `dashed`, in `#ced4da` when `locked` and the selection color otherwise.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SelectionBorder {
+    pub kind: SelectionBorderKind,
+    /// The element or group outlined.
+    pub id: String,
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub cx: f64,
+    pub cy: f64,
+    pub angle: f64,
+    pub padding: f64,
+    pub dashed: bool,
+    pub locked: bool,
+}
+
+/// The dashed box around a multi-selection: `(x1, y1)-(x2, y2)` grown by
+/// `padding`, stroked `1 / zoom` wide with a `[2 / zoom]` dash.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct MultiSelectionBox {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub padding: f64,
+}
+
+/// A transform handle `[x, y, width, height]` before rotation; the web
+/// editor rotates it by [`SelectionOverlay::handles_angle`] about its
+/// center and draws `"rotation"` as a circle, the others as rounded
+/// squares, filled white and stroked in the selection color.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TransformHandleRect {
+    pub handle: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// What the web editor draws over the scene for the selection, in scene
+/// coordinates.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SelectionOverlay {
+    /// In paint order.
+    pub borders: Vec<SelectionBorder>,
+    pub multi_selection_box: Option<MultiSelectionBox>,
+    pub handles: Vec<TransformHandleRect>,
+    pub handles_angle: f64,
+}
+
+/// A gesture of the selection tool, from `pointer_down` to `pointer_up`.
+pub(crate) enum PointerGesture {
+    /// Resizing or rotating; the pointer-down state is [`Inner::gesture`].
+    Transform {
+        handle: TransformHandleType,
+        origin: [f64; 2],
+        /// `pointerDownState.resize.offset`: from the pointer to the
+        /// handle's edge.
+        offset: [f64; 2],
+        /// The transform started (an Alt-press waits for a real drag).
+        started: bool,
+    },
+    /// Selecting, then possibly dragging or box-selecting.
+    Select {
+        down: Box<SelectionPointerDown>,
+        /// `pointerDownState.originalElements`.
+        originals: Vec<Element>,
+    },
+}
+
+impl Inner {
+    /// The hit-test state of the editor (`appState`'s zoom, selection and
+    /// frame clipping).
+    fn hit_test_context(&self) -> HitTestContext {
+        let frames = frame_rendering(&self.scene.app_state);
+        HitTestContext {
+            zoom: self.zoom,
+            selected_element_ids: self.selection.selected_element_ids.clone(),
+            frame_clip: frames.enabled && frames.clip,
+            is_mobile_device: self.editor_interface.is_mobile_device,
+        }
+    }
+
+    /// `appState.boxSelectionMode` (`"contain"` by default).
+    fn box_selection_mode(&self) -> BoxSelectionMode {
+        match self
+            .scene
+            .app_state
+            .get("boxSelectionMode")
+            .and_then(Value::as_str)
+        {
+            Some("overlap") => BoxSelectionMode::Overlap,
+            _ => BoxSelectionMode::Contain,
+        }
+    }
+
+    fn selection_record(&self) -> Selection {
+        Selection {
+            element_ids: self.selected_ids(),
+            group_ids: get_selected_group_ids(&self.selection),
+            editing_group_id: self.selection.editing_group_id().map(str::to_owned),
+        }
+    }
+
+    /// The selection's transform handle under the point, if any
+    /// (`AppSelectionTool.getTransformHandleAt`).
+    fn transform_handle_at(
+        &self,
+        x: f64,
+        y: f64,
+        pointer: PointerKind,
+    ) -> Option<TransformHandleType> {
+        let elements = &self.scene.elements;
+        let selected: Vec<&Element> = get_selected_elements(
+            elements,
+            &self.selection.selected_element_ids,
+            SelectedElementsOpts::default(),
+        )
+        .into_iter()
+        .map(|i| &elements[i])
+        .collect();
+        let state = TransformHandleAtState {
+            selected_element_ids: &self.selection.selected_element_ids,
+            zoom: self.zoom,
+            element_link_selector_open: false,
+            selected_linear_element: None,
+            editing_text_element_id: None,
+            cropping_element_id: None,
+        };
+        get_transform_handle_at(
+            &selected,
+            elements,
+            x,
+            y,
+            pointer.into(),
+            &self.editor_interface,
+            &state,
+        )
+        .map(|(_, handle)| handle)
+    }
+
+    /// `maybeHandleResize` on a pointer move (no grid or object snapping).
+    fn move_transform(
+        &mut self,
+        x: f64,
+        y: f64,
+        modifiers: PointerModifiers,
+        measurer: &crate::Measurer,
+    ) -> Result<(), ExcalidrawError> {
+        let Some(PointerGesture::Transform {
+            handle,
+            origin,
+            offset,
+            started,
+        }) = &mut self.pointer
+        else {
+            return Ok(());
+        };
+        let handle = *handle;
+        // an alt-resize resizes only once it's a deliberate drag, leaving
+        // alt-clicks to cycle the selection
+        if modifiers.alt
+            && handle != TransformHandleType::Rotation
+            && !*started
+            && (x - origin[0]).hypot(y - origin[1]) * self.zoom < DRAGGING_THRESHOLD
+        {
+            return Ok(());
+        }
+        *started = true;
+        let [ox, oy] = *offset;
+        let g = self
+            .gesture
+            .as_ref()
+            .ok_or_else(|| failed("no transform in progress"))?;
+        let map = ElementsMap::non_deleted(&self.scene.elements);
+        let selected: Vec<&Element> = g.ids.iter().filter_map(|id| map.get(id)).collect();
+        // images are proportional by default, and so is a sticky note's
+        // corner; Shift frees them
+        let proportional_by_default = selected.iter().any(|e| is_image_element(e))
+            || (selected.len() == 1
+                && matches!(selected[0].data, ElementData::StickyNote { .. })
+                && matches!(handle, TransformHandleType::Resize(d) if d.as_str().len() == 2));
+        let opts = TransformOptions {
+            should_rotate_with_discrete_angle: modifiers.shift,
+            should_resize_from_center: modifiers.alt,
+            should_maintain_aspect_ratio: proportional_by_default != modifiers.shift,
+        };
+        transform_elements(
+            &mut self.scene.elements,
+            &g.originals,
+            handle,
+            &g.ids,
+            opts,
+            [x - ox, y - oy],
+            g.center,
+            measurer,
+            self.env.as_mut(),
+        );
+        Ok(())
+    }
+}
+
+#[uniffi::export]
+impl ExcalidrawDocument {
+    /// Set the view's zoom (`appState.zoom.value`, 1 = 100%): hit
+    /// tolerances and transform handles are sized in screen pixels.
+    pub fn set_zoom(&self, zoom: f64) {
+        if zoom.is_finite() && zoom > 0.0 {
+            self.lock().zoom = zoom;
+        }
+    }
+
+    /// Set the kind of device (phone by default).
+    pub fn set_form_factor(&self, form_factor: FormFactor) {
+        self.lock().editor_interface = form_factor.into();
+    }
+
+    /// The selection.
+    pub fn selection(&self) -> Selection {
+        self.lock().selection_record()
+    }
+
+    /// Select the elements alone, with their groups (`deep`: the elements
+    /// themselves, editing their innermost group if they share one, as
+    /// Ctrl+click does). Locked, deleted and unknown ids are skipped. The
+    /// change becomes part of the next undo step.
+    #[uniffi::method(default(deep = false))]
+    pub fn select(&self, ids: Vec<String>, deep: bool) -> Selection {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let Inner {
+            scene, selection, ..
+        } = &mut *guard;
+        app_selection::select(
+            &scene.elements,
+            selection,
+            &ids,
+            SelectOptions {
+                deep,
+                include_locked: false,
+            },
+        );
+        guard.selection_record()
+    }
+
+    /// Add the elements (with their groups) to the selection. A frame and
+    /// its children are never selected together.
+    pub fn add_to_selection(&self, ids: Vec<String>) -> Selection {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let Inner {
+            scene, selection, ..
+        } = &mut *guard;
+        app_selection::add(&scene.elements, selection, &ids, false);
+        guard.selection_record()
+    }
+
+    /// Remove the elements, with the group they're selected through, from
+    /// the selection.
+    pub fn remove_from_selection(&self, ids: Vec<String>) -> Selection {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let Inner {
+            scene, selection, ..
+        } = &mut *guard;
+        app_selection::remove(&scene.elements, selection, &ids);
+        guard.selection_record()
+    }
+
+    /// Clear the selection and leave the edited group.
+    pub fn clear_selection(&self) {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        app_selection::clear(&mut guard.selection);
+    }
+
+    /// Select everything that isn't locked (Cmd+A), as an undo step.
+    pub fn select_all(&self) -> Selection {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        guard.selection = action_select_all(&guard.scene.elements);
+        guard.selection_record()
+    }
+
+    /// The element a tap at scene point (x, y) hits: the topmost hit, unless
+    /// that is hit only within its bounding box while another element's
+    /// shape is hit (`getElementAtPosition`). Locked elements and labels
+    /// are not hit.
+    pub fn element_at(&self, x: f64, y: f64) -> Option<String> {
+        let inner = self.lock();
+        let ctx = inner.hit_test_context();
+        get_element_at_position(
+            &inner.scene.elements,
+            x,
+            y,
+            ElementAtPositionOptions::default(),
+            &ctx,
+        )
+        .map(|i| inner.scene.elements[i].id.clone())
+    }
+
+    /// Every element hit at scene point (x, y), bottom to top
+    /// (`getElementsAtPosition`), locked ones and labels included if asked.
+    #[uniffi::method(default(include_locked = false, include_bound_text = false))]
+    pub fn elements_at(
+        &self,
+        x: f64,
+        y: f64,
+        include_locked: bool,
+        include_bound_text: bool,
+    ) -> Vec<String> {
+        let inner = self.lock();
+        let ctx = inner.hit_test_context();
+        get_elements_at_position(
+            &inner.scene.elements,
+            x,
+            y,
+            include_bound_text,
+            include_locked,
+            &ctx,
+        )
+        .into_iter()
+        .map(|i| inner.scene.elements[i].id.clone())
+        .collect()
+    }
+
+    /// An element's box (with its label) and rotation.
+    pub fn element_bounds(&self, id: String) -> Option<ElementBounds> {
+        let inner = self.lock();
+        let map = ElementsMap::non_deleted(&inner.scene.elements);
+        let element = map.get(&id)?;
+        let [x1, y1, x2, y2, cx, cy] = get_element_absolute_coords(element, map, true);
+        Some(ElementBounds {
+            x1,
+            y1,
+            x2,
+            y2,
+            cx,
+            cy,
+            angle: element.angle,
+        })
+    }
+
+    /// The axis-aligned bounds of the selected elements (rotation
+    /// included), or `None` when nothing is selected.
+    pub fn selection_bounds(&self) -> Option<Bounds> {
+        let inner = self.lock();
+        let ids = inner.selected_ids();
+        if ids.is_empty() {
+            return None;
+        }
+        let map = ElementsMap::non_deleted(&inner.scene.elements);
+        let [x1, y1, x2, y2] = get_common_bounds_of(ids.iter().filter_map(|id| map.get(id)), map);
+        Some(Bounds { x1, y1, x2, y2 })
+    }
+
+    /// The selection's borders and transform handles, as the web editor
+    /// draws them. Handles are sized for `pointer`: the web editor draws
+    /// them for a mouse but a touch grabs a larger area (see
+    /// [`Self::transform_handle_at`]).
+    #[uniffi::method(default(pointer = None))]
+    pub fn selection_overlay(&self, pointer: Option<PointerKind>) -> SelectionOverlay {
+        let inner = self.lock();
+        let is_rotating = matches!(
+            inner.pointer,
+            Some(PointerGesture::Transform {
+                handle: TransformHandleType::Rotation,
+                ..
+            })
+        );
+        let config = SelectionOverlayConfig {
+            zoom: inner.zoom,
+            editor_interface: inner.editor_interface,
+            pointer_type: pointer.unwrap_or(PointerKind::Mouse).into(),
+            view_mode: false,
+            is_rotating,
+        };
+        let overlay = get_selection_overlay(
+            &inner.scene.elements,
+            &inner.selection,
+            &config,
+            false,
+            false,
+        );
+        SelectionOverlay {
+            borders: overlay
+                .borders
+                .into_iter()
+                .map(|b| SelectionBorder {
+                    kind: match b.kind {
+                        CoreBorderKind::Element => SelectionBorderKind::Element,
+                        CoreBorderKind::Group => SelectionBorderKind::Group,
+                    },
+                    id: b.id,
+                    x1: b.x1,
+                    y1: b.y1,
+                    x2: b.x2,
+                    y2: b.y2,
+                    cx: b.cx,
+                    cy: b.cy,
+                    angle: b.angle,
+                    padding: b.padding,
+                    dashed: b.dashed,
+                    locked: b.locked,
+                })
+                .collect(),
+            multi_selection_box: overlay.multi_selection_box.map(|m| MultiSelectionBox {
+                x1: m.x1,
+                y1: m.y1,
+                x2: m.x2,
+                y2: m.y2,
+                padding: m.padding,
+            }),
+            handles: overlay
+                .handles
+                .into_iter()
+                .map(|(t, [x, y, width, height])| TransformHandleRect {
+                    handle: t.as_str().to_owned(),
+                    x,
+                    y,
+                    width,
+                    height,
+                })
+                .collect(),
+            handles_angle: overlay.handles_angle,
+        }
+    }
+
+    /// The selection's transform handle at scene point (x, y) for a pointer
+    /// of the given kind (`"nw"`, …, `"rotation"`), if any.
+    pub fn transform_handle_at(&self, x: f64, y: f64, pointer: PointerKind) -> Option<String> {
+        self.lock()
+            .transform_handle_at(x, y, pointer)
+            .map(|h| h.as_str().to_owned())
+    }
+
+    /// A pointer went down at scene point (x, y) with the selection tool.
+    /// On a transform handle, a resize/rotate starts; otherwise the
+    /// selection changes as on the web (tap selects, Shift adds, Ctrl/Cmd
+    /// selects inside groups, Alt picks the element below). Follow with
+    /// [`Self::pointer_move`] and [`Self::pointer_up`].
+    pub fn pointer_down(
+        &self,
+        x: f64,
+        y: f64,
+        pointer: PointerKind,
+        modifiers: PointerModifiers,
+    ) -> PointerAction {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        guard.gesture = None;
+        guard.pointer = None;
+        if let Some(handle) = guard.transform_handle_at(x, y, pointer) {
+            let ids = guard.selected_ids();
+            let offset = get_resize_offset_xy(Some(handle), &guard.scene.elements, &ids, x, y);
+            guard.gesture = Some(Gesture::new(&guard.scene.elements, &ids));
+            guard.pointer = Some(PointerGesture::Transform {
+                handle,
+                origin: [x, y],
+                offset,
+                started: false,
+            });
+            return PointerAction::Transform {
+                handle: handle.as_str().to_owned(),
+            };
+        }
+        let ctx = guard.hit_test_context();
+        let Inner {
+            scene, selection, ..
+        } = &mut *guard;
+        let down = handle_selection_on_pointer_down(
+            &scene.elements,
+            selection,
+            [x, y],
+            modifiers.into(),
+            &ctx,
+        );
+        let originals = scene
+            .elements
+            .iter()
+            .filter(|e| !e.is_deleted)
+            .cloned()
+            .collect();
+        guard.pointer = Some(PointerGesture::Select {
+            down: Box::new(down),
+            originals,
+        });
+        PointerAction::None
+    }
+
+    /// The pointer moved to scene point (x, y): resizes or rotates, drags
+    /// the selection, or updates the box selection.
+    ///
+    /// DEVIATION: an Alt-drag does not duplicate the selection, and nothing
+    /// snaps to the grid or to other elements.
+    pub fn pointer_move(
+        &self,
+        x: f64,
+        y: f64,
+        modifiers: PointerModifiers,
+    ) -> Result<PointerAction, ExcalidrawError> {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        match &guard.pointer {
+            None => return Ok(PointerAction::None),
+            Some(PointerGesture::Transform { handle, .. }) => {
+                let handle = handle.as_str().to_owned();
+                guard.move_transform(x, y, modifiers, &self.measurer)?;
+                return Ok(PointerAction::Transform { handle });
+            }
+            Some(PointerGesture::Select { .. }) => {}
+        }
+        let ctx = guard.hit_test_context();
+        let mode = guard.box_selection_mode();
+        let Inner {
+            scene,
+            env,
+            selection,
+            pointer,
+            ..
+        } = &mut *guard;
+        let Some(PointerGesture::Select { down, originals }) = pointer else {
+            unreachable!("checked above");
+        };
+        let action = handle_selection_on_pointer_move(
+            &scene.elements,
+            selection,
+            down,
+            [x, y],
+            modifiers.into(),
+            mode,
+            &ctx,
+        );
+        Ok(match action {
+            SelectionPointerMove::DragSelection => {
+                let selected_ids: Vec<String> =
+                    selection.selected_element_ids.iter().cloned().collect();
+                let refs: Vec<&str> = selected_ids.iter().map(String::as_str).collect();
+                let ids = get_selected_element_ids(&scene.elements, &refs);
+                let [ox, oy] = down.origin;
+                drag_selected_elements(
+                    &mut scene.elements,
+                    originals,
+                    &ids,
+                    [x - ox, y - oy],
+                    [0.0, 0.0],
+                    None,
+                    &self.measurer,
+                    env.as_mut(),
+                );
+                PointerAction::Drag
+            }
+            SelectionPointerMove::BoxSelection => PointerAction::BoxSelect,
+            SelectionPointerMove::None => PointerAction::None,
+        })
+    }
+
+    /// The rubber band of the current box selection, if one is being drawn.
+    pub fn selection_box(&self) -> Option<Bounds> {
+        match &self.lock().pointer {
+            Some(PointerGesture::Select { down, .. }) => {
+                down.selection_box().map(|[x1, y1, x2, y2]| Bounds {
+                    x1: x1.min(x2),
+                    y1: y1.min(y2),
+                    x2: x1.max(x2),
+                    y2: y1.max(y2),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The pointer went up at scene point (x, y): ends a transform, drops
+    /// dragged elements into (or out of) frames, and settles the selection
+    /// (e.g. a tap on a selected element of a multi-selection selects it
+    /// alone, a tap on empty canvas clears it). The gesture becomes an undo
+    /// step when the web editor makes it one.
+    pub fn pointer_up(
+        &self,
+        x: f64,
+        y: f64,
+        modifiers: PointerModifiers,
+    ) -> Result<Selection, ExcalidrawError> {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        match guard.pointer.take() {
+            None => {}
+            Some(PointerGesture::Transform { .. }) => {
+                guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
+                guard.end_transform()?;
+            }
+            Some(PointerGesture::Select { down, .. }) => {
+                let ctx = guard.hit_test_context();
+                let Inner {
+                    scene,
+                    env,
+                    selection,
+                    ..
+                } = &mut *guard;
+                if down.drag_has_occurred {
+                    let dropped = update_frame_membership_after_drag(
+                        &mut scene.elements,
+                        selection,
+                        [x, y],
+                        &ctx,
+                        env.as_mut(),
+                    )
+                    .map_err(failed)?;
+                    if dropped.exited_editing_group {
+                        selection.editing_group_id = None;
+                    }
+                }
+                let ctx = guard.hit_test_context();
+                let Inner {
+                    scene, selection, ..
+                } = &mut *guard;
+                if handle_selection_on_pointer_up(
+                    &scene.elements,
+                    selection,
+                    &down,
+                    modifiers.into(),
+                    &ctx,
+                ) {
+                    guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
+                }
+            }
+        }
+        Ok(guard.selection_record())
+    }
+
+    /// A double tap at scene point (x, y), after its two taps' pointer
+    /// events: on an element of a selected group, enters that group (later
+    /// taps select inside it). Returns the group entered.
+    ///
+    /// Not handled here: editing text (the app opens its editor for the
+    /// tapped text or container) and the line editor.
+    pub fn double_tap(&self, x: f64, y: f64, modifiers: PointerModifiers) -> Option<String> {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let ctx = guard.hit_test_context();
+        let Inner {
+            scene, selection, ..
+        } = &mut *guard;
+        if !handle_double_click_on_group(&scene.elements, selection, [x, y], modifiers.into(), &ctx)
+        {
+            return None;
+        }
+        guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
+        guard.selection.editing_group_id.clone()
+    }
+}

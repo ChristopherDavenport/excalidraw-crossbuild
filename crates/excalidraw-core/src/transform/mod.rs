@@ -111,6 +111,14 @@ pub enum TransformHandleType {
 }
 
 impl TransformHandleType {
+    /// Upstream's string: a direction, or `"rotation"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Resize(d) => d.as_str(),
+            Self::Rotation => "rotation",
+        }
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         if s == "rotation" {
             return Some(Self::Rotation);

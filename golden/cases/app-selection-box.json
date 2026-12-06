@@ -1,0 +1,297 @@
+{
+  "description": "box selection on the real editor: replacing, adding with shift, groups counted whole, overlap mode",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "B",
+        "type": "rectangle",
+        "x": 100,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "C",
+        "type": "rectangle",
+        "x": 0,
+        "y": 100,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "D",
+        "type": "rectangle",
+        "x": 200,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [
+          "g"
+        ],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "E",
+        "type": "rectangle",
+        "x": 300,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [
+          "g"
+        ],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "T",
+        "type": "rectangle",
+        "x": 0,
+        "y": 300,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appPointerDown",
+      "x": -10,
+      "y": -10
+    },
+    {
+      "op": "appPointerMove",
+      "x": 60,
+      "y": 60
+    },
+    {
+      "op": "appPointerMove",
+      "x": 160,
+      "y": 60
+    },
+    {
+      "op": "appPointerMove",
+      "x": 160,
+      "y": 160
+    },
+    {
+      "op": "appPointerUp",
+      "x": 160,
+      "y": 160
+    },
+    {
+      "op": "appPointerDown",
+      "x": 190,
+      "y": -10,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 260,
+      "y": 60,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 360,
+      "y": 60,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 360,
+      "y": 60,
+      "shift": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 190,
+      "y": -30
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": -20
+    },
+    {
+      "op": "appPointerMove",
+      "x": 260,
+      "y": 60
+    },
+    {
+      "op": "appPointerUp",
+      "x": 260,
+      "y": 60
+    },
+    {
+      "op": "appPointerDown",
+      "x": -10,
+      "y": -10
+    },
+    {
+      "op": "appPointerMove",
+      "x": -5,
+      "y": -5
+    },
+    {
+      "op": "appPointerMove",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "op": "appPointerMove",
+      "x": 20,
+      "y": 20
+    },
+    {
+      "op": "appPointerUp",
+      "x": 20,
+      "y": 20
+    },
+    {
+      "op": "appSetState",
+      "boxSelectionMode": "overlap"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 190,
+      "y": -10
+    },
+    {
+      "op": "appPointerMove",
+      "x": 195,
+      "y": -5
+    },
+    {
+      "op": "appPointerMove",
+      "x": 210,
+      "y": 10
+    },
+    {
+      "op": "appPointerUp",
+      "x": 210,
+      "y": 10
+    },
+    {
+      "op": "appPointerDown",
+      "x": -10,
+      "y": 90
+    },
+    {
+      "op": "appPointerMove",
+      "x": -5,
+      "y": 95
+    },
+    {
+      "op": "appPointerMove",
+      "x": 10,
+      "y": 110
+    },
+    {
+      "op": "appPointerMove",
+      "x": 10,
+      "y": 400
+    },
+    {
+      "op": "appPointerUp",
+      "x": 10,
+      "y": 400
+    },
+    {
+      "op": "appSetState",
+      "boxSelectionMode": "contain"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "op": "appPointerMove",
+      "x": 490,
+      "y": 490
+    },
+    {
+      "op": "appPointerMove",
+      "x": -20,
+      "y": -20
+    },
+    {
+      "op": "appPointerMove",
+      "x": -30,
+      "y": -30
+    },
+    {
+      "op": "appPointerUp",
+      "x": -30,
+      "y": -30
+    },
+    {
+      "op": "appPointerDown",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "op": "appPointerUp",
+      "x": 500,
+      "y": 500
+    }
+  ]
+}

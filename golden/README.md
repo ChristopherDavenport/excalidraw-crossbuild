@@ -220,6 +220,16 @@ Rust compares it like `elements`. Delta ids come from `randomId()` (`id0`,
 | `updateScene` | `elements`, `captureUpdate?` | `API.updateScene({elements, captureUpdate})` (`App.updateScene`): `store.scheduleMicroAction({action, elements, appState: undefined})`, `scene.replaceAllElements(elements)`, then the commit. Each entry of `elements` is an element, or `{id, with}` for `newElementWith(<current element id>, with)`; the list replaces the scene. |
 | `reconcile` | as above, plus `captureUpdate?` | With `captureUpdate`, the result goes through `App.updateScene` like a collaborator's update: a micro action, then `syncInvalidIndices`. Add a `commit` op for the commit that follows. |
 
+### Transform-handle ops
+
+Pure functions of `transformHandles.ts` and `resizeTest.ts`, run on the
+current elements. The op leaves the elements alone and records its answers
+in the step's `result`, which Rust compares like `elements` (numbers exactly).
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `transformHandles` | `ids?`, `selections?` (lists of ids), `zooms`, `pointerTypes`, `editorInterfaces` (`{formFactor, isMobileDevice}`), `croppingElementId?` | For each zoom, pointer type and editor interface: for each id, `getTransformHandles(element, {value: zoom}, nonDeletedElementsMap, pointerType, getOmitSidesForEditorInterface(editorInterface))`, `hasBoundingBox([element], {selectedLinearElement: null}, editorInterface)`, and at each probe point `getElementWithTransformHandleType(nonDeletedElements, {selectedElementIds: {[id]: true}, croppingElementId}, x, y, ...)`; for each selection, `getCommonBounds(selected)`, `getTransformHandlesFromCoords` of those bounds (as the renderer draws them, with the op's pointer type) and `getTransformHandleTypeFromCoords(bounds, x, y, ...)` at each probe. The probes (`transformHandlesProbes` in the harness, mirrored in Rust) are each handle's centre, top-left corner and a point just left of it, the box centre and points on and around its sides. |
+
 ### Render ops
 
 Cases named `render-*.json` run in their own suite (`golden-render`) because
@@ -241,6 +251,39 @@ Rust (`tests/golden.rs`, `render_golden`) compares the SVG text exactly, except
 inside `<metadata>`. The embedded scene is compressed with zlib rather than
 pako, so its base64 differs. Both payloads are decoded and compared as JSON
 instead.
+
+### App ops
+
+Cases named `app-*.json` drive the real editor. `generate.sh` copies
+`generate-app.test.tsx` next to `generate.test.ts` and runs both;
+`generate.test.ts` skips these cases. Each case renders `<Excalidraw/>` as
+upstream's own tests do (`tests/test-utils`), reseeds, and loads its elements
+at the first app op. Pointer ops go through `Pointer` and
+`Keyboard.withModifierKeys` (`tests/helpers/ui.ts`). At zoom 1 and no scroll,
+client coordinates are scene coordinates.
+
+`restore` and `syncInvalidIndices` may come first, before the elements are
+loaded. Every other op records the elements and an `appState` with the
+selection: `selectedElementIds`, `selectedGroupIds`, `editingGroupId`, plus
+`previousSelectedElementIds` after a pointer down and `capture` (whether the
+editor called `store.scheduleCapture()` during the op) after a pointer up,
+click or double click. Rust (`app_selection_ops` in `tests/golden.rs`) reads
+the selection from the previous step's `appState`, runs
+`actions::selection_tool` / `actions::app_selection`, and writes the same keys
+back.
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `appPointerDown`, `appPointerMove`, `appPointerUp` | `x`, `y`, `shift?`, `ctrl?`, `alt?` | `mouse.downAt` / `moveTo` / `upAt` with those modifiers. A move that would drag the selection is an error in Rust (dragging isn't ported). |
+| `appClick` | as above | `mouse.clickAt(x, y)` (down then up). |
+| `appDoubleClick` | as above | `mouse.doubleClickAt(x, y)` (only the `dblclick` event). Use it where it enters a group: elsewhere upstream starts text editing. |
+| `appSelect`, `appAdd`, `appRemove`, `appClear` | `ids`, `deep?`, `includeLocked?` | `h.app.selection.select(ids, {deep, includeLocked})`, `add(ids, {includeLocked})`, `remove(ids)`, `clear()`. |
+| `appSelectAll` | | `actionManager.executeAction(actionSelectAll)`. |
+| `appSetState` | `boxSelectionMode` | `h.setState({boxSelectionMode})`. |
+
+Avoid gestures that reach what Rust doesn't model: a click on a lone selected
+text (it starts text editing), Ctrl+Alt (the lasso), Alt while box-selecting
+(the lasso), and a double click that doesn't enter a group.
 
 ## Comparing in Rust
 
@@ -318,6 +361,17 @@ down. Coverage:
   `reuseImages`, dark mode), freedraw (simulated and real pressure, constant
   width, closed fills), sticky notes, embeddable and iframe placeholders,
   links, the export size options, backgrounds, dark theme and `embedScene`.
+- **Transform handles (`selection-transform-handles`):** handle positions
+  and the handle under a point for every element kind (rotated, small,
+  two-point lines both ways, labelled arrows, elbow arrows, frames, images
+  and the crop editor, freedraw, locked) and multi-element selections, for
+  mouse, pen and touch, at two zooms, on desktop, phone and mobile tablet.
+- **Selection on the real editor (`app-selection-*`):** clicks, shift- and
+  ctrl-clicks, empty-canvas and bounding-box-only clicks, box selection
+  (contain and overlap, shift, ctrl from inside an element, the empty first
+  move), groups and double clicks into nested groups, frames and their
+  children, locked elements, alt-click cycling, select all, and the
+  `AppSelection` calls, each with the undo-step decision.
 
 ## Adding a case
 

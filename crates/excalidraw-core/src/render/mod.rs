@@ -10,11 +10,14 @@
 //!   of [`static_svg`] (`renderer/staticSvgScene.ts`) and a minimal DOM
 //!   ([`svg`]) serialized like jsdom's `outerHTML`.
 //! - [`color`]: dark-mode color filters.
+//! - [`selection_overlay`]: the selection borders and transform handles the
+//!   interactive canvas draws (`renderInteractiveScene`).
 
 pub mod arrowheads;
 pub mod color;
 pub mod display_list;
 pub mod export;
+pub mod selection_overlay;
 pub mod shape;
 pub mod static_svg;
 pub mod sticky_note;

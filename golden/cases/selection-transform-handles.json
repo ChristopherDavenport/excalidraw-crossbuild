@@ -1,0 +1,773 @@
+{
+  "description": "transform handles (transformHandles.ts) and the handle under a point (resizeTest.ts: getElementWithTransformHandleType, getTransformHandleTypeFromCoords) for rectangles (rotated, small, medium), two-point lines both ways, a three-point line, arrows (with a label, two points, elbow), text, frame, image (also in the crop editor), freedraw and a locked element, and for multi-element selections: touch at zoom 1 and mouse at zoom 0.5, on a desktop and a phone, and pen on a mobile tablet; with hasBoundingBox",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "R",
+        "type": "rectangle",
+        "x": 100,
+        "y": 100,
+        "width": 200,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1107,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "RR",
+        "type": "rectangle",
+        "x": 400,
+        "y": 100,
+        "width": 160,
+        "height": 80,
+        "angle": 0.5,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1414,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "S",
+        "type": "rectangle",
+        "x": 700,
+        "y": 100,
+        "width": 20,
+        "height": 30,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1707,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "M",
+        "type": "ellipse",
+        "x": 800,
+        "y": 100,
+        "width": 60,
+        "height": 30,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1807,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "L2",
+        "type": "line",
+        "x": 100,
+        "y": 300,
+        "width": 120,
+        "height": 80,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1114,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            120,
+            -80
+          ]
+        ],
+        "lastCommittedPoint": null,
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": null,
+        "polygon": false
+      },
+      {
+        "id": "L2B",
+        "type": "line",
+        "x": 300,
+        "y": 300,
+        "width": 90,
+        "height": 60,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1321,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            -90,
+            -60
+          ]
+        ],
+        "lastCommittedPoint": null,
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": null,
+        "polygon": false
+      },
+      {
+        "id": "L3",
+        "type": "line",
+        "x": 400,
+        "y": 300,
+        "width": 150,
+        "height": 60,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1414,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            60,
+            40
+          ],
+          [
+            150,
+            -20
+          ]
+        ],
+        "lastCommittedPoint": null,
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": null,
+        "polygon": false
+      },
+      {
+        "id": "A",
+        "type": "arrow",
+        "x": 700,
+        "y": 300,
+        "width": 160,
+        "height": 50,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1707,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "AT",
+            "type": "text"
+          }
+        ],
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            80,
+            50
+          ],
+          [
+            160,
+            0
+          ]
+        ],
+        "lastCommittedPoint": null,
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "A2",
+        "type": "arrow",
+        "x": 900,
+        "y": 300,
+        "width": 100,
+        "height": 60,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1914,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            60
+          ]
+        ],
+        "lastCommittedPoint": null,
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "E",
+        "type": "arrow",
+        "x": 1100,
+        "y": 300,
+        "width": 100,
+        "height": 80,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 2107,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            0
+          ],
+          [
+            100,
+            80
+          ]
+        ],
+        "lastCommittedPoint": null,
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": null,
+        "endIsSpecial": null
+      },
+      {
+        "id": "T",
+        "type": "text",
+        "x": 100,
+        "y": 500,
+        "width": 50,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1107,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "text": "Hello",
+        "fontSize": 20,
+        "fontFamily": 5,
+        "textAlign": "left",
+        "verticalAlign": "top",
+        "containerId": null,
+        "originalText": "Hello",
+        "autoResize": true,
+        "lineHeight": 1.25
+      },
+      {
+        "id": "AT",
+        "type": "text",
+        "x": 760,
+        "y": 310,
+        "width": 80,
+        "height": 25,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1774,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "text": "a label",
+        "fontSize": 20,
+        "fontFamily": 5,
+        "textAlign": "center",
+        "verticalAlign": "middle",
+        "containerId": "A",
+        "originalText": "a label",
+        "autoResize": true,
+        "lineHeight": 1.25
+      },
+      {
+        "id": "F",
+        "type": "frame",
+        "x": 400,
+        "y": 450,
+        "width": 300,
+        "height": 200,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1407,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "name": null
+      },
+      {
+        "id": "I",
+        "type": "image",
+        "x": 800,
+        "y": 450,
+        "width": 120,
+        "height": 90,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1807,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "fileId": "file1",
+        "status": "saved",
+        "scale": [
+          1,
+          1
+        ],
+        "crop": null
+      },
+      {
+        "id": "FD",
+        "type": "freedraw",
+        "x": 100,
+        "y": 700,
+        "width": 50,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1114,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            50,
+            40
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "FD3",
+        "type": "freedraw",
+        "x": 200,
+        "y": 700,
+        "width": 80,
+        "height": 50,
+        "angle": 1,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1221,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            30,
+            50
+          ],
+          [
+            80,
+            10
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "LK",
+        "type": "rectangle",
+        "x": 400,
+        "y": 700,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "seed": 1414,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "link": null,
+        "locked": true
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "transformHandles",
+      "ids": [
+        "R",
+        "RR",
+        "S",
+        "M",
+        "L2",
+        "L2B",
+        "L3",
+        "A",
+        "A2",
+        "E",
+        "T",
+        "F",
+        "I",
+        "FD",
+        "FD3",
+        "LK"
+      ],
+      "selections": [
+        [
+          "R",
+          "S",
+          "T"
+        ],
+        [
+          "RR",
+          "L3",
+          "F",
+          "A"
+        ]
+      ],
+      "zooms": [
+        1
+      ],
+      "pointerTypes": [
+        "touch"
+      ],
+      "editorInterfaces": [
+        {
+          "formFactor": "desktop",
+          "isMobileDevice": false
+        },
+        {
+          "formFactor": "phone",
+          "isMobileDevice": true
+        }
+      ]
+    },
+    {
+      "op": "transformHandles",
+      "ids": [
+        "R",
+        "RR",
+        "S",
+        "M",
+        "L2",
+        "L3",
+        "A"
+      ],
+      "selections": [
+        [
+          "R",
+          "S",
+          "T"
+        ]
+      ],
+      "zooms": [
+        0.5
+      ],
+      "pointerTypes": [
+        "mouse"
+      ],
+      "editorInterfaces": [
+        {
+          "formFactor": "desktop",
+          "isMobileDevice": false
+        },
+        {
+          "formFactor": "phone",
+          "isMobileDevice": true
+        }
+      ]
+    },
+    {
+      "op": "transformHandles",
+      "ids": [
+        "I"
+      ],
+      "croppingElementId": "I",
+      "zooms": [
+        1
+      ],
+      "pointerTypes": [
+        "mouse"
+      ],
+      "editorInterfaces": [
+        {
+          "formFactor": "desktop",
+          "isMobileDevice": false
+        }
+      ]
+    },
+    {
+      "op": "transformHandles",
+      "ids": [
+        "L3",
+        "A",
+        "R"
+      ],
+      "zooms": [
+        1
+      ],
+      "pointerTypes": [
+        "pen"
+      ],
+      "editorInterfaces": [
+        {
+          "formFactor": "tablet",
+          "isMobileDevice": true
+        }
+      ]
+    }
+  ]
+}

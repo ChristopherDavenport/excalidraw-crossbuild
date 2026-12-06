@@ -5,7 +5,9 @@
 //! |---|---|
 //! | [`new_element`] | `packages/element/src/newElement.ts` (element constructors) |
 //! | [`insert`] | `Scene.insertElementsAtIndex` (`element/src/Scene.ts`), `App.insertNewElements`, paste (`App.addElementsFromPasteOrLibrary`, `AppDuplicate.duplicateAtSceneCoords`) |
-//! | [`selection`] | `getSelectedElements` (`element/src/selection.ts`), `selectGroupsForSelectedElements` (`excalidraw/components/App.selection.ts`) |
+//! | [`selection`] | `packages/element/src/selection.ts` (`getSelectedElements`, `getElementsWithinSelection`, ...), `selectGroupsForSelectedElements` (`excalidraw/components/App.selection.ts`) |
+//! | [`app_selection`] | the rest of `excalidraw/components/App.selection.ts` (`getSelectionStateForElements` and friends, `AppSelection`) |
+//! | [`selection_tool`] | the selection tool's selection: `AppSelectionTool` (`excalidraw/components/App.selectionTool.ts`) and the parts of `App.tsx` it relies on, `actionSelectAll` |
 //! | [`groups`] | `packages/element/src/groups.ts` |
 //! | [`frame`] | membership helpers of `packages/element/src/frame.ts`, `frameChildren.ts` |
 //! | [`sort_elements`] | `packages/element/src/sortElements.ts` |
@@ -31,6 +33,7 @@
 //! UI state is mostly left out: callers get the ids that changed and, where
 //! the action computes one cheaply, the next selection.
 
+pub mod app_selection;
 pub mod delete;
 pub mod duplicate;
 pub mod frame;
@@ -40,6 +43,7 @@ pub mod history;
 pub mod insert;
 pub mod new_element;
 pub mod selection;
+pub mod selection_tool;
 pub mod sort_elements;
 pub mod zindex;
 

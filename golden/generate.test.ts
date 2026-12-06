@@ -181,6 +181,8 @@ type State = {
   files: Record<string, any>;
   /** created by the first history op (see "History ops" in README.md) */
   history?: HistoryState;
+  /** what the last op returned, recorded in its step (transformHandles ops) */
+  result?: unknown;
 };
 
 type HistoryState = {
@@ -198,6 +200,8 @@ type Step = {
   appState?: Record<string, any>;
   files?: Record<string, any>;
   history?: Record<string, any>;
+  /** what the op returned (transformHandles ops) */
+  result?: unknown;
   error?: string;
 };
 
@@ -1152,6 +1156,183 @@ const historyStep = (state: State) => {
   });
 };
 
+// ---------------------------------------------------------------------------
+// transformHandles ops: the transform-handle geometry of transformHandles.ts
+// and resizeTest.ts (see "Transform-handle ops" in golden/README.md). The op
+// records its answers in the step's `result`; elements are unchanged.
+// ---------------------------------------------------------------------------
+import {
+  getElementAbsoluteCoords as thGetElementAbsoluteCoords,
+  getCommonBounds as thGetCommonBounds,
+  getElementWithTransformHandleType as thGetElementWithTransformHandleType,
+  getOmitSidesForEditorInterface as thGetOmitSidesForEditorInterface,
+  getTransformHandleTypeFromCoords as thGetTransformHandleTypeFromCoords,
+  getTransformHandles as thGetTransformHandles,
+  getTransformHandlesFromCoords as thGetTransformHandlesFromCoords,
+  hasBoundingBox as thHasBoundingBox,
+} from "@excalidraw/element";
+import { pointRotateRads as thPointRotateRads } from "@excalidraw/math";
+
+/** an EditorInterface from the case's `{ formFactor, isMobileDevice }` */
+const transformHandlesEditorInterface = (ei: {
+  formFactor: "phone" | "tablet" | "desktop";
+  isMobileDevice: boolean;
+}) => ({
+  formFactor: ei.formFactor,
+  desktopUIMode: "full" as const,
+  userAgent: { isMobileDevice: ei.isMobileDevice, platform: "other" as const },
+  isTouchScreen: ei.isMobileDevice,
+  canFitSidebar: ei.formFactor === "desktop",
+  isLandscape: true,
+});
+
+/**
+ * Probe points around a box `[x1, y1, x2, y2, cx, cy]` rotated by `angle`
+ * and its handles: each handle's centre, top-left corner and a point just
+ * left of it; the box centre; points on its sides, on the box and on the
+ * side-resize border (`SIDE_RESIZING_THRESHOLD` = 4 screen px out); a point
+ * beyond the top side.
+ */
+const transformHandlesProbes = (
+  handles: Record<string, number[] | undefined>,
+  [x1, y1, x2, y2, cx, cy]: number[],
+  angle: number,
+  zoom: number,
+) => {
+  const probes: [number, number][] = [];
+  for (const key of Object.keys(handles)) {
+    const handle = handles[key];
+    if (handle) {
+      const [x, y, w, h] = handle;
+      probes.push([x + w / 2, y + h / 2], [x, y], [x - 1 / zoom, y + h / 2]);
+    }
+  }
+  const box: [number, number][] = [[cx, cy], [cx, y1 - 9 / zoom]];
+  for (const out of [0, 4 / zoom]) {
+    box.push(
+      [cx, y1 - out],
+      [x2 + out, cy],
+      [cx, y2 + out],
+      [x1 - out, y1 + (y2 - y1) / 4],
+    );
+  }
+  for (const [x, y] of box) {
+    probes.push(
+      thPointRotateRads(
+        pointFrom(x, y),
+        pointFrom(cx, cy),
+        angle as any,
+      ) as unknown as [number, number],
+    );
+  }
+  return probes;
+};
+
+/**
+ * `transformHandles`: for each element of `ids` and each selection of
+ * `selections`, at each zoom, pointer type and editor interface, the
+ * handles and what the hit tests return at the probe points.
+ */
+const applyTransformHandlesOp = (state: State, op: Op) => {
+  const elements = getNonDeletedElements(state.elements);
+  const elementsMap = nonDeletedElementsMap(state.elements);
+  const result: any[] = [];
+  for (const zoomValue of op.zooms as number[]) {
+    const zoom = { value: zoomValue } as any;
+    for (const pointerType of op.pointerTypes as any[]) {
+      for (const ei of op.editorInterfaces as any[]) {
+        const editorInterface = transformHandlesEditorInterface(ei) as any;
+        const omitSides = thGetOmitSidesForEditorInterface(editorInterface);
+        for (const id of (op.ids ?? []) as string[]) {
+          const element = elementsMap.get(id)!;
+          const handles = thGetTransformHandles(
+            element,
+            zoom,
+            elementsMap,
+            pointerType,
+            omitSides,
+          );
+          const coords = thGetElementAbsoluteCoords(element, elementsMap, true);
+          const appState = {
+            selectedElementIds: { [id]: true },
+            croppingElementId: op.croppingElementId ?? null,
+          };
+          result.push({
+            id,
+            zoom: zoomValue,
+            pointerType,
+            editorInterface: ei,
+            handles,
+            hasBoundingBox: thHasBoundingBox(
+              [element],
+              { selectedLinearElement: null } as any,
+              editorInterface,
+            ),
+            probes: transformHandlesProbes(
+              handles as any,
+              coords,
+              element.angle,
+              zoomValue,
+            ).map(([x, y]) => {
+              const hit = thGetElementWithTransformHandleType(
+                elements,
+                appState as any,
+                x,
+                y,
+                zoom,
+                pointerType,
+                elementsMap,
+                editorInterface,
+              );
+              return [x, y, hit?.transformHandleType ?? false];
+            }),
+          });
+        }
+        for (const ids of (op.selections ?? []) as string[][]) {
+          // App.selectionTool.getTransformHandleAt: getCommonBounds(selectedElements)
+          const bounds = thGetCommonBounds(
+            ids.map((id) => elementsMap.get(id)!),
+          );
+          const [x1, y1, x2, y2] = bounds;
+          const handles = thGetTransformHandlesFromCoords(
+            [x1, y1, x2, y2, (x1 + x2) / 2, (y1 + y2) / 2],
+            0 as any,
+            zoom,
+            pointerType,
+            omitSides,
+          );
+          result.push({
+            ids,
+            zoom: zoomValue,
+            pointerType,
+            editorInterface: ei,
+            bounds,
+            handles,
+            probes: transformHandlesProbes(
+              handles as any,
+              [x1, y1, x2, y2, (x1 + x2) / 2, (y1 + y2) / 2],
+              0,
+              zoomValue,
+            ).map(([x, y]) => [
+              x,
+              y,
+              thGetTransformHandleTypeFromCoords(
+                bounds,
+                x,
+                y,
+                zoom,
+                pointerType,
+                editorInterface,
+              ),
+            ]),
+          });
+        }
+      }
+    }
+  }
+  state.result = result;
+};
+
 /** returns true when the step should carry appState and files */
 const applyOp = (state: State, op: Op): boolean => {
   switch (op.op) {
@@ -1338,6 +1519,11 @@ const applyOp = (state: State, op: Op): boolean => {
       applyFramesOp(state, op);
       return false;
     }
+    // transform-handle ops
+    case "transformHandles": {
+      applyTransformHandlesOp(state, op);
+      return false;
+    }
     default:
       throw new Error(`unknown op "${op.op}"`);
   }
@@ -1369,7 +1555,9 @@ const runCase = (goldenCase: GoldenCase) => {
           ? { appState: cloneJSON(state.appState), files: cloneJSON(state.files) }
           : {}),
         ...(state.history ? { history: historyStep(state) } : {}),
+        ...(state.result !== undefined ? { result: state.result } : {}),
       });
+      state.result = undefined;
     } catch (error: any) {
       steps.push({ op: op.op, error: String(error?.message ?? error) });
       break;
@@ -1485,6 +1673,8 @@ const caseFiles = fs
   .readdirSync(CASES_DIR)
   .filter((file) => file.endsWith(".json"))
   .filter((file) => !file.startsWith(RENDER_CASE_PREFIX))
+  // `app-*` cases drive the real editor: generate-app.test.tsx runs them
+  .filter((file) => !file.startsWith("app-"))
   .filter((file) => isSelected(file))
   .sort();
 

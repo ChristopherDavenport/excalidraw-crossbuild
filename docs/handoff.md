@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `CLAUDE.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, at commit `02610b9`.
+Last updated: 2026-12-05, with the selection commit (after `bb4b7f2`).
 
 ## Where things stand
 
@@ -15,11 +15,12 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `8f30aee` | Elbow arrows, frame geometry, freedraw hit tests, rendering and SVG export, `excalidraw-fonts`, Obsidian `.md`, copy fix, `android/`, `acceptance/`, `THIRD_PARTY_NOTICES.md` |
 | `34d2b04` | MIT `LICENSE` |
 | `02610b9` | Undo/redo (`history/`), sync increments |
+| (next) | Selection model, selection tool gestures, hit tests, transform handles, selection overlay |
 
 Checks at that commit:
-- **Tests:** `cargo test --workspace` passes 517 tests and clippy is clean.
-- **Golden:** 124 cases and 699 steps, all exact.
-- **Kotlin on the JVM:** 26/26 pass.
+- **Tests:** `cargo test --workspace` passes 582 tests and clippy is clean.
+- **Golden:** 132 cases and 888 steps, all exact.
+- **Kotlin on the JVM:** 27/27 pass.
 - **Acceptance (`acceptance/run.sh`):** exit 0.
 
 ## Decisions the user made
@@ -31,25 +32,38 @@ Checks at that commit:
 - **Obsidian:** the plugin is AGPL, so its code is never copied, only its file format implemented. The committed test drawings are CC0 or MIT, with their provenance in `crates/excalidraw-core/tests/data/obsidian/SOURCES.md`.
 - **The current milestone is the editor engine:** what an app needs to match the web editor, with the UI itself staying native. Order agreed:
   1. ~~Undo/redo~~ (done).
-  2. **Hit testing and a selection model** (next).
-  3. Drawing sessions: begin/update/end for new shapes, freedraw strokes and line points, mirroring `begin/update/end_transform`.
+  2. ~~Hit testing and a selection model~~ (done).
+  3. **Drawing sessions** (next): begin/update/end for new shapes, freedraw strokes and line points, mirroring `begin/update/end_transform`.
   4. Point editing for lines and arrows, with binding while an arrow end is dragged (upstream `LinearElementEditor`, binding strategies).
   5. Files and appState access (`fileData(id)`, background, grid, name), then PNG export with the scene embedded (`embed::embed_scene_in_png` exists but is not exposed).
   6. Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`).
   7. Display-list caching per element version. The display list takes about 85 ms on 2,000 elements, which caps dragging at about 10 fps.
 
-## Next item: hit testing and selection
+## Selection (done): how it fits together
 
-- **Already ported, not exposed:**
-  - `geometry/frame.rs` has `hit_element`, `get_elements_at_position` and `HitTestContext` (App's hit tests).
-  - `actions/selection.rs` has `select_groups_for_selected_elements` and `get_selected_elements`.
-- **Selection in undo:** history currently leaves the selection keys of `ObservedAppState` empty (`DEVIATION:` in `crates/excalidraw-ffi/src/lib.rs`). With a selection model, feed `selectedElementIds`, `selectedGroupIds` and `editingGroupId` into the store and apply them back on undo.
-  - That needs upstream's iteration past invisible selection entries: golden case 17 of the undo design, and `history.test.tsx` lines 556 and 2866-3201.
-- **Selection state:** the document needs to hold it, and every operation that takes `ids` should accept "the selection".
-  - Upstream changes the selection inside actions, for example duplicate selects the copies; mirror what each action returns in `appState`.
-- **Hit testing for the app:** expose element bounds (`getElementAbsoluteCoords`, common bounds) so the app can draw selection boxes and handles.
-  - Optionally include a hit-test target for transform handles (`getTransformHandles`), so the app knows which handle a touch grabbed.
-- **Verification:** add golden ops recording selection results (App's `getElementAtPosition`, selection after actions). Port the selection parts of `packages/excalidraw/tests/selection.test.tsx` and `move.test.tsx` that assert on data.
+- **Core:**
+  - `actions/app_selection.rs` holds upstream's selection rules (`App.selection.ts`).
+  - `actions/selection_tool.rs` holds the selection tool's pointer down, move, box selection, pointer up and double click (`App.selectionTool.ts`), as pure functions over `ElementsState`.
+  - `geometry/transform_handles.rs` and `geometry/resize_test.rs` hold the handles and their hit tests.
+  - `render/selection_overlay.rs` holds the borders and handles the interactive canvas draws.
+- **FFI (`crates/excalidraw-ffi/src/selection.rs`):**
+  - The document holds the selection, `zoom` and the form factor (phone by default).
+  - `pointerDown`/`pointerMove`/`pointerUp` run the whole selection-tool gesture: a handle starts a transform, otherwise the gesture taps, drags or box-selects.
+  - Each gesture commits `Eventually` while it runs, and `pointerUp` commits `Immediately` when upstream's `handleCanvasPointerUp` would `scheduleCapture`.
+  - The selection is mirrored into the history app state, so undo/redo restores it.
+- **Decision (mine, not the user's):** operations that took `ids` now take `Option<Vec<String>>`, with the selection as the default. The selection changes only where the web app's action changes it: delete, duplicate, group, ungroup, paste and create. Reorder, copy and set-property leave it alone even with explicit ids.
+- **Golden for App-level code:** `golden/generate-app.test.tsx` renders the real `<Excalidraw/>` and drives it with upstream's `Pointer`/`Keyboard` test helpers. Cases named `app-*` run there. Prefer this to transcribing App methods.
+- **Deviations to remember:**
+  - Upstream's selection element draws an id and PRNG values on pointer down and on every box move. So after a selection gesture, test-mode ids and nonces drift from the web app's (harmless in production).
+  - Alt-drag duplication, grid and object snapping, the line editor, cropping and links are not in the gesture.
+  - `selectionOverlay` draws handles at the given pointer size; upstream always draws mouse-sized ones.
+  - `Eventually` selection changes (`select`, `clearSelection`) join the next undo step, as upstream's do.
+
+## Next item: drawing sessions
+
+- Begin/update/end for new shapes, freedraw strokes and multi-point lines, mirroring the pointer API: upstream's `handleCanvasPointerDown` for the generic element, linear and freedraw tools (`App.tsx`), `newElement` dragging (`dragNewElement` in `dragElements.ts`) and pointer up (`maybeSuggestBindingAtCursor`, normalizing dimensions, selecting the new element).
+- `create_element` already selects the new element, as the tool's pointer up does. The drawing session should replace it as the app's way to draw.
+- Verify with `app-*` golden cases that draw with the real editor's tools via `UI.createElement` / `Pointer`, recording elements and selection.
 
 ## Known gaps and open questions
 
@@ -62,7 +76,8 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
   - `createElement("frame")` doesn't adopt the elements under it, which upstream's new-frame flow does through `add_elements_in_new_frame` in `actions/frame.rs`;
   - frame names aren't in the display list;
   - `toObsidianMarkdown` has no Kotlin default argument;
-  - creating a text element and then typing it is two undo steps (the web app gives one); `update_element` has a capture parameter, `create_element` doesn't yet.
+  - creating a text element and then typing it is two undo steps (the web app gives one); `update_element` has a capture parameter, `create_element` doesn't yet;
+  - `doubleTap` only enters groups; deciding to edit a text or container is left to the app (upstream's `handleCanvasDoubleClick` has that logic, unported).
 - **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measure on 2,000+ elements before shipping.
 - **iOS is untested.** `scripts/build-ios.sh` and a Swift test target need a Mac, or a macOS CI runner once the repo has a remote (it has none yet).
 - **Fonts:**

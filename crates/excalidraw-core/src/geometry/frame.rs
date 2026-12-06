@@ -29,8 +29,8 @@ use super::math::{
 use super::shape::generate_linear_element_curve;
 use super::type_checks::{
     get_bound_text_element, get_container_element, is_arrow_element, is_bound_to_container,
-    is_elbow_arrow, is_frame_like_element, is_free_draw_element, is_iframe_like_element,
-    is_linear_element, is_text_element, ElementsMap,
+    is_frame_like_element, is_free_draw_element, is_iframe_like_element, is_linear_element,
+    is_text_element, ElementsMap,
 };
 use super::utils::{deconstruct_diamond_element, deconstruct_rectanguloid_element};
 use crate::actions::frame::omit_groups_containing_frame_likes;
@@ -1156,13 +1156,14 @@ pub fn get_element_hit_threshold(element: &Element, zoom: f64) -> f64 {
 /// `hasBoundingBox([element], appState, editorInterface)`
 /// (`transformHandles.ts`) for one element outside the line editor.
 fn has_bounding_box(element: &Element, is_mobile_device: bool) -> bool {
-    if is_elbow_arrow(element) {
-        return false;
-    }
-    if !is_linear_element(element) {
-        return true;
-    }
-    element.points().map_or(0, <[Point]>::len) > 2 && !is_mobile_device
+    super::transform_handles::has_bounding_box(
+        &[element],
+        None,
+        &super::transform_handles::EditorInterface {
+            is_mobile_device,
+            ..Default::default()
+        },
+    )
 }
 
 /// `App.hitElement(x, y, element)`: the element's bounding box if selected,
@@ -1249,6 +1250,79 @@ pub fn get_elements_at_position(
         .collect();
     hits.extend(iframe_likes);
     hits
+}
+
+/// Options of [`get_element_at_position`] (`App.getElementAtPosition`'s
+/// `opts`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ElementAtPositionOptions<'a> {
+    /// Hit bound texts too (ignored with `all_hit_elements`).
+    pub include_bound_text_element: bool,
+    /// Hit locked elements too (ignored with `all_hit_elements`).
+    pub include_locked_elements: bool,
+    /// `allHitElements`: the hits at the point, already computed by
+    /// [`get_elements_at_position`] (positions in `elements`).
+    pub all_hit_elements: Option<&'a [usize]>,
+    /// `preferSelected`: the topmost selected hit wins.
+    pub prefer_selected: bool,
+}
+
+/// `App.getElementAtPosition(x, y, opts)`: position in `elements` of the
+/// element a click at the point is about: the topmost hit, unless only its
+/// bounding box is hit (it is selected) while the one below is hit itself.
+///
+/// Frames' name labels are not hit (see the `DEVIATION` on [`hit_element`]).
+pub fn get_element_at_position(
+    elements: &[Element],
+    x: f64,
+    y: f64,
+    opts: ElementAtPositionOptions<'_>,
+    ctx: &HitTestContext,
+) -> Option<usize> {
+    let computed;
+    let all_hit_elements: &[usize] = match opts.all_hit_elements {
+        Some(hits) => hits,
+        None => {
+            computed = get_elements_at_position(
+                elements,
+                x,
+                y,
+                opts.include_bound_text_element,
+                opts.include_locked_elements,
+                ctx,
+            );
+            &computed
+        }
+    };
+
+    match all_hit_elements {
+        [] => None,
+        [only] => Some(*only),
+        [.., below, top] => {
+            if opts.prefer_selected {
+                if let Some(&selected) = all_hit_elements
+                    .iter()
+                    .rev()
+                    .find(|&&i| ctx.selected_element_ids.contains(&elements[i].id))
+                {
+                    return Some(selected);
+                }
+            }
+            let element_with_highest_z_index = &elements[*top];
+            // If we're hitting element with highest z-index only on its bounding box
+            // while also hitting other element figure, the latter should be considered.
+            let hit = hit_element_itself(HitTestArgs {
+                point: [x, y],
+                element: element_with_highest_z_index,
+                // when overlapping, we would like to be more precise
+                threshold: get_element_hit_threshold(element_with_highest_z_index, ctx.zoom) / 2.0,
+                elements_map: ElementsMap::non_deleted(elements),
+                frame_name_bound: None,
+                override_should_test_inside: false,
+            });
+            Some(if hit { *top } else { *below })
+        }
+    }
 }
 
 /// Options of [`get_top_layer_frame_at_scene_coords`].

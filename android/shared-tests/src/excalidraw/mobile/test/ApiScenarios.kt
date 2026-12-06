@@ -31,6 +31,9 @@ import uniffi.excalidraw_ffi.ExcalidrawDocument
 import uniffi.excalidraw_ffi.ExcalidrawException
 import uniffi.excalidraw_ffi.HistoryListener
 import uniffi.excalidraw_ffi.PathCommand
+import uniffi.excalidraw_ffi.PointerAction
+import uniffi.excalidraw_ffi.PointerKind
+import uniffi.excalidraw_ffi.PointerModifiers
 import uniffi.excalidraw_ffi.TextAnchor
 import uniffi.excalidraw_ffi.TextMeasurer
 import uniffi.excalidraw_ffi.TransformModifiers
@@ -153,6 +156,57 @@ abstract class ApiScenarios {
             it.jsonObject.getValue("index").jsonPrimitive.content
         }
         assertTrue(idx.toString(), idx.zipWithNext().all { (x, y) -> x < y })
+    }
+
+    @Test
+    fun tapDragBoxSelectAndHandles() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val none = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
+        fun tap(x: Double, y: Double, mods: PointerModifiers = none): List<String> {
+            doc.pointerDown(x, y, PointerKind.TOUCH, mods)
+            return doc.pointerUp(x, y, mods).elementIds
+        }
+        val a = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}""")
+        val b = doc.createElement("rectangle", """{"x":200,"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}""")
+        assertEquals(listOf(b), doc.selection().elementIds)
+
+        assertEquals(listOf(a), tap(50.0, 50.0))
+        assertEquals(listOf(a, b), tap(250.0, 50.0, none.copy(shift = true)))
+        assertEquals(emptyList<String>(), tap(500.0, 500.0))
+        assertEquals(a, doc.elementAt(50.0, 50.0))
+
+        // drag
+        doc.pointerDown(50.0, 50.0, PointerKind.TOUCH, none)
+        assertEquals(PointerAction.Drag, doc.pointerMove(80.0, 50.0, none))
+        doc.pointerUp(80.0, 50.0, none)
+        assertEquals(30.0, el(doc, a).num("x"), 0.0)
+
+        // box select both
+        doc.pointerDown(-50.0, -50.0, PointerKind.TOUCH, none)
+        doc.pointerMove(0.0, 0.0, none)
+        assertEquals(PointerAction.BoxSelect, doc.pointerMove(350.0, 150.0, none))
+        assertNotNull(doc.selectionBox())
+        assertEquals(listOf(a, b), doc.pointerUp(350.0, 150.0, none).elementIds)
+
+        // actions default to the selection and select their result
+        val group = doc.group()
+        assertEquals(listOf(group), doc.selection().groupIds)
+        val copies = doc.duplicateElements()
+        assertEquals(copies.toSet(), doc.selection().elementIds.toSet())
+        doc.deleteElements()
+        assertTrue(doc.selection().elementIds.isEmpty())
+        assertTrue(doc.undo())
+        assertEquals(copies.toSet(), doc.selection().elementIds.toSet())
+
+        // a touch on a handle resizes
+        doc.select(listOf(a), deep = true) // inside its group
+        assertEquals(listOf(a), doc.selection().elementIds)
+        val se = doc.selectionOverlay(PointerKind.TOUCH).handles.first { it.handle == "se" }
+        val (hx, hy) = se.x + se.width / 2 to se.y + se.height / 2
+        assertEquals(PointerAction.Transform("se"), doc.pointerDown(hx, hy, PointerKind.TOUCH, none))
+        doc.pointerMove(hx + 40.0, hy, none)
+        doc.pointerUp(hx + 40.0, hy, none)
+        assertEquals(140.0, el(doc, a).num("width"), 0.0)
     }
 
     /** The listener is called after the document is unlocked: it can call back in. */

@@ -168,6 +168,16 @@ pub fn hit_element_bounding_box(
     is_point_in_rotated_bounds(point, bounds, element.angle, tolerance)
 }
 
+/// `hitElementBoundingBoxOnly(hitArgs, elementsMap)` (`collision.ts`):
+/// whether `point` is in the element's bounding box but hits neither the
+/// element itself nor its bound text.
+pub fn hit_element_bounding_box_only(args: HitTestArgs<'_>, elements_map: ElementsMap<'_>) -> bool {
+    !hit_element_itself(args)
+        // bound text is considered part of the element (even if it's outside the bounding box)
+        && !hit_element_bound_text(args.point, args.element, elements_map)
+        && hit_element_bounding_box(args.point, args.element, elements_map, 0.0)
+}
+
 /// `hitElementBoundText(point, element, elementsMap)` (`collision.ts`):
 /// whether `point` is inside the element's bound text.
 pub fn hit_element_bound_text(

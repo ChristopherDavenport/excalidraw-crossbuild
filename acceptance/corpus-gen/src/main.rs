@@ -136,7 +136,7 @@ impl Session {
 
     fn prop(&mut self, ids: &[&str], action: &str, value: Value) -> Vec<String> {
         let r = self.doc.set_property(
-            ids.iter().map(|s| s.to_string()).collect(),
+            Some(ids.iter().map(|s| s.to_string()).collect()),
             action.into(),
             value.to_string(),
         );
@@ -171,7 +171,7 @@ impl Session {
 
     fn gesture(&mut self, ids: &[&str], handle: &str, pointers: &[[f64; 2]], m: TransformModifiers) {
         self.doc
-            .begin_transform(ids.iter().map(|s| s.to_string()).collect());
+            .begin_transform(Some(ids.iter().map(|s| s.to_string()).collect()));
         for [x, y] in pointers {
             let r = self.doc.update_transform(handle.into(), *x, *y, m);
             self.ok(&format!("update_transform({handle}, {x}, {y})"), r);
@@ -587,7 +587,7 @@ fn frames() -> Session {
     // a group dragged into frame 2
     let g1 = s.create("rectangle", json!({"x": 520, "y": 380, "width": 80, "height": 50}));
     let g2 = s.create("diamond", json!({"x": 620, "y": 380, "width": 80, "height": 60}));
-    s.ok("group", s.doc.group(vec![g1.clone(), g2.clone()]));
+    s.ok("group", s.doc.group(Some(vec![g1.clone(), g2.clone()])));
     s.drag(&[&g1, &g2], 20.0, -300.0, Some([600.0, 110.0]));
     s.expect("group joined frame 2", s.el(&g2)["frameId"] == json!(f2));
     // drag from frame 1 to frame 2
@@ -604,7 +604,7 @@ fn frames() -> Session {
     s.drag(&[&small], 0.0, 1.0, Some([370.0, 231.0]));
     s.gesture(&[&f1], "e", &[[400.0, 180.0], [320.0, 180.0]], NONE);
     // delete a child, add a magic frame with a child
-    s.ok("delete child", s.doc.delete_elements(vec![t.clone()]));
+    s.ok("delete child", s.doc.delete_elements(Some(vec![t.clone()])));
     let mf = s.create("magicframe", json!({"x": 0, "y": 520, "width": 300, "height": 200}));
     let child = s.create("rectangle", json!({"x": 400, "y": 560, "width": 80, "height": 60}));
     s.drag(&[&child], -350.0, 20.0, Some([90.0, 610.0]));
@@ -621,25 +621,25 @@ fn groups_zorder() -> Session {
     let b = s.create("rectangle", json!({"x": 50, "y": 50, "width": 100, "height": 100, "backgroundColor": "#b2f2bb", "fillStyle": "solid"}));
     let c = s.create("rectangle", json!({"x": 100, "y": 100, "width": 100, "height": 100, "backgroundColor": "#a5d8ff", "fillStyle": "solid"}));
     let (d, _) = s.labelled("ellipse", json!({"x": 250, "y": 0, "width": 120, "height": 80}), "grouped");
-    let g = s.ok("group a b", s.doc.group(vec![a.clone(), b.clone()])).flatten();
+    let g = s.ok("group a b", s.doc.group(Some(vec![a.clone(), b.clone()]))).flatten();
     s.expect("group id", g.is_some());
-    let outer = s.ok("group outer", s.doc.group(vec![a.clone(), c.clone(), d.clone()])).flatten();
+    let outer = s.ok("group outer", s.doc.group(Some(vec![a.clone(), c.clone(), d.clone()]))).flatten();
     s.expect("outer group id", outer.is_some());
-    s.ok("bringToFront a", s.doc.reorder(vec![a.clone()], ZOrder::BringToFront));
-    s.ok("sendToBack c", s.doc.reorder(vec![c.clone()], ZOrder::SendToBack));
-    s.ok("bringForward c", s.doc.reorder(vec![c.clone()], ZOrder::BringForward));
-    s.ok("sendBackward d", s.doc.reorder(vec![d.clone()], ZOrder::SendBackward));
+    s.ok("bringToFront a", s.doc.reorder(Some(vec![a.clone()]), ZOrder::BringToFront));
+    s.ok("sendToBack c", s.doc.reorder(Some(vec![c.clone()]), ZOrder::SendToBack));
+    s.ok("bringForward c", s.doc.reorder(Some(vec![c.clone()]), ZOrder::BringForward));
+    s.ok("sendBackward d", s.doc.reorder(Some(vec![d.clone()]), ZOrder::SendBackward));
     s.drag(&[&a], 20.0, 200.0, None);
-    let dups = s.ok("duplicate group", s.doc.duplicate_elements(vec![b.clone()])).unwrap_or_default();
+    let dups = s.ok("duplicate group", s.doc.duplicate_elements(Some(vec![b.clone()]))).unwrap_or_default();
     s.expect("duplicated 5", dups.len() == 5);
     if !dups.is_empty() {
         s.drag(&ids(&dups), 400.0, 0.0, None);
     }
-    s.ok("ungroup", s.doc.ungroup(vec![c.clone()]));
+    s.ok("ungroup", s.doc.ungroup(Some(vec![c.clone()])));
     // a second independent group, rotated as a whole
     let x = s.create("diamond", json!({"x": 0, "y": 500, "width": 120, "height": 120}));
     let y = s.create("ellipse", json!({"x": 160, "y": 500, "width": 120, "height": 120}));
-    s.ok("group x y", s.doc.group(vec![x.clone(), y.clone()]));
+    s.ok("group x y", s.doc.group(Some(vec![x.clone(), y.clone()])));
     s.rotate(&[&x, &y], [140.0, 560.0], 30.0, false);
     s
 }
@@ -796,32 +796,32 @@ fn clipboard() -> Session {
     s.bind(&ar, ArrowEnd::Start, &a, ArrowBindMode::Orbit);
     s.bind(&ar, ArrowEnd::End, &b, ArrowBindMode::Orbit);
     // what the web app copies for this selection: shapes, labels, arrow
-    let clip = s.doc.copy(vec![a.clone(), at.clone(), b.clone(), bt.clone(), ar.clone()]);
+    let clip = s.doc.copy(Some(vec![a.clone(), at.clone(), b.clone(), bt.clone(), ar.clone()]));
     let pasted = s.ok("paste", s.doc.paste(clip, 220.0, 260.0)).unwrap_or_default();
     s.expect("pasted 5", pasted.len() == 5);
     // copying a container without naming its label
-    let clip2 = s.doc.copy(vec![a.clone()]);
+    let clip2 = s.doc.copy(Some(vec![a.clone()]));
     let pasted2 = s.ok("paste container only", s.doc.paste(clip2, 600.0, 40.0)).unwrap_or_default();
     s.expect("container-only copy carries its label (web copies bound text)", pasted2.len() == 2);
     // duplicate a frame with children
     let f = s.create("frame", json!({"x": 0, "y": 420, "width": 260, "height": 180, "name": "dup me"}));
     let c = s.create("rectangle", json!({"x": 300, "y": 460, "width": 80, "height": 60}));
     s.drag(&[&c], -260.0, 0.0, Some([80.0, 490.0]));
-    let dups = s.ok("duplicate frame", s.doc.duplicate_elements(vec![f.clone()])).unwrap_or_default();
+    let dups = s.ok("duplicate frame", s.doc.duplicate_elements(Some(vec![f.clone()]))).unwrap_or_default();
     s.expect("frame duplicated with child", dups.len() == 2);
     // delete the arrow's start target: arrow stays, unbound; label goes with it
-    let deleted = s.ok("delete target", s.doc.delete_elements(vec![a.clone()])).unwrap_or_default();
+    let deleted = s.ok("delete target", s.doc.delete_elements(Some(vec![a.clone()]))).unwrap_or_default();
     s.expect("label deleted with container", deleted.contains(&at));
     // delete a pasted arrow's end target
     if let Some(first_ellipse) = pasted.iter().find(|id| s.el(id)["type"] == "ellipse").cloned() {
-        s.ok("delete pasted ellipse", s.doc.delete_elements(vec![first_ellipse]));
+        s.ok("delete pasted ellipse", s.doc.delete_elements(Some(vec![first_ellipse])));
     }
     // copy from one document, paste in another (as between two apps)
     let other = ExcalidrawDocument::new_empty(measurer());
     let o1 = other
         .create_element("diamond".into(), json!({"x": 0, "y": 0, "width": 100, "height": 100, "backgroundColor": "#d0bfff", "fillStyle": "solid"}).to_string())
         .unwrap();
-    let clip3 = other.copy(vec![o1]);
+    let clip3 = other.copy(Some(vec![o1]));
     s.ok("paste from other doc", s.doc.paste(clip3, 700.0, 500.0));
     s
 }
@@ -843,7 +843,7 @@ fn reconcile_session() -> Session {
     sa.create("rectangle", json!({"x": 400, "y": 200, "width": 100, "height": 60}));
     sb.prop(&[&e], "changeBackgroundColor", json!({"color": "#ffc9c9"}));
     sb.prop(&[&e], "changeFillStyle", json!("solid"));
-    sb.ok("delete d", sb.doc.delete_elements(vec![d.clone()]));
+    sb.ok("delete d", sb.doc.delete_elements(Some(vec![d.clone()])));
     sb.create("ellipse", json!({"x": 400, "y": 0, "width": 80, "height": 80}));
     // both edit the same element: the higher version wins
     for _ in 0..3 {
@@ -893,7 +893,7 @@ fn flowchart() -> Session {
     let l2 = s.create("text", json!({"x": 600, "y": 0, "text": "start/end", "fontSize": 16}));
     let l3 = s.create("rectangle", json!({"x": 560, "y": 40, "width": 30, "height": 20, "backgroundColor": "#ffc9c9", "fillStyle": "solid"}));
     let l4 = s.create("text", json!({"x": 600, "y": 40, "text": "failure", "fontSize": 16}));
-    s.ok("group legend", s.doc.group(vec![l1, l2, l3, l4]));
+    s.ok("group legend", s.doc.group(Some(vec![l1, l2, l3, l4])));
     // tidy up: move the decision a bit, arrows follow
     s.drag(&[&dec], 0.0, 10.0, None);
     s.drag(&[&ok], 10.0, 20.0, None);

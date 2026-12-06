@@ -6,7 +6,7 @@ A Rust library that reads, edits and writes [Excalidraw](https://excalidraw.com)
 
 ## Status
 
-Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering and SVG export, bundled fonts for text measurement, Obsidian `.excalidraw.md` files, and undo/redo.
+Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering and SVG export, bundled fonts for text measurement, Obsidian `.excalidraw.md` files, undo/redo, and the selection with the selection tool's gestures.
 
 | Area | Ported from upstream | Verified by |
 |---|---|---|
@@ -25,6 +25,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 | Shapes, display list, SVG export | `shape.ts`, `renderElement.ts`, `staticSvgScene.ts`, `scene/export.ts`, perfect-freehand | 17 golden cases: SVG identical byte for byte |
 | Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
 | Undo/redo, change capture for sync | `packages/history` (`store.ts`, `delta.ts`, `history.ts`), `actionHistory.tsx` | 21 golden cases (193 steps: elements, both stacks, emitted increments), 19 ported tests |
+| Selection, hit testing, tap/drag/box-select/double-tap gestures, transform handles, selection overlay | `App.selection.ts`, `App.selectionTool.ts`, `selection.ts`, `transformHandles.ts`, `resizeTest.ts`, `interactiveScene.ts` | 7 golden cases driving the real editor (184 steps), 1 golden case of handle geometry, 51 ported tests |
 | Obsidian `.excalidraw.md` | the plugin's file format (no plugin code; it is AGPL) | 29 real vault files round-trip byte for byte; lz-string against the JS package |
 
 ### Not yet supported
@@ -41,8 +42,8 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Obsidian:**
   - CRLF files;
   - adding new embedded images to the vault.
+- **Selection tool:** the line editor (point handles, `selectedLinearElement`), cropping, links, the lasso, Alt-drag duplication, and grid and object snapping. Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
-  - the document has no selection, so undo doesn't restore one (upstream's history records selection changes too);
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). iOS is untested: `scripts/build-ios.sh` needs a Mac.
 - **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
@@ -62,6 +63,15 @@ doc.moveElements(listOf(box), 10.0, 0.0)                // bound text and arrows
 doc.dropElements(listOf(box), px, py)                   // on pointer up: join or leave frames
 doc.beginTransform(listOf(box)); doc.updateTransform("se", 300.0, 120.0, TransformModifiers(false, false, false)); doc.endTransform()
 doc.undo(); doc.redo()                                  // a drag or a resize is one step, as on the web
+
+// the selection tool: feed it touch events in scene coordinates
+doc.setZoom(zoom)                                       // hit tolerances and handles are in screen px
+val action = doc.pointerDown(x, y, PointerKind.TOUCH, mods)   // a handle starts a resize, else tap selects
+doc.pointerMove(x, y, mods)                             // drags, box-selects or resizes
+doc.pointerUp(x, y, mods)                               // settles the selection; one undo step
+doc.doubleTap(x, y, mods)                               // enters a selected group
+val overlay = doc.selectionOverlay(PointerKind.TOUCH)   // borders and handles to draw over displayList()
+doc.duplicateElements()                                 // actions default to the selection
 doc.setHistoryListener(object : HistoryListener {       // enable the undo/redo buttons
     override fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean) { /* ... */ }
 })
@@ -69,7 +79,9 @@ val json = doc.toJson(includeDeleted = false)           // a .excalidraw file ex
 ```
 
 Other operations:
-- `deleteElements`, `duplicateElements`, `reorder`, `group`, `ungroup`;
+- `deleteElements`, `duplicateElements`, `reorder`, `group`, `ungroup`, `copy`, `setProperty`, `beginTransform`: `ids` default to the selection, and the selection afterwards is what the web app's action leaves (copies, the new group...);
+- `selection`, `select` (optionally `deep`, as Ctrl+click), `addToSelection`, `removeFromSelection`, `clearSelection`, `selectAll`, `selectionBox`; undo/redo restores the selection;
+- `elementAt` / `elementsAt` (hit tests), `elementBounds`, `selectionBounds`, `transformHandleAt`, `setFormFactor` (phone, tablet, desktop handles);
 - `copy` / `paste` (in the web clipboard format);
 - `bindArrow` / `unbindArrow`, `unbindText`;
 - `reconcile` (merge another copy of the scene; never undoable);
@@ -85,7 +97,7 @@ Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindi
 
 ## Verification
 
-`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 124 scripted cases (699 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
+`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 132 scripted cases (888 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
 
 That works because randomness and time are injected (`env::DeterministicEnv` mirrors upstream's test mode exactly), and because trigonometry uses a port of V8's math (`rough::jsmath`). The standard library's `sin`/`cos` differ from V8's in the last bit on a few percent of inputs.
 

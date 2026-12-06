@@ -95,22 +95,23 @@ fn create_group_reorder_copy_paste_delete() {
     assert_eq!(doc.element_ids(), vec![a.clone(), b.clone()]);
 
     let group = doc
-        .group(vec![a.clone(), b.clone()])
+        .group(Some(vec![a.clone(), b.clone()]))
         .unwrap()
         .expect("grouped");
     let a_json: Value = serde_json::from_str(&doc.element_json(a.clone()).unwrap()).unwrap();
     assert_eq!(a_json["groupIds"], serde_json::json!([group]));
 
-    doc.ungroup(vec![a.clone()]).unwrap();
-    doc.reorder(vec![a.clone()], ZOrder::BringToFront).unwrap();
+    doc.ungroup(Some(vec![a.clone()])).unwrap();
+    doc.reorder(Some(vec![a.clone()]), ZOrder::BringToFront)
+        .unwrap();
     assert_eq!(doc.element_ids(), vec![b.clone(), a.clone()]);
 
-    let clip = doc.copy(vec![a.clone()]);
+    let clip = doc.copy(Some(vec![a.clone()]));
     let pasted = doc.paste(clip, 500.0, 500.0).unwrap();
     assert_eq!(pasted.len(), 1);
     assert_ne!(pasted[0], a);
 
-    let deleted = doc.delete_elements(vec![b.clone()]).unwrap();
+    let deleted = doc.delete_elements(Some(vec![b.clone()])).unwrap();
     assert_eq!(deleted, vec![b.clone()]);
     let saved: Value = serde_json::from_str(&doc.to_json(false)).unwrap();
     assert_eq!(saved["elements"].as_array().unwrap().len(), 2);
@@ -155,7 +156,7 @@ fn label_style_resize_and_bound_arrow() {
     // Style change applies to the container and its label.
     let changed = doc
         .set_property(
-            vec![rect.clone()],
+            Some(vec![rect.clone()]),
             "changeStrokeColor".into(),
             r##"{"color":"#e03131"}"##.into(),
         )
@@ -166,7 +167,7 @@ fn label_style_resize_and_bound_arrow() {
     );
 
     // Resize gesture from the south-east handle.
-    doc.begin_transform(vec![rect.clone()]);
+    doc.begin_transform(Some(vec![rect.clone()]));
     let h = el(&doc, &rect)["height"].as_f64().unwrap();
     doc.update_transform("se".into(), 300.0, h, TransformModifiers::default())
         .unwrap();
@@ -555,7 +556,7 @@ fn copy_includes_labels_and_frame_children() {
         .unwrap();
     assert!(doc.bind_text(rect.clone(), label.clone()));
     doc.set_text(label, "Copy me".into()).unwrap();
-    let pasted = doc.paste(doc.copy(vec![rect]), 600.0, 40.0).unwrap();
+    let pasted = doc.paste(doc.copy(Some(vec![rect])), 600.0, 40.0).unwrap();
     assert_eq!(pasted.len(), 2, "the label is copied with its box");
 
     let frame = doc
@@ -572,7 +573,9 @@ fn copy_includes_labels_and_frame_children() {
         .unwrap();
     doc.move_elements(vec![child.clone()], 1.0, 0.0);
     doc.drop_elements(vec![child], 75.0, 375.0).unwrap();
-    let pasted = doc.paste(doc.copy(vec![frame]), 600.0, 400.0).unwrap();
+    let pasted = doc
+        .paste(doc.copy(Some(vec![frame])), 600.0, 400.0)
+        .unwrap();
     assert_eq!(pasted.len(), 2, "the frame is copied with its child");
 }
 
@@ -609,7 +612,7 @@ fn undo_redo_edits_and_gestures() {
     assert_eq!(el(&doc, &a)["x"], Value::from(30));
 
     // so is a resize
-    doc.begin_transform(vec![a.clone()]);
+    doc.begin_transform(Some(vec![a.clone()]));
     for x in [150.0, 160.0, 170.0] {
         doc.update_transform("e".into(), x, 25.0, TransformModifiers::default())
             .unwrap();
@@ -619,7 +622,7 @@ fn undo_redo_edits_and_gestures() {
     assert_ne!(resized, 100.0);
 
     doc.set_property(
-        vec![a.clone()],
+        Some(vec![a.clone()]),
         "changeStrokeColor".into(),
         r##"{"color":"#e03131"}"##.into(),
     )
@@ -691,7 +694,7 @@ fn remote_changes_are_not_undone() {
         )
         .unwrap();
     doc.set_property(
-        vec![a.clone()],
+        Some(vec![a.clone()]),
         "changeBackgroundColor".into(),
         r##"{"color":"#ffc9c9"}"##.into(),
     )

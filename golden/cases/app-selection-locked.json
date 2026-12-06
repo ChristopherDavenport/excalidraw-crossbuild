@@ -1,0 +1,173 @@
+{
+  "description": "locked elements: not hit by clicks, hiding the unlocked ones below unless selected, skipped by select (unless includeLocked) and select all",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 50,
+        "y": 50,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "L",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 200,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": true
+      },
+      {
+        "id": "M",
+        "type": "rectangle",
+        "x": 300,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": true
+      },
+      {
+        "id": "N",
+        "type": "rectangle",
+        "x": 300,
+        "y": 100,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 150
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "A"
+      ]
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 150
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "L"
+      ]
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "L",
+        "A"
+      ],
+      "includeLocked": true
+    },
+    {
+      "op": "appAdd",
+      "ids": [
+        "M"
+      ]
+    },
+    {
+      "op": "appAdd",
+      "ids": [
+        "M"
+      ],
+      "includeLocked": true
+    },
+    {
+      "op": "appRemove",
+      "ids": [
+        "L"
+      ]
+    },
+    {
+      "op": "appClick",
+      "x": 325,
+      "y": 25
+    },
+    {
+      "op": "appClick",
+      "x": 325,
+      "y": 125
+    },
+    {
+      "op": "appPointerDown",
+      "x": 280,
+      "y": -20
+    },
+    {
+      "op": "appPointerMove",
+      "x": 290,
+      "y": -10
+    },
+    {
+      "op": "appPointerMove",
+      "x": 360,
+      "y": 160
+    },
+    {
+      "op": "appPointerUp",
+      "x": 360,
+      "y": 160
+    },
+    {
+      "op": "appSelectAll"
+    }
+  ]
+}

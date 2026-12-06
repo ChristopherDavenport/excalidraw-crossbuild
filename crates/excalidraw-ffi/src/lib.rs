@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use excalidraw_fonts::FontMeasurer;
 
+use excalidraw_core::actions::app_selection::get_selection_state_for_elements;
 use excalidraw_core::actions::delete::action_delete_selected;
 use excalidraw_core::actions::duplicate::action_duplicate_selection;
 use excalidraw_core::actions::frame::{
@@ -22,6 +23,7 @@ use excalidraw_core::actions::group::{action_group, action_ungroup};
 use excalidraw_core::actions::history::{action_redo, action_undo, sync_action_result};
 use excalidraw_core::actions::insert::{insert_new_elements, paste_elements, PasteOptions};
 use excalidraw_core::actions::new_element::new_element_from_json;
+use excalidraw_core::actions::selection::exclude_elements_in_frames_from_selection;
 use excalidraw_core::actions::selection::{
     get_selected_elements, select_groups_for_selected_elements, SelectedElementsOpts,
 };
@@ -36,6 +38,7 @@ use excalidraw_core::geometry::bounds::get_common_bounds_of;
 use excalidraw_core::geometry::drag_elements::drag_selected_elements;
 use excalidraw_core::geometry::drag_elements::get_selected_element_ids;
 use excalidraw_core::geometry::frame::HitTestContext;
+use excalidraw_core::geometry::transform_handles::EditorInterface;
 use excalidraw_core::geometry::type_checks::ElementsMap;
 use excalidraw_core::history::types::default_history_app_state;
 use excalidraw_core::history::{CaptureUpdateAction, History, Store};
@@ -62,10 +65,16 @@ use serde_json::Value;
 uniffi::setup_scaffolding!();
 
 mod render;
+mod selection;
 
 pub use render::{
     path_to_svg, ClipRect, DisplayItem, DisplayList, DrawFill, DrawPrimitive, DrawStroke, FillRule,
     FrameClip, ImageCrop, ItemTransform, PathCommand, TextAnchor,
+};
+pub use selection::{
+    Bounds, ElementBounds, FormFactor, MultiSelectionBox, PointerAction, PointerKind,
+    PointerModifiers, Selection, SelectionBorder, SelectionBorderKind, SelectionOverlay,
+    TransformHandleRect,
 };
 
 /// Errors carry a `reason` (not `message`, which Kotlin's `Throwable`
@@ -208,6 +217,39 @@ fn selection(ids: &[String], elements: &[Element]) -> ElementsState {
     )
 }
 
+/// The state an action reads: `ids` as if they were selected, or the
+/// document's selection.
+fn action_state(
+    ids: Option<&[String]>,
+    current: &ElementsState,
+    elements: &[Element],
+) -> ElementsState {
+    match ids {
+        Some(ids) => selection(ids, elements),
+        None => current.clone(),
+    }
+}
+
+/// `getSelectionStateForElements(targets, nonDeletedElements, appState)`
+/// for the elements with the given ids, as actions select their results;
+/// paste first drops children of pasted frames
+/// (`excludeElementsInFramesFromSelection`).
+fn selection_of(
+    ids: &[String],
+    elements: &[Element],
+    state: &ElementsState,
+    exclude_in_frames: bool,
+) -> ElementsState {
+    let non_deleted: Vec<Element> = elements.iter().filter(|e| !e.is_deleted).cloned().collect();
+    let targets: Vec<&Element> = non_deleted.iter().filter(|e| ids.contains(&e.id)).collect();
+    let targets = if exclude_in_frames {
+        exclude_elements_in_frames_from_selection(&targets)
+    } else {
+        targets
+    };
+    get_selection_state_for_elements(&targets, &non_deleted, state, false)
+}
+
 /// Which end of an arrow.
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
 pub enum ArrowEnd {
@@ -251,23 +293,51 @@ struct Gesture {
     center: [f64; 2],
 }
 
+impl Gesture {
+    /// The pointer-down state of a transform of `ids`: the elements as they
+    /// are, and the center of the selection's bounds.
+    fn new(elements: &[Element], ids: &[String]) -> Self {
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let selected = get_selected_element_ids(elements, &refs);
+        let originals: Vec<Element> = elements.iter().filter(|e| !e.is_deleted).cloned().collect();
+        let map = ElementsMap::non_deleted(elements);
+        let [x1, y1, x2, y2] =
+            get_common_bounds_of(selected.iter().filter_map(|id| map.get(id)), map);
+        Self {
+            ids: selected,
+            originals,
+            center: [(x1 + x2) / 2.0, (y1 + y2) / 2.0],
+        }
+    }
+}
+
 struct Inner {
     scene: Scene,
     env: Box<dyn Env + Send>,
     container_cache: OriginalContainerCache,
     gesture: Option<Gesture>,
+    /// The selection tool's gesture between `pointer_down` and `pointer_up`.
+    pointer: Option<selection::PointerGesture>,
+    /// `appState.zoom.value`: hit tolerances and handle sizes depend on it.
+    zoom: f64,
+    /// The device, for transform handles and hit tests.
+    editor_interface: EditorInterface,
     /// The Obsidian `.excalidraw.md` file the scene was opened from, kept to
     /// write it back with its notes and frontmatter.
     obsidian: Option<ObsidianDocument>,
     /// Captures changes for undo/redo and sync, as the editor's store does.
     store: Store,
     history: History,
+    /// The selection (`selectedElementIds`, `selectedGroupIds`,
+    /// `editingGroupId` of upstream's appState).
+    selection: ElementsState,
     /// The editor state history sees (`HistoryAppState`). `name` and
-    /// `viewBackgroundColor` mirror the scene's appState.
+    /// `viewBackgroundColor` mirror the scene's appState, the selection
+    /// keys mirror [`Inner::selection`].
     ///
-    /// DEVIATION: the document has no selection, so the selection keys
-    /// (`selectedElementIds`, `selectedGroupIds`, `editingGroupId`, ...)
-    /// stay empty: undo/redo does not restore a selection.
+    /// DEVIATION: `selectedLinearElement`, `croppingElementId`,
+    /// `activeLockedId` and `lockedMultiSelections` are not modeled and stay
+    /// at their defaults.
     history_app_state: serde_json::Map<String, Value>,
     history_listener: Option<Arc<dyn HistoryListener>>,
 }
@@ -279,9 +349,13 @@ impl Inner {
             env,
             container_cache: OriginalContainerCache::default(),
             gesture: None,
+            pointer: None,
+            zoom: 1.0,
+            editor_interface: FormFactor::default().into(),
             obsidian,
             store: Store::new(),
             history: History::new(),
+            selection: ElementsState::default(),
             history_app_state: default_history_app_state(),
             history_listener: None,
         };
@@ -290,9 +364,32 @@ impl Inner {
         inner
     }
 
-    /// `name` and `viewBackgroundColor` of the scene, into the history app
-    /// state.
+    /// `name` and `viewBackgroundColor` of the scene and the selection, into
+    /// the history app state.
     fn sync_history_app_state(&mut self) {
+        let selection = &self.selection;
+        let selected_element_ids: serde_json::Map<String, Value> = selection
+            .selected_element_ids
+            .iter()
+            .map(|id| (id.clone(), Value::Bool(true)))
+            .collect();
+        let selected_group_ids: serde_json::Map<String, Value> = selection
+            .selected_group_ids
+            .iter()
+            .map(|(id, &selected)| (id.clone(), Value::Bool(selected)))
+            .collect();
+        let editing_group_id = selection
+            .editing_group_id
+            .clone()
+            .map_or(Value::Null, Value::String);
+        self.history_app_state.insert(
+            "selectedElementIds".into(),
+            Value::Object(selected_element_ids),
+        );
+        self.history_app_state
+            .insert("selectedGroupIds".into(), Value::Object(selected_group_ids));
+        self.history_app_state
+            .insert("editingGroupId".into(), editing_group_id);
         let app_state = &self.scene.app_state;
         let name = app_state.get("name").cloned().unwrap_or(Value::Null);
         let background = app_state
@@ -318,10 +415,36 @@ impl Inner {
         );
     }
 
+    /// The selected elements' ids (non-deleted, in z-order).
+    fn selected_ids(&self) -> Vec<String> {
+        get_selected_elements(
+            &self.scene.elements,
+            &self.selection.selected_element_ids,
+            SelectedElementsOpts::default(),
+        )
+        .into_iter()
+        .map(|i| self.scene.elements[i].id.clone())
+        .collect()
+    }
+
+    /// The end of a resize/rotate gesture: the transformed elements join or
+    /// leave frames by their new geometry.
+    fn end_transform(&mut self) -> Result<(), ExcalidrawError> {
+        let Some(g) = self.gesture.take() else {
+            return Ok(());
+        };
+        let state = select_groups_for_selected_elements(
+            &ElementsState::with_selected(g.ids),
+            &self.scene.elements,
+        );
+        update_frame_membership_after_resize(&mut self.scene.elements, &state, self.env.as_mut())
+            .map_err(|e| failed(e.to_string()))
+    }
+
     /// An undo or redo: `actionUndo`/`actionRedo`, `syncActionResult`.
     fn perform_history(&mut self, undo: bool, measurer: &Measurer) -> bool {
         self.sync_history_app_state();
-        let in_gesture = self.gesture.is_some();
+        let in_gesture = self.gesture.is_some() || self.pointer.is_some();
         let result = if undo {
             action_undo(
                 &mut self.history,
@@ -350,6 +473,29 @@ impl Inner {
             &mut self.history_app_state,
             self.env.as_mut(),
         );
+        // the selection follows the restored one
+        let app_state = &self.history_app_state;
+        let object_keys = |key: &str| -> Vec<(String, bool)> {
+            match app_state.get(key) {
+                Some(Value::Object(o)) => o
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false)))
+                    .collect(),
+                _ => Vec::new(),
+            }
+        };
+        self.selection = ElementsState {
+            // `selectedElementIds` holds `true` entries only
+            selected_element_ids: object_keys("selectedElementIds")
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
+            selected_group_ids: object_keys("selectedGroupIds").into_iter().collect(),
+            editing_group_id: app_state
+                .get("editingGroupId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        };
         // the scene's appState follows the restored name and background
         for key in ["name", "viewBackgroundColor"] {
             match self.history_app_state.get(key) {
@@ -731,7 +877,9 @@ impl ExcalidrawDocument {
     /// Create an element like the web app's tools do (`newElement`,
     /// `newTextElement`, `newArrowElement`, ...) from JS-style options, e.g.
     /// `create_element("rectangle", {"x":0,"y":0,"width":100,"height":50})`,
-    /// and add it on top. Returns the new element's id.
+    /// and add it on top. As after drawing it with a tool, it becomes the
+    /// selection (a freedraw stroke leaves nothing selected). Returns the
+    /// new element's id.
     pub fn create_element(
         &self,
         element_type: String,
@@ -739,45 +887,88 @@ impl ExcalidrawDocument {
     ) -> Result<String, ExcalidrawError> {
         let opts = parse_object(&opts_json)?;
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
         let el = new_element_from_json(&element_type, &opts, &self.measurer, env.as_mut())
             .map_err(failed)?;
         let id = el.id.clone();
+        let is_freedraw = element_type == "freedraw";
         insert_new_elements(&mut scene.elements, vec![el], env.as_mut()).map_err(failed)?;
+        // pointer down with a drawing tool clears the selection
+        // (`clearSelectionIfNotUsingSelection`); pointer up selects the new
+        // element, unless it's a freedraw stroke
+        *current = ElementsState::default();
+        if !is_freedraw {
+            current.selected_element_ids.insert(id.clone());
+        }
         Ok(id)
     }
 
     /// Delete elements as the web app's delete action does (bound text goes
     /// with its container, arrows are unbound, frames take their children).
-    /// Returns the ids marked deleted.
-    pub fn delete_elements(&self, ids: Vec<String>) -> Result<Vec<String>, ExcalidrawError> {
+    /// `ids` default to the selection; the selection afterwards is what the
+    /// web app leaves (usually nothing). Returns the ids marked deleted.
+    #[uniffi::method(default(ids = None))]
+    pub fn delete_elements(
+        &self,
+        ids: Option<Vec<String>>,
+    ) -> Result<Vec<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
-        let state = selection(&ids, &scene.elements);
-        Ok(
-            action_delete_selected(&mut scene.elements, &state, true, env.as_mut())
-                .map_err(failed)?
-                .deleted_ids,
-        )
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
+        let state = action_state(ids.as_deref(), current, &scene.elements);
+        let result = action_delete_selected(&mut scene.elements, &state, true, env.as_mut())
+            .map_err(failed)?;
+        *current = result.state;
+        Ok(result.deleted_ids)
     }
 
-    /// Duplicate elements (Cmd+D). Returns the ids of the copies.
-    pub fn duplicate_elements(&self, ids: Vec<String>) -> Result<Vec<String>, ExcalidrawError> {
+    /// Duplicate elements (Cmd+D); the copies become the selection. `ids`
+    /// default to the selection. Returns the ids of the copies.
+    #[uniffi::method(default(ids = None))]
+    pub fn duplicate_elements(
+        &self,
+        ids: Option<Vec<String>>,
+    ) -> Result<Vec<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
-        let state = selection(&ids, &scene.elements);
-        Ok(
-            action_duplicate_selection(&mut scene.elements, &state, env.as_mut())
-                .map_err(failed)?
-                .duplicated_ids,
-        )
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
+        let state = action_state(ids.as_deref(), current, &scene.elements);
+        let duplicated = action_duplicate_selection(&mut scene.elements, &state, env.as_mut())
+            .map_err(failed)?
+            .duplicated_ids;
+        *current = selection_of(&duplicated, &scene.elements, &state, false);
+        Ok(duplicated)
     }
 
-    /// Change the stacking order of elements. Returns the ids that moved.
-    pub fn reorder(&self, ids: Vec<String>, order: ZOrder) -> Result<Vec<String>, ExcalidrawError> {
+    /// Change the stacking order of elements (`ids` default to the
+    /// selection). Returns the ids that moved.
+    #[uniffi::method(default(ids = None))]
+    pub fn reorder(
+        &self,
+        ids: Option<Vec<String>>,
+        order: ZOrder,
+    ) -> Result<Vec<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
-        let state = selection(&ids, &scene.elements);
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
+        let state = action_state(ids.as_deref(), current, &scene.elements);
         let els = &mut scene.elements;
         let env = env.as_mut();
         match order {
@@ -789,34 +980,55 @@ impl ExcalidrawDocument {
         .map_err(failed)
     }
 
-    /// Group elements. Returns the new group id, or `None` if they can't be grouped.
-    pub fn group(&self, ids: Vec<String>) -> Result<Option<String>, ExcalidrawError> {
+    /// Group elements (`ids` default to the selection); the new group
+    /// becomes the selection. Returns the new group id, or `None` if they
+    /// can't be grouped.
+    #[uniffi::method(default(ids = None))]
+    pub fn group(&self, ids: Option<Vec<String>>) -> Result<Option<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
-        let state = selection(&ids, &scene.elements);
-        Ok(action_group(&mut scene.elements, &state, env.as_mut())
-            .map_err(failed)?
-            .and_then(|r| r.new_group_id))
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
+        let state = action_state(ids.as_deref(), current, &scene.elements);
+        let Some(result) =
+            action_group(&mut scene.elements, &state, env.as_mut()).map_err(failed)?
+        else {
+            return Ok(None);
+        };
+        *current = result.state;
+        Ok(result.new_group_id)
     }
 
-    /// Ungroup the outermost groups of the given elements. Returns changed ids.
-    pub fn ungroup(&self, ids: Vec<String>) -> Result<Vec<String>, ExcalidrawError> {
+    /// Ungroup the outermost groups of the given elements (`ids` default to
+    /// the selection); their members stay selected. Returns changed ids.
+    #[uniffi::method(default(ids = None))]
+    pub fn ungroup(&self, ids: Option<Vec<String>>) -> Result<Vec<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
-        let state = selection(&ids, &scene.elements);
-        Ok(action_ungroup(&mut scene.elements, &state, env.as_mut())
-            .map_err(failed)?
-            .changed_ids)
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
+        let state = action_state(ids.as_deref(), current, &scene.elements);
+        let result = action_ungroup(&mut scene.elements, &state, env.as_mut()).map_err(failed)?;
+        *current = result.state;
+        Ok(result.changed_ids)
     }
 
-    /// Copy elements in the web app's clipboard format, so they can be pasted
-    /// into excalidraw.com and back. As on the web, the copy includes the
-    /// rest of each selected group, containers' labels and frames' children.
-    pub fn copy(&self, ids: Vec<String>) -> String {
+    /// Copy elements (`ids` default to the selection) in the web app's
+    /// clipboard format, so they can be pasted into excalidraw.com and back.
+    /// As on the web, the copy includes the rest of each selected group,
+    /// containers' labels and frames' children.
+    #[uniffi::method(default(ids = None))]
+    pub fn copy(&self, ids: Option<Vec<String>>) -> String {
         let inner = self.lock();
         // `actionCopy`: the selection with its groups, bound text and frame
         // children
-        let state = selection(&ids, &inner.scene.elements);
+        let state = action_state(ids.as_deref(), &inner.selection, &inner.scene.elements);
         let positions = get_selected_elements(
             &inner.scene.elements,
             &state.selected_element_ids,
@@ -829,7 +1041,8 @@ impl ExcalidrawDocument {
     }
 
     /// Paste clipboard JSON (from [`Self::copy`] or excalidraw.com), centred
-    /// on scene coordinates (x, y). Returns the new ids.
+    /// on scene coordinates (x, y). The pasted elements become the
+    /// selection. Returns the new ids.
     pub fn paste(
         &self,
         clipboard_json: String,
@@ -846,13 +1059,18 @@ impl ExcalidrawDocument {
             },
         )?;
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
         if let Some(Value::Object(files)) = v.get("files") {
             for (k, f) in files {
                 scene.files.insert(k.clone(), f.clone());
             }
         }
-        paste_elements(
+        let new_ids = paste_elements(
             &mut scene.elements,
             &pasted,
             x,
@@ -861,7 +1079,10 @@ impl ExcalidrawDocument {
             &self.measurer,
             env.as_mut(),
         )
-        .map_err(failed)
+        .map_err(failed)?;
+        // `addElementsFromPasteOrLibrary`
+        *current = selection_of(&new_ids, &scene.elements, current, true);
+        Ok(new_ids)
     }
 
     /// Change a style property of elements (and, as upstream, their bound
@@ -873,10 +1094,12 @@ impl ExcalidrawDocument {
     /// `changeFontFamily` (`{"currentItemFontFamily":5}`), `changeTextAlign`,
     /// `changeVerticalAlign`, `changeRoundness` (`"round"|"sharp"`),
     /// `changeArrowhead` (`{"position":"end","type":"triangle"}`),
-    /// `changeArrowType` (`"sharp"|"round"`). Returns the changed ids.
+    /// `changeArrowType` (`"sharp"|"round"`). `ids` default to the
+    /// selection. Returns the changed ids.
+    #[uniffi::method(default(ids = None))]
     pub fn set_property(
         &self,
-        ids: Vec<String>,
+        ids: Option<Vec<String>>,
         action: String,
         value_json: String,
     ) -> Result<Vec<String>, ExcalidrawError> {
@@ -889,7 +1112,13 @@ impl ExcalidrawDocument {
         };
         let property = Property::from_action(&action, &value).map_err(failed)?;
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner { scene, env, .. } = &mut *guard;
+        let Inner {
+            scene,
+            env,
+            selection: current,
+            ..
+        } = &mut *guard;
+        let ids = ids.unwrap_or_else(|| current.selected_element_ids.iter().cloned().collect());
         let target = PropertyTarget {
             selected_ids: &ids,
             editing_text_id: None,
@@ -1017,26 +1246,13 @@ impl ExcalidrawDocument {
         unbind_arrow_end(&mut scene.elements, &arrow_id, end.into(), env.as_mut())
     }
 
-    /// Start a resize/rotate gesture on elements (pointer down on a handle).
-    pub fn begin_transform(&self, ids: Vec<String>) {
+    /// Start a resize/rotate gesture on elements (pointer down on a
+    /// handle); `ids` default to the selection.
+    #[uniffi::method(default(ids = None))]
+    pub fn begin_transform(&self, ids: Option<Vec<String>>) {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
-        let scene = &guard.scene;
-        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let selected = get_selected_element_ids(&scene.elements, &refs);
-        let originals: Vec<Element> = scene
-            .elements
-            .iter()
-            .filter(|e| !e.is_deleted)
-            .cloned()
-            .collect();
-        let map = ElementsMap::non_deleted(&scene.elements);
-        let [x1, y1, x2, y2] =
-            get_common_bounds_of(selected.iter().filter_map(|id| map.get(id)), map);
-        guard.gesture = Some(Gesture {
-            ids: selected,
-            originals,
-            center: [(x1 + x2) / 2.0, (y1 + y2) / 2.0],
-        });
+        let ids = ids.unwrap_or_else(|| guard.selected_ids());
+        guard.gesture = Some(Gesture::new(&guard.scene.elements, &ids));
     }
 
     /// Move the pointer of the current gesture to scene point (x, y).
@@ -1083,21 +1299,7 @@ impl ExcalidrawDocument {
     /// transformed elements then join or leave frames by their new geometry.
     pub fn end_transform(&self) -> Result<(), ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner {
-            scene,
-            env,
-            gesture,
-            ..
-        } = &mut *guard;
-        let Some(g) = gesture.take() else {
-            return Ok(());
-        };
-        let state = select_groups_for_selected_elements(
-            &ElementsState::with_selected(g.ids),
-            &scene.elements,
-        );
-        update_frame_membership_after_resize(&mut scene.elements, &state, env.as_mut())
-            .map_err(|e| failed(e.to_string()))
+        guard.end_transform()
     }
 
     /// Undo the last change, as Cmd+Z on the web: entries that no longer

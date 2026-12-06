@@ -1,13 +1,89 @@
-//! Selection lookups: `getSelectedElements` (`packages/element/src/selection.ts`)
-//! and `selectGroupsForSelectedElements`
+//! Selection lookups: `packages/element/src/selection.ts` (`getSelectedElements`,
+//! `getElementsWithinSelection`, `isSomeElementSelected`,
+//! `excludeElementsInFramesFromSelection`) and `selectGroupsForSelectedElements`
 //! (`packages/excalidraw/components/App.selection.ts`).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::frame::get_frame_children;
 use super::ElementsState;
-use crate::geometry::type_checks::{is_bound_to_container, is_frame_like_element};
+use crate::geometry::bounds::Bounds;
+use crate::geometry::frame::{elements_overlapping_bbox, BBoxOverlap, OverlapOptions};
+use crate::geometry::type_checks::{is_bound_to_container, is_frame_like_element, ElementsMap};
 use crate::model::Element;
+use crate::rough::jsmath;
+
+/// `BoxSelectionMode` (`element/src/types.ts`, `appState.boxSelectionMode`):
+/// `Contain` (the default) selects the elements inside the box, `Overlap`
+/// also those it overlaps.
+pub type BoxSelectionMode = BBoxOverlap;
+
+/// `excludeElementsInFramesFromSelection(selectedElements)`: frames and
+/// their children are not selected at the same time, so the children of
+/// the frames among `selected_elements` are dropped.
+pub fn exclude_elements_in_frames_from_selection<'a>(
+    selected_elements: &[&'a Element],
+) -> Vec<&'a Element> {
+    let frames_in_selection: HashSet<&str> = selected_elements
+        .iter()
+        .filter(|e| is_frame_like_element(e))
+        .map(|e| e.id.as_str())
+        .collect();
+    selected_elements
+        .iter()
+        .copied()
+        .filter(|e| {
+            !e.frame_id
+                .as_deref()
+                .is_some_and(|f| !f.is_empty() && frames_in_selection.contains(f))
+        })
+        .collect()
+}
+
+/// `getElementsWithinSelection(elements, selection, elementsMap,
+/// excludeElementsInFrames, boxSelectionMode)`: positions in `elements` of
+/// the elements a selection box selects (locked elements and bound texts
+/// never are; groups count whole, see [`elements_overlapping_bbox`]).
+///
+/// Upstream takes the selection element and only reads its absolute coords
+/// (`getElementAbsoluteCoords`, `[x, y, x + width, y + height]` for a
+/// selection element), so `selection` is those coords: two opposite
+/// corners, in any order.
+pub fn get_elements_within_selection(
+    elements: &[Element],
+    selection: Bounds,
+    elements_map: ElementsMap<'_>,
+    exclude_elements_in_frames: bool,
+    box_selection_mode: BoxSelectionMode,
+) -> Vec<usize> {
+    let [selection_start_x, selection_start_y, selection_end_x, selection_end_y] = selection;
+    let selection_bounds = [
+        jsmath::min(selection_start_x, selection_end_x),
+        jsmath::min(selection_start_y, selection_end_y),
+        jsmath::max(selection_start_x, selection_end_x),
+        jsmath::max(selection_start_y, selection_end_y),
+    ];
+    elements_overlapping_bbox(
+        elements,
+        elements_map,
+        selection_bounds,
+        OverlapOptions {
+            kind: box_selection_mode,
+            exclude_elements_in_frames,
+            ignore_unselectable: true,
+            include_stroke: true,
+        },
+    )
+}
+
+/// `isSomeElementSelected(elements, appState)`: whether a non-deleted
+/// element of `elements` is selected (upstream is passed the non-deleted
+/// elements; the memoization is not needed here).
+pub fn is_some_element_selected(elements: &[Element], state: &ElementsState) -> bool {
+    elements
+        .iter()
+        .any(|e| !e.is_deleted && state.is_selected(&e.id))
+}
 
 /// Options of `getSelectedElements`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

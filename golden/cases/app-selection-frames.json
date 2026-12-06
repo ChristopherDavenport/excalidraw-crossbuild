@@ -1,0 +1,235 @@
+{
+  "description": "frames and their children are not selected together: clicks, shift-clicks, box selection, grouped frames",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "F",
+        "type": "frame",
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 300,
+        "name": null,
+        "groupIds": [
+          "gf"
+        ],
+        "frameId": null,
+        "strokeColor": "#bbb",
+        "backgroundColor": "transparent"
+      },
+      {
+        "id": "X",
+        "type": "rectangle",
+        "x": 50,
+        "y": 50,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": "F",
+        "locked": false
+      },
+      {
+        "id": "Y",
+        "type": "rectangle",
+        "x": 150,
+        "y": 50,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": "F",
+        "locked": false
+      },
+      {
+        "id": "Z",
+        "type": "rectangle",
+        "x": 400,
+        "y": 0,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [
+          "gf"
+        ],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "W",
+        "type": "rectangle",
+        "x": 400,
+        "y": 200,
+        "width": 50,
+        "height": 50,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75
+    },
+    {
+      "op": "appClick",
+      "x": 0,
+      "y": 150,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 175,
+      "y": 75,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 700
+    },
+    {
+      "op": "appPointerDown",
+      "x": 330,
+      "y": 330
+    },
+    {
+      "op": "appPointerMove",
+      "x": 320,
+      "y": 320
+    },
+    {
+      "op": "appPointerMove",
+      "x": -20,
+      "y": -20
+    },
+    {
+      "op": "appPointerUp",
+      "x": -20,
+      "y": -20
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 700
+    },
+    {
+      "op": "appClick",
+      "x": 425,
+      "y": 25
+    },
+    {
+      "op": "appClick",
+      "x": 75,
+      "y": 75
+    },
+    {
+      "op": "appClick",
+      "x": 425,
+      "y": 225,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 425,
+      "y": 25,
+      "shift": true
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "X",
+        "F"
+      ]
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "X",
+        "Z"
+      ]
+    },
+    {
+      "op": "appAdd",
+      "ids": [
+        "F"
+      ]
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "X",
+        "Y"
+      ]
+    },
+    {
+      "op": "appAdd",
+      "ids": [
+        "Z"
+      ]
+    },
+    {
+      "op": "appAdd",
+      "ids": [
+        "X"
+      ]
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "W"
+      ]
+    },
+    {
+      "op": "appAdd",
+      "ids": [
+        "F",
+        "X"
+      ]
+    },
+    {
+      "op": "appSelect",
+      "ids": [
+        "X"
+      ],
+      "deep": true
+    },
+    {
+      "op": "appSelectAll"
+    }
+  ]
+}

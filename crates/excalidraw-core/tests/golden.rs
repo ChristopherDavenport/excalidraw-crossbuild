@@ -47,6 +47,9 @@ struct State {
     container_cache: excalidraw_core::transform::OriginalContainerCache,
     /// The store and history, created by the first history op.
     history: Option<history_ops::HistoryState>,
+    /// What the last op returned (transformHandles ops), compared with the
+    /// step's `result`.
+    result: Option<Value>,
 }
 
 enum Outcome {
@@ -270,6 +273,8 @@ fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
         | "newFrameMembership"
         | "updateFrameMembership" => frames_ops::run(state, op),
         "updateScene" | "setAppState" | "commit" | "undo" | "redo" => history_ops::run(state, op),
+        "transformHandles" => transform_handles_ops::run(state, op),
+        n if n.starts_with("app") => app_selection_ops::run(state, op),
         other => return Outcome::Unsupported(other.to_owned()),
     };
     match res {
@@ -365,6 +370,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
         mask_nonce: false,
         container_cache: Default::default(),
         history: None,
+        result: None,
     };
     let ops = case["ops"].as_array().cloned().unwrap_or_default();
     let steps = expected["steps"].as_array().cloned().unwrap_or_default();
@@ -396,6 +402,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
             break;
         };
 
+        state.result = None;
         let outcome = run_op(&mut state, op);
 
         match &outcome {
@@ -421,6 +428,12 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                         exp_app_state,
                         false,
                     );
+                }
+                if let (None, Some(exp_result)) = (&d, step.get("result")) {
+                    d = match &state.result {
+                        Some(r) => diff("result", r, exp_result, false),
+                        None => Some("result: expected a result".into()),
+                    };
                 }
                 match d {
                     None => {
@@ -1226,6 +1239,440 @@ mod history_ops {
                 commit(state);
             }
             other => return Err(format!("not a history op: {other}")),
+        }
+        Ok(())
+    }
+}
+
+/// Transform-handle ops: see "Transform-handle ops" in golden/README.md.
+mod transform_handles_ops {
+    use super::*;
+    use excalidraw_core::geometry::bounds::{get_common_bounds, get_element_absolute_coords};
+    use excalidraw_core::geometry::math::point_rotate_rads;
+    use excalidraw_core::geometry::resize_test::{
+        get_element_with_transform_handle_type, get_transform_handle_type_from_coords,
+        ResizeTestState,
+    };
+    use excalidraw_core::geometry::transform_handles::{
+        get_omit_sides_for_editor_interface, get_transform_handles,
+        get_transform_handles_from_coords, has_bounding_box, EditorInterface, FormFactor,
+        PointerType, TransformHandles, DEFAULT_TRANSFORM_HANDLE_SPACING,
+    };
+    use excalidraw_core::geometry::ElementsMap;
+    use excalidraw_core::transform::TransformHandleType;
+    use serde_json::{json, Map};
+    use std::collections::BTreeSet;
+
+    fn handles_json(handles: &TransformHandles) -> Value {
+        Value::Object(
+            handles
+                .iter()
+                .map(|(t, h)| (t.as_str().to_owned(), json!(h)))
+                .collect::<Map<_, _>>(),
+        )
+    }
+
+    fn hit_json(hit: Option<TransformHandleType>) -> Value {
+        hit.map_or(Value::Bool(false), |t| json!(t.as_str()))
+    }
+
+    fn editor_interface(v: &Value) -> Result<EditorInterface, String> {
+        Ok(EditorInterface {
+            form_factor: match v["formFactor"].as_str() {
+                Some("phone") => FormFactor::Phone,
+                Some("tablet") => FormFactor::Tablet,
+                Some("desktop") => FormFactor::Desktop,
+                other => return Err(format!("formFactor {other:?}")),
+            },
+            is_mobile_device: v["isMobileDevice"].as_bool().ok_or("isMobileDevice")?,
+        })
+    }
+
+    /// `transformHandlesProbes` of the harness.
+    fn probes(
+        handles: &TransformHandles,
+        [x1, y1, x2, y2, cx, cy]: [f64; 6],
+        angle: f64,
+        zoom: f64,
+    ) -> Vec<[f64; 2]> {
+        let mut probes = Vec::new();
+        for (_, [x, y, w, h]) in handles.iter() {
+            probes.extend([
+                [x + w / 2.0, y + h / 2.0],
+                [x, y],
+                [x - 1.0 / zoom, y + h / 2.0],
+            ]);
+        }
+        let mut boxed = vec![[cx, cy], [cx, y1 - 9.0 / zoom]];
+        for out in [0.0, 4.0 / zoom] {
+            boxed.extend([
+                [cx, y1 - out],
+                [x2 + out, cy],
+                [cx, y2 + out],
+                [x1 - out, y1 + (y2 - y1) / 4.0],
+            ]);
+        }
+        probes.extend(
+            boxed
+                .into_iter()
+                .map(|p| point_rotate_rads(p, [cx, cy], angle)),
+        );
+        probes
+    }
+
+    fn f64_list(v: &Value) -> Result<Vec<f64>, String> {
+        v.as_array()
+            .ok_or("expected array")?
+            .iter()
+            .map(|x| x.as_f64().ok_or_else(|| "expected number".to_owned()))
+            .collect()
+    }
+
+    pub(super) fn run(state: &mut State, op: &JsonMap) -> Result<(), String> {
+        let elements = &state.elements;
+        let elements_map = ElementsMap::non_deleted(elements);
+        let non_deleted = || elements.iter().filter(|e| !e.is_deleted);
+        let ids = op.get("ids").map(str_list).transpose()?.unwrap_or_default();
+        let selections: Vec<Vec<String>> = match op.get("selections") {
+            Some(v) => v
+                .as_array()
+                .ok_or("selections")?
+                .iter()
+                .map(str_list)
+                .collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        };
+        let cropping_element_id = op.get("croppingElementId").and_then(Value::as_str);
+        let mut result = Vec::new();
+        for zoom in f64_list(&op["zooms"])? {
+            for pointer_type_value in op["pointerTypes"].as_array().ok_or("pointerTypes")? {
+                let pointer_type = pointer_type_value
+                    .as_str()
+                    .and_then(PointerType::parse)
+                    .ok_or("pointerType")?;
+                for ei_value in op["editorInterfaces"]
+                    .as_array()
+                    .ok_or("editorInterfaces")?
+                {
+                    let ei = editor_interface(ei_value)?;
+                    let omit_sides = get_omit_sides_for_editor_interface(&ei);
+                    for id in &ids {
+                        let element = elements_map.get(id).ok_or_else(|| format!("no {id}"))?;
+                        let handles = get_transform_handles(
+                            element,
+                            zoom,
+                            elements_map,
+                            pointer_type,
+                            &omit_sides,
+                        );
+                        let coords = get_element_absolute_coords(element, elements_map, true);
+                        let selected = BTreeSet::from([id.clone()]);
+                        let app_state = ResizeTestState {
+                            selected_element_ids: &selected,
+                            cropping_element_id,
+                        };
+                        let probes: Vec<Value> = probes(&handles, coords, element.angle, zoom)
+                            .into_iter()
+                            .map(|[x, y]| {
+                                let hit = get_element_with_transform_handle_type(
+                                    non_deleted(),
+                                    &app_state,
+                                    x,
+                                    y,
+                                    zoom,
+                                    pointer_type,
+                                    elements_map,
+                                    &ei,
+                                );
+                                json!([x, y, hit_json(hit.map(|(_, t)| t))])
+                            })
+                            .collect();
+                        result.push(json!({
+                            "id": id,
+                            "zoom": zoom,
+                            "pointerType": pointer_type.as_str(),
+                            "editorInterface": ei_value,
+                            "handles": handles_json(&handles),
+                            "hasBoundingBox": has_bounding_box(&[element], None, &ei),
+                            "probes": probes,
+                        }));
+                    }
+                    for ids in &selections {
+                        let selected: Vec<Element> = ids
+                            .iter()
+                            .map(|id| {
+                                elements_map
+                                    .get(id)
+                                    .cloned()
+                                    .ok_or_else(|| format!("no {id}"))
+                            })
+                            .collect::<Result<_, _>>()?;
+                        let bounds = get_common_bounds(&selected, None);
+                        let [x1, y1, x2, y2] = bounds;
+                        let coords = [x1, y1, x2, y2, (x1 + x2) / 2.0, (y1 + y2) / 2.0];
+                        let handles = get_transform_handles_from_coords(
+                            coords,
+                            0.0,
+                            zoom,
+                            pointer_type,
+                            &omit_sides,
+                            4.0,
+                            DEFAULT_TRANSFORM_HANDLE_SPACING,
+                        );
+                        let probes: Vec<Value> = probes(&handles, coords, 0.0, zoom)
+                            .into_iter()
+                            .map(|[x, y]| {
+                                let hit = get_transform_handle_type_from_coords(
+                                    bounds,
+                                    x,
+                                    y,
+                                    zoom,
+                                    pointer_type,
+                                    &ei,
+                                );
+                                json!([x, y, hit_json(hit)])
+                            })
+                            .collect();
+                        result.push(json!({
+                            "ids": ids,
+                            "zoom": zoom,
+                            "pointerType": pointer_type.as_str(),
+                            "editorInterface": ei_value,
+                            "bounds": bounds,
+                            "handles": handles_json(&handles),
+                            "probes": probes,
+                        }));
+                    }
+                }
+            }
+        }
+        state.result = Some(Value::Array(result));
+        Ok(())
+    }
+}
+
+/// App ops (`app-*` cases, generated by golden/generate-app.test.tsx on the
+/// real editor): the selection tool and `AppSelection`. See "App ops" in
+/// golden/README.md. Each op's step records the selection (and the
+/// pointer-down / capture results) as its `appState`, so the selection is
+/// read from and written back to `state.app_state`.
+mod app_selection_ops {
+    use std::cell::RefCell;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use excalidraw_core::actions::app_selection::{self, SelectOptions};
+    use excalidraw_core::actions::selection::BoxSelectionMode;
+    use excalidraw_core::actions::selection_tool::{
+        action_select_all, handle_double_click_on_group, handle_selection_on_pointer_down,
+        handle_selection_on_pointer_move, handle_selection_on_pointer_up, SelectionModifiers,
+        SelectionPointerDown, SelectionPointerMove,
+    };
+    use excalidraw_core::actions::ElementsState;
+    use excalidraw_core::geometry::frame::HitTestContext;
+    use excalidraw_core::model::JsonMap;
+    use serde_json::{json, Value};
+
+    use super::{str_list, State};
+
+    /// What the editor keeps between ops: the pointer gesture in progress
+    /// and `appState.boxSelectionMode`.
+    #[derive(Default)]
+    struct Session {
+        pointer_down: Option<SelectionPointerDown>,
+        box_selection_mode: Option<BoxSelectionMode>,
+    }
+
+    thread_local! {
+        static SESSION: RefCell<Session> = RefCell::new(Session::default());
+    }
+
+    fn ids_of(v: Option<&Value>) -> BTreeSet<String> {
+        v.and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, v)| v.as_bool() == Some(true))
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn read_state(app_state: &JsonMap) -> ElementsState {
+        ElementsState {
+            selected_element_ids: ids_of(app_state.get("selectedElementIds")),
+            selected_group_ids: app_state
+                .get("selectedGroupIds")
+                .and_then(Value::as_object)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, v)| v.as_bool().map(|b| (k.clone(), b)))
+                        .collect::<BTreeMap<_, _>>()
+                })
+                .unwrap_or_default(),
+            editing_group_id: app_state
+                .get("editingGroupId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        }
+    }
+
+    fn id_map<'a>(ids: impl IntoIterator<Item = &'a String>) -> Value {
+        Value::Object(
+            ids.into_iter()
+                .map(|id| (id.clone(), json!(true)))
+                .collect(),
+        )
+    }
+
+    fn write_state(s: &ElementsState) -> JsonMap {
+        let mut m = JsonMap::new();
+        m.insert("selectedElementIds".into(), id_map(&s.selected_element_ids));
+        m.insert(
+            "selectedGroupIds".into(),
+            Value::Object(
+                s.selected_group_ids
+                    .iter()
+                    .map(|(k, v)| (k.clone(), json!(v)))
+                    .collect(),
+            ),
+        );
+        m.insert("editingGroupId".into(), json!(s.editing_group_id));
+        m
+    }
+
+    fn modifiers(op: &JsonMap) -> SelectionModifiers {
+        let flag = |k: &str| op.get(k).and_then(Value::as_bool).unwrap_or(false);
+        SelectionModifiers {
+            shift: flag("shift"),
+            ctrl_or_cmd: flag("ctrl"),
+            alt: flag("alt"),
+        }
+    }
+
+    fn point(op: &JsonMap) -> Result<[f64; 2], String> {
+        let x = op.get("x").and_then(Value::as_f64).ok_or("x")?;
+        let y = op.get("y").and_then(Value::as_f64).ok_or("y")?;
+        Ok([x, y])
+    }
+
+    pub(super) fn run(state: &mut State, op: &JsonMap) -> Result<(), String> {
+        SESSION.with(|session| run_in(&mut session.borrow_mut(), state, op))
+    }
+
+    fn pointer_down(
+        session: &mut Session,
+        state: &State,
+        sel: &mut ElementsState,
+        op: &JsonMap,
+    ) -> Result<Value, String> {
+        let pd = handle_selection_on_pointer_down(
+            &state.elements,
+            sel,
+            point(op)?,
+            modifiers(op),
+            &HitTestContext::default(),
+        );
+        let previous = id_map(&pd.previous_selected_element_ids);
+        session.pointer_down = Some(pd);
+        Ok(previous)
+    }
+
+    fn pointer_up(
+        session: &mut Session,
+        state: &State,
+        sel: &mut ElementsState,
+        op: &JsonMap,
+    ) -> Result<bool, String> {
+        let pd = session
+            .pointer_down
+            .take()
+            .ok_or("pointer up without pointer down")?;
+        Ok(handle_selection_on_pointer_up(
+            &state.elements,
+            sel,
+            &pd,
+            modifiers(op),
+            &HitTestContext::default(),
+        ))
+    }
+
+    fn run_in(session: &mut Session, state: &mut State, op: &JsonMap) -> Result<(), String> {
+        let name = op.get("op").and_then(Value::as_str).unwrap_or("");
+        let mut sel = read_state(&state.app_state);
+        let elements = &state.elements;
+        let ids = || op.get("ids").map(str_list).unwrap_or(Ok(Vec::new()));
+        let flag = |k: &str| op.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let mut extra: Vec<(&str, Value)> = Vec::new();
+        match name {
+            "appSelect" => app_selection::select(
+                elements,
+                &mut sel,
+                ids()?,
+                SelectOptions {
+                    deep: flag("deep"),
+                    include_locked: flag("includeLocked"),
+                },
+            ),
+            "appAdd" => app_selection::add(elements, &mut sel, ids()?, flag("includeLocked")),
+            "appRemove" => app_selection::remove(elements, &mut sel, ids()?),
+            "appClear" => app_selection::clear(&mut sel),
+            "appSetState" => {
+                session.box_selection_mode =
+                    match op.get("boxSelectionMode").and_then(Value::as_str) {
+                        Some("overlap") => Some(BoxSelectionMode::Overlap),
+                        Some("contain") | None => Some(BoxSelectionMode::Contain),
+                        Some(other) => return Err(format!("boxSelectionMode {other}")),
+                    }
+            }
+            "appPointerDown" => {
+                let previous = pointer_down(session, state, &mut sel, op)?;
+                extra.push(("previousSelectedElementIds", previous));
+            }
+            "appPointerMove" => {
+                let pd = session
+                    .pointer_down
+                    .as_mut()
+                    .ok_or("pointer move without pointer down")?;
+                let outcome = handle_selection_on_pointer_move(
+                    elements,
+                    &mut sel,
+                    pd,
+                    point(op)?,
+                    modifiers(op),
+                    session
+                        .box_selection_mode
+                        .unwrap_or(BoxSelectionMode::Contain),
+                    &HitTestContext::default(),
+                );
+                if outcome == SelectionPointerMove::DragSelection {
+                    return Err("dragging the selection is not supported".into());
+                }
+            }
+            "appPointerUp" => {
+                let capture = pointer_up(session, state, &mut sel, op)?;
+                extra.push(("capture", json!(capture)));
+            }
+            "appClick" => {
+                pointer_down(session, state, &mut sel, op)?;
+                let capture = pointer_up(session, state, &mut sel, op)?;
+                extra.push(("capture", json!(capture)));
+            }
+            "appDoubleClick" => {
+                let entered = handle_double_click_on_group(
+                    elements,
+                    &mut sel,
+                    point(op)?,
+                    modifiers(op),
+                    &HitTestContext::default(),
+                );
+                extra.push(("capture", json!(entered)));
+            }
+            "appSelectAll" => sel = action_select_all(elements),
+            other => return Err(format!("unknown app op {other}")),
+        }
+        state.app_state = write_state(&sel);
+        for (k, v) in extra {
+            state.app_state.insert(k.into(), v);
         }
         Ok(())
     }
