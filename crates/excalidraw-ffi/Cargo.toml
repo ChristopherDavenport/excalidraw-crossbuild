@@ -21,6 +21,6 @@ path = "src/bin/uniffi-bindgen.rs"
 [dependencies]
 excalidraw-core = { path = "../excalidraw-core" }
 excalidraw-fonts = { path = "../excalidraw-fonts" }
-uniffi = { version = "0.33", features = ["cli"] }
+uniffi = { version = "=0.31.2", features = ["cli"] }
 thiserror.workspace = true
 serde_json.workspace = true
