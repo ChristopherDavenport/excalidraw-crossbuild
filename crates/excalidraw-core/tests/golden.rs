@@ -75,12 +75,72 @@ struct State {
     result: Option<Value>,
     /// The library of the library ops (`state.library` in the harness).
     library: Vec<excalidraw_core::library::LibraryItem>,
+    /// The display-list caches (light, dark), kept across the case's steps so
+    /// every edit, undo and adopted state is a cache update to check.
+    display_cache: [excalidraw_core::render::display_list::DisplayListCache; 2],
 }
 
 enum Outcome {
     Ok,
     Unsupported(String),
     Error(String),
+}
+
+/// The display list built with the case's caches equals the one built
+/// without, in both themes. Each build gets its own copy of the env, so
+/// embeddable labels draw the same ids and the case's draws are untouched.
+fn check_display_list_cache(state: &mut State) -> Result<(), String> {
+    use excalidraw_core::render::display_list::{
+        build_display_list, build_display_list_cached, DisplayListConfig,
+    };
+    let background = state
+        .app_state
+        .get("viewBackgroundColor")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())
+        .unwrap_or("#ffffff")
+        .to_owned();
+    for dark in [false, true] {
+        let config = DisplayListConfig {
+            dark,
+            canvas_background_color: background.clone(),
+            is_exporting: false,
+            ..DisplayListConfig::default()
+        };
+        let m = TestMeasurer::new();
+        let cached = build_display_list_cached(
+            &state.elements,
+            &background,
+            &config,
+            &m,
+            &mut state.env.clone(),
+            &mut state.display_cache[usize::from(dark)],
+        );
+        let uncached = build_display_list(
+            &state.elements,
+            &background,
+            &config,
+            &m,
+            &mut state.env.clone(),
+        );
+        // `Debug` compares NaN coords (an elbow arrow without a shape) as
+        // equal, where `PartialEq` never does
+        if format!("{cached:?}") != format!("{uncached:?}") {
+            let at = cached
+                .items
+                .iter()
+                .zip(&uncached.items)
+                .find(|(a, b)| a != b)
+                .map_or_else(
+                    || format!("{} vs {} items", cached.items.len(), uncached.items.len()),
+                    |(a, _)| format!("item {}", a.element_id),
+                );
+            return Err(format!(
+                "cached display list (dark: {dark}) differs from the uncached one at {at}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn decode_all(values: &[Value]) -> Result<Vec<Element>, String> {
@@ -416,6 +476,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
         history: None,
         result: None,
         library: Vec::new(),
+        display_cache: Default::default(),
     };
     let ops = case["ops"].as_array().cloned().unwrap_or_default();
     let steps = expected["steps"].as_array().cloned().unwrap_or_default();
@@ -442,6 +503,9 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                         .failures
                         .push(format!("{name} step {i} ({op_name}): {e}"));
                 }
+            }
+            if let Err(e) = check_display_list_cache(&mut state) {
+                tally.failures.push(format!("{name} step {i}: {e}"));
             }
             continue;
         }
@@ -560,6 +624,9 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                     return;
                 }
             }
+        }
+        if let Err(e) = check_display_list_cache(&mut state) {
+            tally.failures.push(format!("{name} step {i}: {e}"));
         }
     }
 }

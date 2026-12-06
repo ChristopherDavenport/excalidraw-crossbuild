@@ -109,7 +109,7 @@ Other operations:
 - `enableIncrements` / `takeIncrements` (each change as upstream's store increments, for sync);
 - `updateElement` (a raw `scene.mutateElement`; elbow arrows are re-routed; joins the next undo step unless given an `UndoCapture`);
 - `toObsidianMarkdown` (saves an opened `.excalidraw.md` with its notes and frontmatter intact);
-- `displayList` (what to draw, for Canvas / CoreGraphics) and `exportSvg`;
+- `displayList` (what to draw, for Canvas / CoreGraphics; each element's drawing is cached by its content and the theme, so a redraw after an edit regenerates only the changed elements) and `exportSvg`;
 - PNG export: `exportCanvas` (the bitmap size, scale, offset, background and display list of excalidraw.com's PNG export) and `embedSceneInPng` (turns the app's PNG into an `.excalidraw.png`). On Android, `ExcalidrawPngExport.export(doc, fonts, configJson, embedScene = true)` does both.
 
 Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`. To build for devices:
@@ -126,7 +126,10 @@ That works because randomness and time are injected (`env::DeterministicEnv` mir
 cargo test --workspace                                   # everything
 cargo test -p excalidraw-core --test golden -- --nocapture   # golden report
 golden/setup.sh && golden/generate.sh [case]             # regenerate expected outputs (needs node + pnpm)
+cargo bench -p excalidraw-ffi --bench display_list       # display-list timings on a generated 2,000-element scene
 ```
+
+The golden runner also builds each step's display list with a cache kept across the case and without one, and requires both to be identical.
 
 ## Layout
 

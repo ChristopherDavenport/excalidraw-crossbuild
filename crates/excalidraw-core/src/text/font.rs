@@ -4,6 +4,7 @@
 //! `packages/common/src/constants.ts` / `utils.ts`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use crate::model::{font_family, FontFamily};
@@ -126,6 +127,8 @@ pub fn font_metadata(id: i64) -> Option<FontMetadata> {
     })
 }
 
+static CUSTOM_FONT_METADATA_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 fn custom_font_metadata() -> &'static RwLock<HashMap<String, FontMetadata>> {
     static REGISTRY: OnceLock<RwLock<HashMap<String, FontMetadata>>> = OnceLock::new();
     REGISTRY.get_or_init(Default::default)
@@ -137,6 +140,15 @@ pub fn set_custom_font_metadata(family: &str, metadata: FontMetadata) {
     if let Ok(mut map) = custom_font_metadata().write() {
         map.insert(family.to_owned(), metadata);
     }
+    // Bumped after the write, so a reader that sees the new generation sees the new metadata.
+    CUSTOM_FONT_METADATA_GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Bumped by every [`set_custom_font_metadata`]. Anything computed from custom
+/// font metadata (vertical text offsets) is stale once it changes; the display
+/// list cache keys on it.
+pub fn custom_font_metadata_generation() -> u64 {
+    CUSTOM_FONT_METADATA_GENERATION.load(Ordering::SeqCst)
 }
 
 /// `getFontMetadata` (`font-metadata.ts`): falls back to the default

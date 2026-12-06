@@ -10,6 +10,10 @@ license.workspace = true
 crate-type = ["cdylib", "staticlib", "lib"]
 name = "excalidraw_ffi"
 
+[[bench]]
+name = "display_list"
+harness = false
+
 [[bin]]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"

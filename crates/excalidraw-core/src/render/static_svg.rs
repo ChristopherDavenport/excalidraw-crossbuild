@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::color::{apply_dark_mode_filter, DARK_THEME_FILTER};
-use super::shape::{generate_element_shape, ElementShape, FreedrawShape, ShapeConfig};
+use super::shape::{
+    generate_element_shape, get_svg_path_from_stroke, ElementShape, FreedrawShape, ShapeConfig,
+};
 use super::sticky_note::{
     footer, get_sticky_note_footer, get_sticky_note_path_commands, StickyNotePathCommand,
     STICKY_NOTE_EDGE_SHADOW_OPACITY, STICKY_NOTE_EDGE_SHADOW_WIDTH, STICKY_NOTE_SHADOW_OPACITY,
@@ -592,14 +594,15 @@ impl SvgRenderContext<'_> {
                 {
                     for shape in &shapes {
                         match shape {
-                            FreedrawShape::Stroke { path: d, .. } => {
+                            FreedrawShape::Stroke { outline } => {
                                 let path = self.doc.create_element("path");
                                 self.doc.set_attr(
                                     path,
                                     "fill",
                                     apply_dark_mode_filter(&element.stroke_color, dark),
                                 );
-                                self.doc.set_attr(path, "d", d.clone());
+                                self.doc
+                                    .set_attr(path, "d", get_svg_path_from_stroke(outline));
                                 self.doc.append(wrapper, path);
                             }
                             FreedrawShape::Fill(drawable) => {

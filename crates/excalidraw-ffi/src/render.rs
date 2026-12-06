@@ -85,8 +85,8 @@ impl From<PathCommand> for core::PathCommand {
     }
 }
 
-fn commands(c: Vec<core::PathCommand>) -> Vec<PathCommand> {
-    c.into_iter().map(Into::into).collect()
+fn commands(c: &[core::PathCommand]) -> Vec<PathCommand> {
+    c.iter().map(|&c| c.into()).collect()
 }
 
 /// How a filled path decides what is inside (Android `Path.FillType`
@@ -242,6 +242,27 @@ pub enum DrawPrimitive {
     },
 }
 
+/// Core items share their primitives with the display-list cache, so they
+/// are converted by reference.
+impl From<&core::Primitive> for DrawPrimitive {
+    fn from(p: &core::Primitive) -> Self {
+        match p {
+            core::Primitive::Path {
+                commands: c,
+                stroke,
+                fill,
+                clip,
+            } => DrawPrimitive::Path {
+                commands: commands(c),
+                stroke: stroke.clone().map(Into::into),
+                fill: fill.clone().map(Into::into),
+                clip: clip.as_deref().map(commands),
+            },
+            other => other.clone().into(),
+        }
+    }
+}
+
 impl From<core::Primitive> for DrawPrimitive {
     fn from(p: core::Primitive) -> Self {
         match p {
@@ -251,10 +272,10 @@ impl From<core::Primitive> for DrawPrimitive {
                 fill,
                 clip,
             } => DrawPrimitive::Path {
-                commands: commands(c),
+                commands: commands(&c),
                 stroke: stroke.map(Into::into),
                 fill: fill.map(Into::into),
-                clip: clip.map(commands),
+                clip: clip.as_deref().map(commands),
             },
             core::Primitive::Text {
                 text,
@@ -400,7 +421,7 @@ impl From<core::DisplayItem> for DisplayItem {
                 height,
             }),
             link: i.link,
-            primitives: i.primitives.into_iter().map(Into::into).collect(),
+            primitives: i.primitives.iter().map(Into::into).collect(),
         }
     }
 }

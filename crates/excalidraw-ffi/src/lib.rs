@@ -51,7 +51,9 @@ use excalidraw_core::model::Element;
 use excalidraw_core::mutate::scene_mutate_element;
 use excalidraw_core::obsidian::{is_excalidraw_markdown, parse_excalidraw_md, ObsidianDocument};
 use excalidraw_core::reconcile::{reconcile_elements, LocalInProgress};
-use excalidraw_core::render::display_list::{build_display_list, DisplayListConfig};
+use excalidraw_core::render::display_list::{
+    build_display_list, build_display_list_cached, DisplayListCache, DisplayListConfig,
+};
 use excalidraw_core::render::export::{export_to_svg, ExportConfig};
 use excalidraw_core::render::static_svg::FrameRendering;
 use excalidraw_core::restore::{load_scene, restore_elements, RestoreOptions};
@@ -387,6 +389,10 @@ struct Inner {
     /// (`lastPointerMoveCoords`), where `cursor.refreshHover()` hovers
     /// again after a pointer up.
     last_move: Option<[f64; 2]>,
+    /// Each element's display-list fragment, per theme (`[light, dark]`), so
+    /// a redraw regenerates only the elements that changed. See
+    /// [`DisplayListCache`].
+    display_list_cache: [DisplayListCache; 2],
 }
 
 impl Inner {
@@ -428,6 +434,7 @@ impl Inner {
             binding_preference: true,
             midpoint_snapping: true,
             suggested_binding: None,
+            display_list_cache: Default::default(),
             last_move: None,
         };
         // loading a scene is never undoable
@@ -1548,33 +1555,7 @@ impl ExcalidrawDocument {
     /// date footers use the document's clock in UTC: the local time zone is
     /// not known here.
     pub fn display_list(&self, dark: bool) -> DisplayList {
-        let mut guard = self.lock();
-        let Inner { scene, env, .. } = &mut *guard;
-        let view_background = scene
-            .app_state
-            .get("viewBackgroundColor")
-            .and_then(Value::as_str)
-            .filter(|c| !c.is_empty())
-            .unwrap_or("#ffffff")
-            .to_owned();
-        let config = DisplayListConfig {
-            dark,
-            // upstream's static canvas: `canvasBackgroundColor:
-            // appState.viewBackgroundColor` (fills "outline" arrowheads)
-            canvas_background_color: view_background.clone(),
-            frame_rendering: frame_rendering(&scene.app_state),
-            now_ms: env.now_ms() as f64,
-            utc_offset_minutes: 0.0,
-            ..DisplayListConfig::default()
-        };
-        build_display_list(
-            &scene.elements,
-            &view_background,
-            &config,
-            &self.measurer,
-            env.as_mut(),
-        )
-        .into()
+        self.build_display_list(dark, true)
     }
 
     /// The scene as an SVG document, as excalidraw.com's "Export image" →
@@ -1705,4 +1686,63 @@ pub fn font_licenses() -> Vec<FontLicense> {
             }
         })
         .collect()
+}
+
+/// Not exported to Kotlin and Swift.
+impl ExcalidrawDocument {
+    /// [`ExcalidrawDocument::display_list`], built with or without the
+    /// document's display-list cache.
+    fn build_display_list(&self, dark: bool, cached: bool) -> DisplayList {
+        let mut guard = self.lock();
+        let Inner {
+            scene,
+            env,
+            display_list_cache,
+            ..
+        } = &mut *guard;
+        let view_background = scene
+            .app_state
+            .get("viewBackgroundColor")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .unwrap_or("#ffffff")
+            .to_owned();
+        let config = DisplayListConfig {
+            dark,
+            // upstream's static canvas: `canvasBackgroundColor:
+            // appState.viewBackgroundColor` (fills "outline" arrowheads)
+            canvas_background_color: view_background.clone(),
+            frame_rendering: frame_rendering(&scene.app_state),
+            now_ms: env.now_ms() as f64,
+            utc_offset_minutes: 0.0,
+            ..DisplayListConfig::default()
+        };
+        let cache = &mut display_list_cache[usize::from(dark)];
+        let list = if cached {
+            build_display_list_cached(
+                &scene.elements,
+                &view_background,
+                &config,
+                &self.measurer,
+                env.as_mut(),
+                cache,
+            )
+        } else {
+            build_display_list(
+                &scene.elements,
+                &view_background,
+                &config,
+                &self.measurer,
+                env.as_mut(),
+            )
+        };
+        list.into()
+    }
+
+    /// The display list built without the cache, for tests that check the
+    /// cached build gives the same result.
+    #[doc(hidden)]
+    pub fn display_list_uncached(&self, dark: bool) -> DisplayList {
+        self.build_display_list(dark, false)
+    }
 }

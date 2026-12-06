@@ -8,7 +8,8 @@
 //! them in the scene. Shapes are generated exactly as for export
 //! ([`generate_element_shape`]), so a replay matches the SVG export.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::color::apply_dark_mode_filter;
 use super::shape::{generate_element_shape, ElementShape, FreedrawShape, ShapeConfig};
@@ -29,7 +30,9 @@ use crate::geometry::utils::{get_corner_radius, is_path_a_loop};
 use crate::model::{Element, ElementData, ImageCrop, TextAlign};
 use crate::rough::jsmath::{self, number_to_string as s};
 use crate::rough::{Drawable, Op, OpSetType};
-use crate::text::font::{get_font_family_string, get_vertical_offset};
+use crate::text::font::{
+    custom_font_metadata_generation, get_font_family_string, get_vertical_offset,
+};
 use crate::text::measurements::{get_line_height_in_px, TextMeasurer, BOUND_TEXT_PADDING};
 
 /// One path segment.
@@ -182,7 +185,9 @@ pub struct DisplayItem {
     pub clip_out: Option<[f64; 4]>,
     /// The element's link (normalized), if any.
     pub link: Option<String>,
-    pub primitives: Vec<Primitive>,
+    /// Shared with [`DisplayListCache`]: a cached build hands out the
+    /// cached fragment without copying it.
+    pub primitives: Arc<[Primitive]>,
 }
 
 /// What [`build_display_list`] takes.
@@ -370,11 +375,139 @@ fn text_primitives(element: &Element, dark: bool) -> Vec<Primitive> {
         .collect()
 }
 
+/// The config fields a fragment's primitives depend on, plus the custom font
+/// metadata generation (a custom family's vertical offset reads it). A cache
+/// built under one key is cleared when the key changes.
+#[derive(Clone, Debug, PartialEq)]
+struct ConfigKey {
+    dark: bool,
+    canvas_background_color: String,
+    is_exporting: bool,
+    frame_rendering: FrameRendering,
+    embeds_validation_status: Option<HashMap<String, bool>>,
+    font_metadata_generation: u64,
+}
+
+impl ConfigKey {
+    fn of(config: &DisplayListConfig) -> Self {
+        Self {
+            dark: config.dark,
+            canvas_background_color: config.canvas_background_color.clone(),
+            is_exporting: config.is_exporting,
+            frame_rendering: config.frame_rendering,
+            embeds_validation_status: config.embeds_validation_status.clone(),
+            font_metadata_generation: custom_font_metadata_generation(),
+        }
+    }
+}
+
+/// A cached fragment: the element it was built from, its primitives, and its
+/// absolute coords (`getElementAbsoluteCoords`; a linear element's come from
+/// its generated curve, which upstream's `ShapeCache` also keeps). The coords
+/// are only used for elements other than text, whose coords depend on an
+/// arrow container.
+#[derive(Clone, Debug)]
+struct CacheEntry {
+    element: Element,
+    primitives: Arc<[Primitive]>,
+    coords: [f64; 6],
+}
+
+/// Cache of each element's primitives for [`build_display_list_cached`].
+///
+/// Ports the idea of upstream's `ShapeCache` (`packages/element/src/shape.ts`:
+/// generated shapes kept per element, by theme) and of `renderElement.ts`'s
+/// `elementWithCanvasCache`. Only the primitives are cached, since they
+/// depend on the element alone; the transform, frame clip, opacity and clip
+/// rect depend on other elements and are computed on every build.
+///
+/// DEVIATION: upstream keys its cache by the element object (a `WeakMap`).
+/// Elements are values here, so an entry is keyed by element id and hits only
+/// when `version` and `version_nonce` match and the whole element equals the
+/// one the fragment was built from. Any edit, reconcile, undo or replaced
+/// scene therefore misses.
+///
+/// DEVIATION: zoom is not a key. Upstream's canvas cache is a bitmap per zoom
+/// level; a display list is in scene coordinates, so one fragment serves every
+/// zoom.
+///
+/// Not cached: iframe-like elements and their placeholder labels (the label's
+/// id and seed come from `env` on every build), and a sticky note's footer
+/// (it shows the time).
+#[derive(Debug, Default)]
+pub struct DisplayListCache {
+    key: Option<ConfigKey>,
+    entries: HashMap<String, CacheEntry>,
+    /// Fragments generated (not hit), for the tests.
+    #[cfg(test)]
+    misses: usize,
+}
+
+impl DisplayListCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Drops every fragment.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.key = None;
+    }
+
+    /// The number of cached fragments.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Clears the cache unless it was built under `key`.
+    fn prepare(&mut self, key: ConfigKey) {
+        if self.key.as_ref() != Some(&key) {
+            self.entries.clear();
+            self.key = Some(key);
+        }
+    }
+
+    fn get(&self, element: &Element) -> Option<&CacheEntry> {
+        let entry = self.entries.get(&element.id)?;
+        (entry.element.version == element.version
+            && entry.element.version_nonce == element.version_nonce
+            && entry.element == *element)
+            .then_some(entry)
+    }
+
+    fn insert(&mut self, element: &Element, primitives: &Arc<[Primitive]>, coords: [f64; 6]) {
+        #[cfg(test)]
+        {
+            self.misses += 1;
+        }
+        self.entries.insert(
+            element.id.clone(),
+            CacheEntry {
+                element: element.clone(),
+                primitives: Arc::clone(primitives),
+                coords,
+            },
+        );
+    }
+
+    /// Drops the fragments of elements that `items` does not draw (deleted or
+    /// removed from the scene).
+    fn retain_drawn(&mut self, items: &[DisplayItem]) {
+        let drawn: HashSet<&str> = items.iter().map(|i| i.element_id.as_str()).collect();
+        self.entries.retain(|id, _| drawn.contains(id.as_str()));
+    }
+}
+
 struct Builder<'a> {
     config: &'a DisplayListConfig,
     measurer: &'a dyn TextMeasurer,
     env: &'a mut dyn Env,
     items: Vec<DisplayItem>,
+    cache: Option<&'a mut DisplayListCache>,
 }
 
 impl Builder<'_> {
@@ -387,40 +520,12 @@ impl Builder<'_> {
         }
     }
 
-    fn element(&mut self, element: &Element, map: ElementsMap<'_>) {
+    /// The element's own primitives, without a sticky note's footer. Depends on
+    /// the element and the config only.
+    fn primitives_of(&self, element: &Element) -> Vec<Primitive> {
         let dark = self.config.dark;
-        let [x1, y1, x2, y2, _, _] = get_element_absolute_coords(element, map, false);
-        let mut cx = (x2 - x1) / 2.0 - (element.x - x1);
-        let mut cy = (y2 - y1) / 2.0 - (element.y - y1);
-        let (mut x, mut y) = (element.x, element.y);
-        if element.text().is_some() {
-            if let Some(container) =
-                get_container_element(element, map).filter(|c| is_arrow_element(c))
-            {
-                let [x1, y1, x2, y2, _, _] = get_element_absolute_coords(container, map, false);
-                let [bx, by] = get_bound_text_element_position(container, element, map);
-                cx = (x2 - x1) / 2.0 - (bx - x1);
-                cy = (y2 - y1) / 2.0 - (by - y1);
-                x = bx;
-                y = by;
-            }
-        }
-        let frame = get_containing_frame(element, map);
-        let mut opacity = (frame.map_or(100.0, |f| f.opacity) * element.opacity) / 10000.0;
         let fr = self.config.frame_rendering;
-        let frame_clip = frame
-            .filter(|_| fr.enabled && fr.clip && is_frame_clippable(element, map))
-            .map(|f| FrameClip {
-                x: f.x,
-                y: f.y,
-                width: f.width,
-                height: f.height,
-                angle: f.angle,
-                radius: frame_style::RADIUS,
-            });
-        let mut clip_out = None;
         let mut primitives = Vec::new();
-
         match &element.data {
             ElementData::StickyNote { .. } => {
                 let body = sticky_commands(&get_sticky_note_path_commands(element, false));
@@ -455,22 +560,6 @@ impl Builder<'_> {
                     fill: None,
                     clip: Some(body),
                 });
-                if let Some(f) = get_sticky_note_footer(
-                    element,
-                    self.config.now_ms,
-                    self.config.utc_offset_minutes,
-                ) {
-                    primitives.push(Primitive::Text {
-                        text: f.text,
-                        x: f.x,
-                        y: f.y,
-                        font_family: footer::FONT_FAMILY.into(),
-                        font_size: footer::FONT_SIZE,
-                        color: apply_dark_mode_filter(&element.stroke_color, dark),
-                        anchor: TextAnchor::End,
-                        rtl: false,
-                    });
-                }
             }
             ElementData::Rectangle
             | ElementData::Diamond
@@ -481,9 +570,6 @@ impl Builder<'_> {
                     generate_element_shape(element, &self.shape_config())
                 {
                     primitives.extend(drawable_primitives(&d));
-                }
-                if is_iframe_like_element(element) {
-                    opacity = element.opacity / 100.0;
                 }
             }
             ElementData::Line { .. } | ElementData::Arrow(_) => {
@@ -503,15 +589,6 @@ impl Builder<'_> {
                         }
                     }
                 }
-                if let Some(text) = get_bound_text_element(element, map) {
-                    let [bx, by] = get_bound_text_element_position(element, text, map);
-                    clip_out = Some([
-                        bx - element.x - BOUND_TEXT_PADDING,
-                        by - element.y - BOUND_TEXT_PADDING,
-                        text.width + BOUND_TEXT_PADDING * 2.0,
-                        text.height + BOUND_TEXT_PADDING * 2.0,
-                    ]);
-                }
             }
             ElementData::Freedraw(_) => {
                 if let ElementShape::Freedraw(shapes) =
@@ -520,7 +597,7 @@ impl Builder<'_> {
                     for shape in shapes {
                         match shape {
                             FreedrawShape::Fill(d) => primitives.extend(drawable_primitives(&d)),
-                            FreedrawShape::Stroke { outline, .. } => {
+                            FreedrawShape::Stroke { outline } => {
                                 primitives.push(Primitive::Path {
                                     commands: stroke_outline_commands(&outline),
                                     stroke: None,
@@ -569,6 +646,112 @@ impl Builder<'_> {
             ElementData::Text(_) => primitives = text_primitives(element, dark),
             ElementData::Selection | ElementData::Unknown(_) => {}
         }
+        primitives
+    }
+
+    /// [`Self::primitives_of`] and the element's absolute coords, from the
+    /// cache when it holds a fragment for `element`, and stored in it when
+    /// not. A text element's coords are always computed: they depend on its
+    /// container.
+    fn cached_fragment(
+        &mut self,
+        element: &Element,
+        map: ElementsMap<'_>,
+    ) -> (Arc<[Primitive]>, [f64; 6]) {
+        if let Some(found) = self.cache.as_deref().and_then(|c| c.get(element)) {
+            let coords = if element.text().is_none() {
+                found.coords
+            } else {
+                get_element_absolute_coords(element, map, false)
+            };
+            return (Arc::clone(&found.primitives), coords);
+        }
+        let primitives: Arc<[Primitive]> = self.primitives_of(element).into();
+        let coords = get_element_absolute_coords(element, map, false);
+        if let Some(cache) = self.cache.as_deref_mut() {
+            cache.insert(element, &primitives, coords);
+        }
+        (primitives, coords)
+    }
+
+    /// Adds `element`'s item, then its placeholder label if it is an
+    /// embeddable. `cacheable` is false for placeholder labels, whose ids come
+    /// from `env`.
+    fn element(&mut self, element: &Element, map: ElementsMap<'_>, cacheable: bool) {
+        let dark = self.config.dark;
+        let iframe_like = is_iframe_like_element(element);
+        let (mut primitives, [x1, y1, x2, y2, _, _]) = if cacheable && !iframe_like {
+            self.cached_fragment(element, map)
+        } else {
+            (
+                self.primitives_of(element).into(),
+                get_element_absolute_coords(element, map, false),
+            )
+        };
+        let mut cx = (x2 - x1) / 2.0 - (element.x - x1);
+        let mut cy = (y2 - y1) / 2.0 - (element.y - y1);
+        let (mut x, mut y) = (element.x, element.y);
+        if element.text().is_some() {
+            if let Some(container) =
+                get_container_element(element, map).filter(|c| is_arrow_element(c))
+            {
+                let [x1, y1, x2, y2, _, _] = get_element_absolute_coords(container, map, false);
+                let [bx, by] = get_bound_text_element_position(container, element, map);
+                cx = (x2 - x1) / 2.0 - (bx - x1);
+                cy = (y2 - y1) / 2.0 - (by - y1);
+                x = bx;
+                y = by;
+            }
+        }
+        let frame = get_containing_frame(element, map);
+        let mut opacity = (frame.map_or(100.0, |f| f.opacity) * element.opacity) / 10000.0;
+        let fr = self.config.frame_rendering;
+        let frame_clip = frame
+            .filter(|_| fr.enabled && fr.clip && is_frame_clippable(element, map))
+            .map(|f| FrameClip {
+                x: f.x,
+                y: f.y,
+                width: f.width,
+                height: f.height,
+                angle: f.angle,
+                radius: frame_style::RADIUS,
+            });
+        if iframe_like {
+            opacity = element.opacity / 100.0;
+        }
+        // Depends on the bound text, another element: never cached.
+        let clip_out = match &element.data {
+            ElementData::Line { .. } | ElementData::Arrow(_) => {
+                get_bound_text_element(element, map).map(|text| {
+                    let [bx, by] = get_bound_text_element_position(element, text, map);
+                    [
+                        bx - element.x - BOUND_TEXT_PADDING,
+                        by - element.y - BOUND_TEXT_PADDING,
+                        text.width + BOUND_TEXT_PADDING * 2.0,
+                        text.height + BOUND_TEXT_PADDING * 2.0,
+                    ]
+                })
+            }
+            _ => None,
+        };
+        if let ElementData::StickyNote { .. } = &element.data {
+            if let Some(f) =
+                get_sticky_note_footer(element, self.config.now_ms, self.config.utc_offset_minutes)
+            {
+                let mut with_footer = primitives.to_vec();
+                with_footer.push(Primitive::Text {
+                    text: f.text,
+                    x: f.x,
+                    y: f.y,
+                    font_family: footer::FONT_FAMILY.into(),
+                    font_size: footer::FONT_SIZE,
+                    color: apply_dark_mode_filter(&element.stroke_color, dark),
+                    anchor: TextAnchor::End,
+                    rtl: false,
+                });
+                primitives = with_footer.into();
+            }
+        }
 
         self.items.push(DisplayItem {
             element_id: element.id.clone(),
@@ -590,12 +773,13 @@ impl Builder<'_> {
             primitives,
         });
 
-        if is_iframe_like_element(element) {
+        if iframe_like {
             let label = create_placeholder_embeddable_label(element, self.measurer, self.env);
             let label_map_elements = [label];
             self.element(
                 &label_map_elements[0],
                 ElementsMap::new(&label_map_elements),
+                false,
             );
         }
     }
@@ -613,38 +797,74 @@ pub fn build_display_list(
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
 ) -> DisplayList {
-    let map = ElementsMap::non_deleted(elements);
-    let mut b = Builder {
-        config,
-        measurer: m,
-        env,
-        items: Vec::new(),
-    };
-    for element in elements.iter().filter(|e| !is_iframe_like_element(e)) {
-        if element.is_deleted {
-            continue;
-        }
-        let contained = element
-            .text()
-            .and_then(|t| t.container_id.as_deref())
-            .filter(|c| !c.is_empty())
-            .is_some_and(|c| map.get(c).is_some());
-        if contained {
-            continue;
-        }
-        b.element(element, map);
-        if let Some(bound) = get_bound_text_element(element, map) {
-            b.element(bound, map);
-        }
+    build(elements, view_background_color, config, m, env, None)
+}
+
+/// [`build_display_list`], reusing the primitives `cache` holds for each
+/// element. The result is the same as [`build_display_list`]'s; the cache
+/// follows the scene: fragments of elements not drawn this time are dropped.
+/// See [`DisplayListCache`].
+pub fn build_display_list_cached(
+    elements: &[Element],
+    view_background_color: &str,
+    config: &DisplayListConfig,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+    cache: &mut DisplayListCache,
+) -> DisplayList {
+    build(elements, view_background_color, config, m, env, Some(cache))
+}
+
+fn build(
+    elements: &[Element],
+    view_background_color: &str,
+    config: &DisplayListConfig,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+    mut cache: Option<&mut DisplayListCache>,
+) -> DisplayList {
+    if let Some(c) = cache.as_deref_mut() {
+        c.prepare(ConfigKey::of(config));
     }
-    for element in elements.iter().filter(|e| is_iframe_like_element(e)) {
-        if !element.is_deleted {
-            b.element(element, map);
+    let map = ElementsMap::non_deleted(elements);
+    let items = {
+        let mut b = Builder {
+            config,
+            measurer: m,
+            env,
+            items: Vec::new(),
+            cache: cache.as_deref_mut(),
+        };
+        for element in elements.iter().filter(|e| !is_iframe_like_element(e)) {
+            if element.is_deleted {
+                continue;
+            }
+            let contained = element
+                .text()
+                .and_then(|t| t.container_id.as_deref())
+                .filter(|c| !c.is_empty())
+                .is_some_and(|c| map.get(c).is_some());
+            if contained {
+                continue;
+            }
+            b.element(element, map, true);
+            if let Some(bound) = get_bound_text_element(element, map) {
+                b.element(bound, map, true);
+            }
         }
+        for element in elements.iter().filter(|e| is_iframe_like_element(e)) {
+            if !element.is_deleted {
+                b.element(element, map, true);
+            }
+        }
+        b.items
+    };
+    if let Some(c) = cache {
+        c.retain_drawn(&items);
     }
     DisplayList {
         background_color: apply_dark_mode_filter(view_background_color, config.dark),
-        items: b.items,
+        items,
     }
 }
 
@@ -652,6 +872,8 @@ pub fn build_display_list(
 mod tests {
     use super::*;
     use crate::env::DeterministicEnv;
+    use crate::mutate;
+    use crate::text::font::{set_custom_font_metadata, FontMetadata, FontMetrics};
     use crate::text::measurements::TestMeasurer;
     use serde_json::json;
 
@@ -661,6 +883,7 @@ mod tests {
 
     #[test]
     fn items_follow_svg_paint_order() {
+        let _registry = registry_lock();
         let base = json!({"angle": 0, "strokeColor": "#1e1e1e", "backgroundColor": "transparent",
             "fillStyle": "solid", "strokeWidth": 2, "strokeStyle": "solid", "roughness": 1,
             "opacity": 100, "groupIds": [], "frameId": null, "roundness": null, "seed": 1,
@@ -710,5 +933,243 @@ mod tests {
             matches!(&list.items[1].primitives[0], Primitive::Text { text, anchor: TextAnchor::Middle, .. } if text == "hi")
         );
         assert!(to_svg_path(&ops_to_commands(&[Op::Move([0.0, 1.5])])) == "M0 1.5");
+    }
+
+    /// The font registry is process-global. Every test in this module holds
+    /// this lock, so a registration in one test cannot change another's build.
+    fn registry_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn shape(extra: serde_json::Value) -> Element {
+        let mut v = json!({"angle": 0, "strokeColor": "#1e1e1e", "backgroundColor": "transparent",
+            "fillStyle": "solid", "strokeWidth": 2, "strokeStyle": "solid", "roughness": 1,
+            "opacity": 100, "groupIds": [], "frameId": null, "roundness": null, "seed": 1,
+            "version": 1, "versionNonce": 0, "isDeleted": false, "updated": 1, "link": null,
+            "locked": false});
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        el(v)
+    }
+
+    /// A rectangle with a bound label, an ellipse, a text with a custom font,
+    /// a sticky note, an arrow and an embeddable.
+    fn cache_scene() -> Vec<Element> {
+        vec![
+            shape(
+                json!({"id": "r", "type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 50,
+                "backgroundColor": "#ffc9c9", "fillStyle": "hachure",
+                "boundElements": [{"id": "t", "type": "text"}]}),
+            ),
+            shape(
+                json!({"id": "t", "type": "text", "x": 10, "y": 12.5, "width": 80, "height": 25,
+                "boundElements": null, "text": "hi", "originalText": "hi", "fontSize": 20,
+                "fontFamily": 5, "textAlign": "center", "verticalAlign": "middle",
+                "containerId": "r", "lineHeight": 1.25, "autoResize": true}),
+            ),
+            shape(
+                json!({"id": "e", "type": "ellipse", "x": 200, "y": 0, "width": 80, "height": 80,
+                "backgroundColor": "#a5d8ff", "fillStyle": "solid", "boundElements": null}),
+            ),
+            shape(
+                json!({"id": "c", "type": "text", "x": 0, "y": 200, "width": 120, "height": 25,
+                "boundElements": null, "text": "custom", "originalText": "custom", "fontSize": 20,
+                "fontFamily": "google:Cache Test Font", "textAlign": "left", "verticalAlign": "top",
+                "containerId": null, "lineHeight": 1.25, "autoResize": true}),
+            ),
+            shape(
+                json!({"id": "s", "type": "stickynote", "baseHeight": 120, "x": 300, "y": 0, "width": 120,
+                "height": 120, "backgroundColor": "#fff3bf", "boundElements": null}),
+            ),
+            shape(
+                json!({"id": "a", "type": "arrow", "x": 0, "y": 100, "width": 100, "height": 0,
+                "points": [[0, 0], [100, 0]], "startBinding": null, "endBinding": null,
+                "startArrowhead": null, "endArrowhead": "arrow", "boundElements": null,
+                "lastCommittedPoint": null}),
+            ),
+            shape(
+                json!({"id": "m", "type": "embeddable", "x": 0, "y": 300, "width": 100,
+                "height": 50, "boundElements": null}),
+            ),
+        ]
+    }
+
+    fn uncached(elements: &[Element], config: &DisplayListConfig) -> DisplayList {
+        build_display_list(
+            elements,
+            "#ffffff",
+            config,
+            &TestMeasurer::new(),
+            &mut DeterministicEnv::new(1),
+        )
+    }
+
+    fn cached(
+        elements: &[Element],
+        config: &DisplayListConfig,
+        cache: &mut DisplayListCache,
+    ) -> DisplayList {
+        build_display_list_cached(
+            elements,
+            "#ffffff",
+            config,
+            &TestMeasurer::new(),
+            &mut DeterministicEnv::new(1),
+            cache,
+        )
+    }
+
+    fn index_of(elements: &[Element], id: &str) -> usize {
+        elements.iter().position(|e| e.id == id).unwrap()
+    }
+
+    fn text_y(list: &DisplayList, id: &str) -> f64 {
+        let item = list.items.iter().find(|i| i.element_id == id).unwrap();
+        match &item.primitives[0] {
+            Primitive::Text { y, .. } => *y,
+            other => panic!("expected text, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cold_and_warm_builds_match_uncached() {
+        let _registry = registry_lock();
+        let elements = cache_scene();
+        let config = DisplayListConfig::default();
+        let want = uncached(&elements, &config);
+        let mut cache = DisplayListCache::new();
+        assert_eq!(cached(&elements, &config, &mut cache), want);
+        // every element but the iframe-like one is cached
+        assert_eq!(cache.len(), elements.len() - 1);
+        let misses = cache.misses;
+        assert_eq!(cached(&elements, &config, &mut cache), want);
+        assert_eq!(cache.misses, misses, "a warm build generates nothing");
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(cached(&elements, &config, &mut cache), want);
+    }
+
+    #[test]
+    fn moved_element_is_regenerated() {
+        let _registry = registry_lock();
+        let mut elements = cache_scene();
+        let config = DisplayListConfig::default();
+        let mut cache = DisplayListCache::new();
+        cached(&elements, &config, &mut cache);
+        let misses = cache.misses;
+        let r = index_of(&elements, "r");
+        mutate::mutate_element(&mut elements[r], &mut DeterministicEnv::new(2), |e| {
+            e.x += 25.0;
+        });
+        assert_eq!(
+            cached(&elements, &config, &mut cache),
+            uncached(&elements, &config)
+        );
+        assert_eq!(
+            cache.misses,
+            misses + 1,
+            "only the moved rectangle is regenerated"
+        );
+    }
+
+    #[test]
+    fn deleted_element_is_pruned() {
+        let _registry = registry_lock();
+        let mut elements = cache_scene();
+        let config = DisplayListConfig::default();
+        let mut cache = DisplayListCache::new();
+        cached(&elements, &config, &mut cache);
+        let e = index_of(&elements, "e");
+        mutate::mutate_element(&mut elements[e], &mut DeterministicEnv::new(2), |el| {
+            el.is_deleted = true;
+        });
+        assert_eq!(
+            cached(&elements, &config, &mut cache),
+            uncached(&elements, &config)
+        );
+        assert_eq!(cache.len(), elements.len() - 2, "ellipse and embeddable");
+        assert!(!cache.entries.contains_key("e"));
+    }
+
+    #[test]
+    fn same_version_different_content_is_not_stale() {
+        let _registry = registry_lock();
+        let elements = cache_scene();
+        let config = DisplayListConfig::default();
+        let mut cache = DisplayListCache::new();
+        cached(&elements, &config, &mut cache);
+        let misses = cache.misses;
+        let mut replaced = elements.clone();
+        let e = index_of(&replaced, "e");
+        replaced[e].background_color = "#ffc9c9".into();
+        assert_eq!(replaced[e].version, elements[e].version);
+        assert_eq!(replaced[e].version_nonce, elements[e].version_nonce);
+        assert_eq!(
+            cached(&replaced, &config, &mut cache),
+            uncached(&replaced, &config)
+        );
+        assert_eq!(cache.misses, misses + 1);
+    }
+
+    #[test]
+    fn theme_flip_rebuilds_and_matches_uncached() {
+        let _registry = registry_lock();
+        let elements = cache_scene();
+        let mut config = DisplayListConfig::default();
+        let mut cache = DisplayListCache::new();
+        let light = cached(&elements, &config, &mut cache);
+        assert_eq!(light, uncached(&elements, &config));
+        config.dark = true;
+        let misses = cache.misses;
+        let dark = cached(&elements, &config, &mut cache);
+        assert_eq!(dark, uncached(&elements, &config));
+        assert_ne!(dark, light);
+        assert_eq!(cache.misses, misses + 6, "every fragment is regenerated");
+        config.dark = false;
+        assert_eq!(cached(&elements, &config, &mut cache), light);
+    }
+
+    #[test]
+    fn custom_font_metadata_change_rebuilds_text() {
+        let _registry = registry_lock();
+        let elements = cache_scene();
+        let config = DisplayListConfig::default();
+        let mut cache = DisplayListCache::new();
+        let before = cached(&elements, &config, &mut cache);
+        let y_before = text_y(&before, "c");
+        set_custom_font_metadata(
+            "google:Cache Test Font",
+            FontMetadata {
+                metrics: FontMetrics {
+                    units_per_em: 1000.0,
+                    ascender: 800.0,
+                    descender: -200.0,
+                    line_height: 1.2,
+                },
+                deprecated: false,
+                private: false,
+                local: false,
+                fallback: false,
+            },
+        );
+        let after = cached(&elements, &config, &mut cache);
+        assert_eq!(after, uncached(&elements, &config));
+        assert_ne!(text_y(&after, "c"), y_before);
+    }
+
+    #[test]
+    fn iframe_like_elements_and_labels_are_not_cached() {
+        let _registry = registry_lock();
+        let elements = cache_scene();
+        let config = DisplayListConfig::default();
+        let mut cache = DisplayListCache::new();
+        let want = uncached(&elements, &config);
+        assert_eq!(cached(&elements, &config, &mut cache), want);
+        assert!(!cache.entries.contains_key("m"));
+        assert!(!cache.entries.contains_key("id0"));
+        assert_eq!(cached(&elements, &config, &mut cache), want);
+        assert!(want.items.iter().any(|i| i.element_id == "id0"));
     }
 }

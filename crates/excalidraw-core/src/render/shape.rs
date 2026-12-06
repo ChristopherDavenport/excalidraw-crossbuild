@@ -55,13 +55,14 @@ impl Default for ShapeConfig {
 pub enum FreedrawShape {
     /// The rough fill of a closed stroke (`stroke: "none"`).
     Fill(Drawable),
-    /// The stroke: an outline polygon, filled with the stroke color. `path`
-    /// is the SVG path upstream draws (`getFreeDrawSvgPath`), `outline` the
-    /// points it is built from.
-    Stroke {
-        path: String,
-        outline: Vec<[f64; 2]>,
-    },
+    /// The stroke: an outline polygon, filled with the stroke color.
+    /// `outline` is the points of the SVG path upstream draws
+    /// (`getFreeDrawSvgPath`); [`get_svg_path_from_stroke`] builds the path.
+    ///
+    /// DEVIATION: upstream's shape holds the path string. Building it is
+    /// ~90% of a display list's time on a scene with freedraw, and only the
+    /// SVG export uses it, so the export builds it from `outline`.
+    Stroke { outline: Vec<[f64; 2]> },
 }
 
 /// `ElementShape` (`types.ts`).
@@ -647,10 +648,8 @@ pub fn generate_element_shape(element: &Element, config: &ShapeConfig) -> Elemen
                     ));
                 }
             }
-            let outline = get_freedraw_outline_points(element);
             shapes.push(FreedrawShape::Stroke {
-                path: get_svg_path_from_stroke(&outline),
-                outline,
+                outline: get_freedraw_outline_points(element),
             });
             ElementShape::Freedraw(shapes)
         }

@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, at commit `41664a5`.
+Last updated: 2026-12-06, after item 7 (display-list caching), on top of `40eaf67`.
 
 ## Where things stand
 
@@ -20,12 +20,13 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `2417670` | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
 | `b3a4662` | App state and files from the FFI, PNG export with the scene embedded |
 | `41664a5` | Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`) |
+| (item 7) | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
 
-Checks at that commit:
-- **Tests:** `cargo test --workspace` passes 672 tests and clippy is clean.
-- **Golden:** 197 cases and 1373 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
-- **Kotlin on the JVM:** 39/39 pass (`JvmLibraryTest` is new; it runs on the JVM only, not on the emulator).
-- **Emulator:** `DeviceApiTest` and `PngExportTest` passed 34/34 at `b3a4662`; not rerun for item 6, which changed no Android library code.
+Checks after item 7:
+- **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
+- **Golden:** 197 cases and 1373 steps exact, and every step's cached display list equals the uncached one. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
+- **Kotlin on the JVM:** 39/39 pass (`JvmLibraryTest` runs on the JVM only, not on the emulator).
+- **Emulator:** 38/38 pass (`DeviceApiTest`, `FontsTest`, `PngExportTest`, `RenderComparisonTest`, `PerfTest`). The render comparison shows only its known differences.
 - **Acceptance (`SKIP_APP=1 acceptance/run.sh`):** exit 0.
 
 ## Decisions the user made
@@ -42,7 +43,7 @@ Checks at that commit:
   4. ~~Point editing and binding~~ (done).
   5. ~~Files and appState access, PNG export with the scene embedded~~ (done).
   6. ~~Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`)~~ (done).
-  7. **Next:** display-list caching per element version. The display list takes about 85 ms on 2,000 elements, which caps dragging at about 10 fps.
+  7. ~~Display-list caching per element version~~ (done; see below). **Next:** not yet agreed. The measurements below suggest the per-frame copy into Kotlin and the Canvas redraw (see "Display-list caching").
 
 ## Selection (done): how it fits together
 
@@ -163,6 +164,41 @@ Checks at that commit:
   - `#addLibrary=` URLs;
   - upstream's `Library` class (persistence adapter, `onLibraryChange` updates).
 
+## Display-list caching (done): how it fits together
+
+- **Measure:** `cargo bench -p excalidraw-ffi --bench display_list` builds the display list of a generated 2,000-element scene (`crates/excalidraw-core/tests/support/scene_gen.rs`, shared with the tests). It breaks the time down by element type, the FFI conversion and the UniFFI lowering, and times a drag (`pointer_move` and `display_list` per step). On Android, `PerfTest` (emulator) times the same calls from Kotlin.
+- **The surprise:** about 90% of the old build was `get_svg_path_from_stroke`. It formatted each freedraw outline as an SVG path string (JS number formatting plus `trim_decimals`), which only the SVG export uses. `FreedrawShape::Stroke` now holds only `outline`, and `static_svg` builds the path (`DEVIATION:` in `render/shape.rs`). That cut the uncached build from ~105 ms to ~30 ms. The SVG export still pays the cost: it is the slowest part of `exportSvg` on freedraw-heavy scenes.
+- **Core (`render/display_list.rs`):**
+  - `DisplayListCache` and `build_display_list_cached`. `build_display_list` is the uncached path, and both share one builder.
+  - An entry per element id holds a clone of the element, its primitives and its absolute coords. A hit needs `version`, `versionNonce` and full `Element` equality, so edits, undo/redo, reconcile and replaced scenes can't return a stale fragment. Ids not drawn in a build are dropped.
+  - The config key is the theme, the canvas background (outline arrowheads), `is_exporting`, `frame_rendering`, the embed validation status and `custom_font_metadata_generation()` (`text/font.rs`). Any change clears the cache.
+  - Not cached: embeddables and iframes, with their placeholder labels (the label draws ids from `env` on every build), and the sticky-note footer (it shows the date).
+  - The transform, opacity, frame clip and arrow-label `clip_out` depend on other elements, so they are computed on every build. A text element's coords are too, since they depend on an arrow container.
+  - `DisplayItem.primitives` is `Arc<[Primitive]>`, shared with the cache, so a warm build copies nothing. This is the one public-type change. The FFI converts primitives by reference (`From<&core::Primitive>`).
+  - `DEVIATION:`s: upstream's `ShapeCache` is a `WeakMap` keyed by the element object; ours is keyed by content. Zoom is not a key, because the list is in scene coordinates.
+- **FFI:** `Inner.display_list_cache` holds one cache per theme, so alternating themes doesn't thrash. `display_list(dark)` is cached. The non-exported `display_list_uncached(dark)` is for tests and the bench. No new knobs are exported.
+- **Tests:**
+  - `display_list.rs` unit tests;
+  - `tests/display_list_cache.rs` in core (the 2,000-element scene, cold, warm and after 20 edits);
+  - `crates/excalidraw-ffi/tests/display_list_cache.rs`, which drives one document through creates, drags, resize and rotate, styles, text, groups, z-order, duplicate, delete, undo/redo, the drawing tools, the background, theme flips and reconcile (including a same-version remote with different content), and compares cached with uncached after every step;
+  - the golden runner (`check_display_list_cache`), which keeps a cache per case across all steps and compares it with the uncached build on every step of all 197 cases, in both themes.
+  - Breaking the hit test on purpose (hitting by id only) fails all three.
+- **Timings (host, x86_64, release; median ms):**
+
+  | | before (`40eaf67`) | freedraw fix only | cached |
+  |---|---|---|---|
+  | Full build, core | ~104 | ~30 | 32.6 cold, 3.9 warm |
+  | Drag step: `display_list` after one element moved (FFI, end to end) | ~105-112 | ~32 | 7.3 |
+  | Drag step: `pointer_move` (includes the store commit, ~1 ms) | 1.4 | 1.4 | 1.5 |
+
+  Of the cached 7.3 ms, ~4 ms is the build and ~4.5 ms is the FFI copy: the conversion to FFI types (2.3 ms) and the UniFFI lowering into a 13 MB buffer (2.1 ms).
+- **Timings (emulator, `PerfTest`, 2,000 elements, 110k path commands):** `displayList` 87 ms before; 65 ms cold, 44.5 ms warm and 43 ms after a move now. Canvas drawing takes 37-52 ms per frame. On the host, the Rust side of this smaller list takes a few ms, so most of the remaining ~43 ms is UniFFI lifting the list into Kotlin objects (one per path command).
+- **What dominates a drag now:** not the display list or the history snapshot. It is the per-frame copy into Kotlin plus the full Canvas redraw. The candidates below are proposals and are not agreed:
+  - an incremental FFI call that returns only the items whose fragment changed since a given list (plus the paint order), so Kotlin keeps unchanged items;
+  - a per-item `Picture`/`RenderNode` cache in `ExcalidrawCanvasRenderer`, upstream's `elementWithCanvasCache` on the app side;
+  - culling to the viewport, as upstream's `getVisibleElements` does.
+- **Memory:** the cache keeps each element and its primitives resident: about 20 MB of path commands on the 2,000-element bench scene, mostly freedraw outlines. Upstream keeps its shapes and canvases resident too. There is no API to clear the cache. Dropping the document frees it.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
@@ -174,7 +210,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
   - `toObsidianMarkdown` has no Kotlin default argument;
   - creating a text element and then typing it is two undo steps (the web app gives one); `update_element` has a capture parameter, `create_element` doesn't yet;
   - `doubleTap` enters groups and the line editor; deciding to edit a text or container is left to the app (upstream's `handleCanvasDoubleClick` has that logic, unported).
-- **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measure on 2,000+ elements before shipping.
+- **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measured at item 7: a commit costs ~1 ms on 2,000 elements, so it is not a bottleneck yet.
 - **iOS is untested.** `scripts/build-ios.sh` and a Swift test target need a Mac, or a macOS CI runner once the repo has a remote (it has none yet).
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
@@ -187,6 +223,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
 ```sh
 cargo fmt --all --check && cargo clippy --workspace --all-targets && cargo test --workspace
 cargo test -p excalidraw-core --test golden -- --nocapture     # prints "golden: N cases, M steps ok, ..."
+cargo bench -p excalidraw-ffi --bench display_list              # display-list and drag timings (not a check; compare by eye)
 golden/generate.sh <case>        # regenerate one case only; never a full run unless every case changed
 SKIP_APP=1 acceptance/run.sh     # 1 min: our corpus through upstream's loader and export
 acceptance/run.sh                # ~10 min: also the real excalidraw-app with Playwright
@@ -215,7 +252,11 @@ acceptance/run.sh                # ~10 min: also the real excalidraw-app with Pl
 - **Long ports:** a fork with a large brief hit its 200-turn limit mid-refactor and left the tests uncompiled. Resuming it with SendMessage kept its context. Split work this size into stages, and ask for a compiling state before the limit.
   - Item 5's three-stage fork also hit its limit, but every stage compiled, so only the review and the device test were left.
   - Item 6: forks now stop after about 5-7 minutes of turns. A fork told to "port X and add golden cases" spent every turn on the cases and wrote no Rust. Give each fork one deliverable (the harness and cases, or the Rust port, or the FFI), and say which comes first. A fork whose transport drops may have died: check the tree's modification times before assuming it is still running.
+  - Item 7: a foreground `task` call is cut off after ~5.5 minutes without output, and the agent dies with it. Start long agents with `background: true`.
   - Broad Explore questions ("describe X, Y and Z") ran out of turns with no answer. Ask one narrow question per agent, or grep upstream yourself when the files are known.
+- **Measure before you cache:** the first profile of item 7 found that 90% of the time went into an unused SVG string, not the rough generation the roadmap blamed.
+- **Comparing display lists:** `PartialEq` on `f64` fails on NaN. An elbow arrow without a shape has NaN centers, so `a == a` is false. Compare `format!("{:?}")` (exact float formatting) for "byte-identical". For the same reason, an element holding NaN never hits the cache. That is correct, just uncached.
+- **Benchmarks on this machine** are noisy when the emulator or other jobs run: stop the emulator first, and check `uptime`.
 - **UniFFI:**
   - Error fields can't be named `message`, because it clashes with Kotlin's `Throwable.message`. Ours use `reason`.
   - Foreign callbacks that throw panic in Rust, so the document's mutex recovers from poisoning.
