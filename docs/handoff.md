@@ -1,6 +1,6 @@
 # Handoff
 
-The state of the project and what comes next, for picking the work up in a new session. Read `CLAUDE.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
+The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
 Last updated: 2026-12-05, at commit `2417670`.
 

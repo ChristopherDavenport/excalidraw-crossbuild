@@ -338,7 +338,7 @@ pen pointer down turns on `penMode` (touch then no longer draws).
   `strokeSharpness` after restore). Upstream deletes some keys and sets others
   to `undefined`, and both serialize the same way.
 - Floats should match exactly where the port keeps upstream's arithmetic order
-  (see the porting rules in `CLAUDE.md`). Geometry such as
+  (see the porting rules in `AGENTS.md`). Geometry such as
   `x: 106.00000000000001` after a move is the real result. If you knowingly
   deviate, compare with a tolerance and mark the test with `// DEVIATION:`.
 
