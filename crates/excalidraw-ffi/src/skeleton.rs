@@ -36,8 +36,9 @@ pub fn convert_to_excalidraw_elements(
     let skeleton = parse_array(&skeleton_json)?;
     let m = Measurer::new(measurer);
     let mut env = SystemEnv::default();
-    let elements =
-        convert(&skeleton, ConvertOptions { regenerate_ids }, &m, &mut env).map_err(failed)?;
+    let elements = m.run(|| {
+        convert(&skeleton, ConvertOptions { regenerate_ids }, &m, &mut env).map_err(failed)
+    })?;
     Ok(stringify(
         &Value::Array(elements.iter().map(|e| e.to_json()).collect()),
         0,
@@ -66,7 +67,7 @@ impl ExcalidrawDocument {
         if skeleton.is_empty() {
             return Ok(Vec::new());
         }
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        let mut guard = self.edit_measuring(Capture::Now(CaptureUpdateAction::Immediately));
         let grid_size = guard.effective_grid_size();
         let ctx = guard.hit_test_context();
         let new_ids = {
@@ -97,6 +98,7 @@ impl ExcalidrawDocument {
             )
             .map_err(failed)?
         };
+        guard.check_measure()?;
         guard.finish_insert(&new_ids);
         Ok(new_ids)
     }

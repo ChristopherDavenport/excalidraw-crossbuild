@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, at commit `14c619f`.
+Last updated: 2026-12-06, after commit `a115c27`, with the throwing-measurer fix (not yet committed).
 
 ## Where things stand
 
@@ -23,6 +23,7 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `57b3101` | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
 | `df53b4a` | UniFFI 0.33 → 0.31.2, for ubrn |
 | `14c619f` | The WebAssembly npm package, the Lit components, the demo and conformance pages, Node.js and three-browser tests |
+| (uncommitted) | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
@@ -34,6 +35,16 @@ Checks after item 7:
 Checks after the web package (UniFFI 0.31; see "Web (done)"): all of the above again, plus:
 - **Node.js:** `web/packages/excalidraw-mobile`, `pnpm test`: 67 pass, 3 skipped (30/31 API scenarios, 35/37 golden SVG steps, smoke).
 - **Browsers:** `web/apps/demo`, `pnpm test`: 9/9 in Chromium, Firefox and WebKit (conformance, API scenarios, editor).
+
+Checks after the throwing-measurer fix:
+- **Rust:** `cargo test --workspace`: 684 pass. Both clippy runs (workspace, wasm) are clean. Golden: 197 cases and 1373 steps exact.
+- **Kotlin on the JVM:** 39/39 pass.
+- **Emulator:** 38/38 pass, with `throwingMeasurerLeavesDocumentUsable` in `DeviceApiTest`. The render comparison shows only its known differences.
+- **Acceptance (`SKIP_APP=1`):** exit 0, after rebuilding `corpus-gen`.
+- **Web:**
+  - Node.js: 68 pass, 2 skipped (the two frame-export golden steps).
+  - Browsers: 9/9, with 31/31 API scenarios in each of Chromium, Firefox and WebKit.
+  - Nothing is skipped for the throwing measurer any more.
 
 ## Decisions the user made
 
@@ -49,7 +60,21 @@ Checks after the web package (UniFFI 0.31; see "Web (done)"): all of the above a
   4. ~~Point editing and binding~~ (done).
   5. ~~Files and appState access, PNG export with the scene embedded~~ (done).
   6. ~~Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`)~~ (done).
-  7. ~~Display-list caching per element version~~ (done; see below). **Next:** not yet agreed. The measurements below suggest the per-frame copy into Kotlin and the Canvas redraw (see "Display-list caching").
+  7. ~~Display-list caching per element version~~ (done; see below).
+- **After item 7 and the web package:** the user chose to work through these one at a time, in this order:
+  1. ~~A throwing foreign `TextMeasurer` made recoverable on wasm~~ (done; see "A throwing measurer (done)").
+  2. **Next:** drag performance. Measure first (the bench, `PerfTest`, and the web editor), then choose between:
+     - an incremental display-list call;
+     - a per-item `Picture`/`RenderNode` cache;
+     - viewport culling.
+     See "Display-list caching".
+  3. One conformance report for every platform: Android's `RenderComparisonTest` on the golden export configs and upstream's SVGs, as `web/apps/demo/src/conformance.ts` does.
+  4. The Lit editor's gaps: text editing (an overlay textarea), two-finger pan and zoom, hover `pointerMove`, a real rotation handle.
+  5. npm publishing:
+     - set the repository URL, versions and the files list;
+     - check the package from a fresh Vite app and in plain Node;
+     - consider `@ubjs/worker`.
+     It needs the user's answers first: the repository URL (the repo has no remote), the package names (free on npm, or scoped?), and the first version.
 - **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
   - **UniFFI 0.31, for ubrn:** the user chose to move the project from UniFFI 0.33 to 0.31, because ubrn (uniffi-bindgen-react-native) supports only 0.31. We used nothing from 0.32 or 0.33. Upgrade when ubrn does: 0.32 is tracked in ubrn's issue #449 and PR #468, 0.33 in issue #549. Keep the web build separate, so a lagging ubrn never blocks Kotlin or Swift. If it falls too far behind, a hand-written `wasm-bindgen` wrapper for the web package is the fallback. "We can always adjust later."
 
@@ -228,12 +253,37 @@ Checks after the web package (UniFFI 0.31; see "Web (done)"): all of the above a
 - **ubrn problems found:**
   - `FfiConverterObjectWithCallbacks` doesn't override `writeIntoCursor`, so a JS object for a `with_foreign` trait fails inside an `Option`, list or record. That covers every `measurer` parameter. `src/ubrn-fixes.ts` patches the prototype at import. Worth reporting upstream; remove the patch once fixed.
   - The generated `ExcalidrawDocumentLike` interface drops the class's default arguments, so typed callers pass them explicitly.
-- **Panics on wasm:** a Rust panic can't unwind on `wasm32-unknown-unknown`, so a throwing JS `TextMeasurer` aborts the module; native catches it. The fix is a callback returning `Result`, which keeps Kotlin and Swift source-compatible. It needs the core measurer's callers to cope with a failure. Proposed, not done. The scenario `throwingMeasurerLeavesDocumentUsable` is skipped on the web until then.
+- **Panics on wasm:** a Rust panic can't unwind on `wasm32-unknown-unknown`. A throwing JS `TextMeasurer` used to abort the module; it no longer panics (see "A throwing measurer (done)").
 - **Size:** `excalidraw_ffi.wasm` is 4.9 MB (2.0 MB gzipped), mostly fonts.
 - **Not done:**
   - npm publishing;
   - running the web package in a Web Worker (ubrn's `@ubjs/worker` exists);
   - aligning Android's render comparison with the golden export configs the web page uses, so one report covers both platforms.
+
+## A throwing measurer (done): how it fits together
+
+- **The callback:** `TextMeasurer.line_width` returns `Result<f64, MeasureError>`. `MeasureError` implements `From<UnexpectedUniFFICallbackError>`, so any exception from Kotlin, Swift or JS becomes `MeasureError::Failed` rather than a panic. ubrn's `uniffiTraitInterfaceCallWithError` reports a JS throw as `CALL_UNEXPECTED_ERROR`. Implementations that don't declare `throws` still compile in Kotlin and Swift, and the TS interface is unchanged.
+- **The core stays infallible.** Its `TextMeasurer` is used in 24 files, and making it return `Result` would move us away from upstream's structure. Instead, the FFI's `Measurer` adapter (`crates/excalidraw-ffi/src/lib.rs`) does three things on the first failure:
+  - it records the failure in a thread-local (callbacks run on the calling thread);
+  - it finishes the call with the bundled fonts' widths, without asking the app again;
+  - at the end of the call, `take_failure` clears its character-width cache (`CharWidthCache::clear`, a small addition to the core).
+- **Rolling back:**
+  - Calls that change the document and measure use `edit_measured`/`edit_measuring` (or `EditGuard::measure`, which `pointer_move` calls only once a gesture is under way).
+  - With an app's measurer, the guard copies the state a call can change (`Rollback`: the scene, selection, gestures, drawing session, history app state; for undo/redo also the store and history).
+  - `check_measure` restores that copy, skips the commit and returns `Failed("the text measurer failed: …")`. `Drop` does the same for a call that returns early without checking.
+  - With the bundled measurer nothing is copied: it can't fail.
+- **Calls with no change to undo:**
+  - `open`, `exportSvg`, `exportCanvas`, `embedSceneInPng`, `ExcalidrawLibrary.fromJson` and `convertToExcalidrawElements` use `Measurer::run` and just fail.
+  - `createElement` and `reconcile` only measure before they change anything, so they do the same.
+- **Calls that can't fail:**
+  - `moveElements`, `bindText`, `unbindText`, `undo` and `redo` keep their signatures, so Swift callers need no `try`. They roll back and return "no change" (`()`, `false`, an empty list).
+  - The display list is drawn with the fallback widths, and the theme's display-list cache is dropped.
+- **Not rolled back:** the environment's random draws (ids and seeds drift, as after any call) and the display-list cache (keyed by content).
+- **Cost:** with an app's measurer, every measuring call clones the scene first (for undo/redo, also the store and history). That includes each drag or resize step of `pointer_move`; drawing moves skip it. Not measured; the bundled measurer pays nothing.
+- **Tests:**
+  - `crates/excalidraw-ffi/tests/api.rs` (`failing_measurer_*`): failure, rollback of text edits, a resize and undo with both stacks, and recovery.
+  - the `lib.rs` unit test of the adapter's fallback and cache clearing.
+  - `throwingMeasurerLeavesDocumentUsable`, now run on the JVM, the emulator, Node.js and the three browsers.
 
 ## Known gaps and open questions
 
@@ -299,7 +349,7 @@ scripts/build-web.sh                                   # wasm + TypeScript + Lit
 - **Benchmarks on this machine** are noisy when the emulator or other jobs run: stop the emulator first, and check `uptime`.
 - **UniFFI:**
   - Error fields can't be named `message`, because it clashes with Kotlin's `Throwable.message`. Ours use `reason`.
-  - Foreign callbacks that throw panic in Rust, so the document's mutex recovers from poisoning. On wasm the panic aborts the module instead (see "Web (done)").
+  - A foreign callback whose Rust signature has no `Result` panics when it throws, and on wasm that panic aborts the module. Give a callback that can fail a `Result` with an error that implements `From<uniffi::UnexpectedUniFFICallbackError>`: any exception then arrives as that error, and implementations in Kotlin, Swift and TypeScript needn't declare that they throw. `TextMeasurer` does; `HistoryListener` doesn't yet (it runs after the document is unlocked, so a throw there still panics). The document's mutex still recovers from poisoning, for other panics.
   - Our UniFFI version follows ubrn's (0.31 now). Check ubrn's supported version before upgrading.
 - **Web:**
   - Browsers rasterize an SVG with a fractional `width` and `height` differently (Firefox at a rounded scale, WebKit with partly covered edges). Comparisons must use whole-pixel sizes; the conformance page widens the `viewBox` to keep the scale.

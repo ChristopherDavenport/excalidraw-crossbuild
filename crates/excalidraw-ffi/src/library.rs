@@ -102,7 +102,7 @@ impl ExcalidrawLibrary {
     ) -> Result<Self, ExcalidrawError> {
         let m = Measurer::new(measurer);
         let mut env = SystemEnv::default();
-        let items = parse_library_json(&json, &default_status, &m, &mut env)?;
+        let items = m.run(|| Ok(parse_library_json(&json, &default_status, &m, &mut env)?))?;
         Ok(Self {
             items: Mutex::new(items),
         })
@@ -226,7 +226,7 @@ impl ExcalidrawDocument {
             return Ok(Vec::new());
         }
 
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        let mut guard = self.edit_measuring(Capture::Now(CaptureUpdateAction::Immediately));
         let grid_size = guard.effective_grid_size();
         let ctx = guard.hit_test_context();
         let new_ids = {
@@ -243,6 +243,7 @@ impl ExcalidrawDocument {
             )
             .map_err(failed)?
         };
+        guard.check_measure()?;
         guard.finish_insert(&new_ids);
         Ok(new_ids)
     }

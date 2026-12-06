@@ -689,8 +689,9 @@ abstract class ApiScenarios {
     }
 
     /**
-     * A measurer that throws fails that call (InternalException), but the
-     * document stays usable.
+     * A measurer that throws fails that call (ExcalidrawException.Failed),
+     * which changes nothing, and the document stays usable. The measurer
+     * doesn't declare that it throws.
      */
     @Test
     fun throwingMeasurerLeavesDocumentUsable() {
@@ -699,10 +700,13 @@ abstract class ApiScenarios {
         })
         try {
             doc.createElement("text", """{"x":0,"y":0,"text":"hi"}""")
-        } catch (e: Exception) {
-            // expected: the callback failed
+            fail("the text was created")
+        } catch (e: ExcalidrawException.Failed) {
+            assertTrue(e.reason, e.reason.contains("boom"))
         }
+        assertEquals(0, doc.elementIds().size)
         doc.createElement("rectangle", """{"x":0,"y":0,"width":1,"height":1}""")
+        assertEquals(1, doc.elementIds().size)
     }
 
     @Test

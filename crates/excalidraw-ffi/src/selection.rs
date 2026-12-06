@@ -230,6 +230,7 @@ pub struct SelectionOverlay {
 }
 
 /// A gesture of the selection tool, from `pointer_down` to `pointer_up`.
+#[derive(Clone)]
 pub(crate) enum PointerGesture {
     /// Resizing or rotating; the pointer-down state is [`Inner::gesture`].
     Transform {
@@ -737,6 +738,11 @@ impl ExcalidrawDocument {
         if guard.drawing.is_some() {
             return Ok(drawing::pointer_move(&mut guard, x, y, modifiers, pressure));
         }
+        // a transform or a drag measures (bound text follows); hovering
+        // doesn't
+        if guard.pointer.is_some() {
+            guard.measure(&self.measurer);
+        }
         match &guard.pointer {
             None => {
                 // a mouse or pen hovering: the line editor's hovered point
@@ -748,6 +754,7 @@ impl ExcalidrawDocument {
             Some(PointerGesture::Transform { handle, .. }) => {
                 let handle = handle.as_str().to_owned();
                 guard.move_transform(x, y, modifiers, &self.measurer)?;
+                guard.check_measure()?;
                 return Ok(PointerAction::Transform { handle });
             }
             Some(PointerGesture::Select { .. }) => {}
@@ -784,7 +791,7 @@ impl ExcalidrawDocument {
         let Some(PointerGesture::Select { down, originals }) = pointer else {
             unreachable!("set above");
         };
-        Ok(match action {
+        let action = match action {
             SelectionPointerMove::DragSelection => {
                 let selected_ids: Vec<String> =
                     selection.selected_element_ids.iter().cloned().collect();
@@ -805,7 +812,9 @@ impl ExcalidrawDocument {
             }
             SelectionPointerMove::BoxSelection => PointerAction::BoxSelect,
             SelectionPointerMove::None => PointerAction::None,
-        })
+        };
+        guard.check_measure()?;
+        Ok(action)
     }
 
     /// The rubber band of the current box selection, if one is being drawn.

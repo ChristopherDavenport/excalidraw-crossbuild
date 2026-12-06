@@ -81,14 +81,16 @@ impl ExcalidrawDocument {
         let Inner { scene, env, .. } = &mut *guard;
         config.now_ms = env.now_ms() as f64;
         let elements: Vec<Value> = scene.visible().map(Element::to_json).collect();
-        Ok(export_to_canvas(
-            &elements,
-            &scene.app_state,
-            &config,
-            &self.measurer,
-            env.as_mut(),
-        )
-        .into())
+        self.measurer.run(|| {
+            Ok(export_to_canvas(
+                &elements,
+                &scene.app_state,
+                &config,
+                &self.measurer,
+                env.as_mut(),
+            )
+            .into())
+        })
     }
 
     /// Embed the scene in `png` (the app's encoding of
@@ -101,17 +103,19 @@ impl ExcalidrawDocument {
         let mut guard = self.lock();
         let Inner { scene, env, .. } = &mut *guard;
         let elements: Vec<Value> = scene.visible().map(Element::to_json).collect();
-        embed_scene_in_exported_png(
-            &png,
-            &elements,
-            &scene.app_state,
-            &scene.files,
-            scene.source.clone(),
-            &self.measurer,
-            env.as_mut(),
-        )
-        .map_err(|e| crate::ExcalidrawError::InvalidFile {
-            reason: e.to_string(),
+        self.measurer.run(|| {
+            embed_scene_in_exported_png(
+                &png,
+                &elements,
+                &scene.app_state,
+                &scene.files,
+                scene.source.clone(),
+                &self.measurer,
+                env.as_mut(),
+            )
+            .map_err(|e| crate::ExcalidrawError::InvalidFile {
+                reason: e.to_string(),
+            })
         })
     }
 }

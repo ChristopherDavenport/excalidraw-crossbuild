@@ -119,13 +119,33 @@ pub enum ExcalidrawError {
     Failed { reason: String },
 }
 
+/// The failure of an app's [`TextMeasurer`]. The app may throw it; any other
+/// exception the measurer throws arrives as this too.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum MeasureError {
+    #[error("{reason}")]
+    Failed { reason: String },
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for MeasureError {
+    fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        MeasureError::Failed { reason: e.reason }
+    }
+}
+
 /// Optionally implemented by the app to replace the bundled fonts: the advance width in CSS px of one line of text
 /// (no newlines) in `font`, a CSS font string such as
 /// `"20px Excalifont, Xiaolai, sans-serif, Segoe UI Emoji"`, as a browser
 /// canvas `measureText(text).width` would report it.
+///
+/// If it throws, the document call that was measuring makes no change: one
+/// that can fail throws `ExcalidrawError.Failed`, and one that can't
+/// (`moveElements`, `bindText`, `unbindText`, `undo`, `redo`) reports that
+/// nothing changed. The document stays usable. Implementations need not
+/// declare that they throw.
 #[uniffi::export(with_foreign)]
 pub trait TextMeasurer: Send + Sync {
-    fn line_width(&self, text: String, font: String) -> f64;
+    fn line_width(&self, text: String, font: String) -> Result<f64, MeasureError>;
 }
 
 /// Optionally implemented by the app to follow the undo/redo state, e.g. to
@@ -205,11 +225,76 @@ impl Measurer {
     }
 }
 
+thread_local! {
+    /// The first failure of an app's measurer during the current document
+    /// call on this thread (callbacks run on the calling thread).
+    static MEASURE_FAILURE: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+impl Measurer {
+    /// Start a call that may measure: forget a failure left by a call that
+    /// never checked.
+    fn begin(&self) {
+        MEASURE_FAILURE.with(|f| f.borrow_mut().take());
+    }
+
+    /// End a call that may have measured: the app's measurer failed during
+    /// it. The character widths cached during the call came partly from the
+    /// fallback, so the cache is cleared.
+    fn take_failure(&self) -> Option<String> {
+        let failure = MEASURE_FAILURE.with(|f| f.borrow_mut().take())?;
+        if let Measurer::Foreign { cache, .. } = self {
+            cache.clear();
+        }
+        Some(failure)
+    }
+
+    /// [`Measurer::take_failure`] as the call's error.
+    fn check(&self) -> Result<(), ExcalidrawError> {
+        match self.take_failure() {
+            Some(reason) => Err(measure_failed(reason)),
+            None => Ok(()),
+        }
+    }
+
+    /// Run `f`, a call with nothing to roll back, failing if the app's
+    /// measurer failed.
+    fn run<T>(&self, f: impl FnOnce() -> Result<T, ExcalidrawError>) -> Result<T, ExcalidrawError> {
+        self.begin();
+        let result = f();
+        self.check()?;
+        result
+    }
+}
+
+fn measure_failed(reason: String) -> ExcalidrawError {
+    ExcalidrawError::Failed {
+        reason: format!("the text measurer failed: {reason}"),
+    }
+}
+
 impl CoreMeasurer for Measurer {
+    /// The app's measurer, until it fails. Then the call finishes with the
+    /// bundled fonts' widths (without asking the app again) and its result
+    /// is discarded; see [`EditGuard::check_measure`]. A Rust panic can't
+    /// unwind on `wasm32-unknown-unknown`, so the core's infallible
+    /// measurer can't abort the call itself.
     fn line_width(&self, text: &str, font: &str) -> f64 {
         match self {
             Measurer::Bundled(m) => m.line_width(text, font),
-            Measurer::Foreign { inner, .. } => inner.line_width(text.to_owned(), font.to_owned()),
+            Measurer::Foreign { inner, .. } => {
+                if MEASURE_FAILURE.with(|f| f.borrow().is_some()) {
+                    return bundled_measurer().line_width(text, font);
+                }
+                match inner.line_width(text.to_owned(), font.to_owned()) {
+                    Ok(width) => width,
+                    Err(MeasureError::Failed { reason }) => {
+                        MEASURE_FAILURE.with(|f| *f.borrow_mut() = Some(reason));
+                        bundled_measurer().line_width(text, font)
+                    }
+                }
+            }
         }
     }
 
@@ -315,6 +400,7 @@ pub struct TransformModifiers {
 
 /// State captured when a resize/rotate gesture starts, as upstream keeps the
 /// pointer-down copies of the elements.
+#[derive(Clone)]
 struct Gesture {
     ids: Vec<String>,
     originals: Vec<Element>,
@@ -619,6 +705,60 @@ impl Inner {
     }
 }
 
+/// What a call that measures text can change, copied before it runs so the
+/// call can be undone when the app's measurer fails. The environment (ids,
+/// seeds) and the display-list cache (keyed by content) aren't restored.
+struct Rollback {
+    scene: Scene,
+    container_cache: OriginalContainerCache,
+    gesture: Option<Gesture>,
+    pointer: Option<selection::PointerGesture>,
+    selection: ElementsState,
+    history_app_state: serde_json::Map<String, Value>,
+    active_tool: drawing::Tool,
+    drawing: Option<excalidraw_core::actions::drawing_tool::DrawingSession>,
+    suggested_binding: Option<excalidraw_core::geometry::linear_element_editor::SuggestedBinding>,
+    last_move: Option<[f64; 2]>,
+    /// Undo and redo change the store and history before they can fail;
+    /// other calls change them only when the guard commits.
+    store_and_history: Option<(Store, History)>,
+}
+
+impl Rollback {
+    fn take(inner: &Inner, with_history: bool) -> Self {
+        Self {
+            scene: inner.scene.clone(),
+            container_cache: inner.container_cache.clone(),
+            gesture: inner.gesture.clone(),
+            pointer: inner.pointer.clone(),
+            selection: inner.selection.clone(),
+            history_app_state: inner.history_app_state.clone(),
+            active_tool: inner.active_tool,
+            drawing: inner.drawing.clone(),
+            suggested_binding: inner.suggested_binding.clone(),
+            last_move: inner.last_move,
+            store_and_history: with_history.then(|| (inner.store.clone(), inner.history.clone())),
+        }
+    }
+
+    fn restore(self, inner: &mut Inner) {
+        inner.scene = self.scene;
+        inner.container_cache = self.container_cache;
+        inner.gesture = self.gesture;
+        inner.pointer = self.pointer;
+        inner.selection = self.selection;
+        inner.history_app_state = self.history_app_state;
+        inner.active_tool = self.active_tool;
+        inner.drawing = self.drawing;
+        inner.suggested_binding = self.suggested_binding;
+        inner.last_move = self.last_move;
+        if let Some((store, history)) = self.store_and_history {
+            inner.store = store;
+            inner.history = history;
+        }
+    }
+}
+
 /// When an edit is captured: see [`ExcalidrawDocument::edit`].
 #[derive(Clone, Copy)]
 enum Capture {
@@ -631,9 +771,46 @@ enum Capture {
 /// committed to the store (as the editor commits after each update), the
 /// lock is released, and then the history listener is told if the undo or
 /// redo stacks changed.
+///
+/// A guard from [`ExcalidrawDocument::edit_measuring`] also undoes the edit,
+/// and commits nothing, when the app's measurer failed during it (see
+/// [`EditGuard::check_measure`]).
 struct EditGuard<'a> {
     guard: Option<MutexGuard<'a, Inner>>,
     capture: Option<Capture>,
+    /// The measurer, for a call that may measure.
+    measurer: Option<&'a Measurer>,
+    /// The state before the call, when the measurer can fail.
+    rollback: Option<Box<Rollback>>,
+}
+
+impl<'a> EditGuard<'a> {
+    /// From here on the call may measure text with `measurer`: copy the
+    /// state to undo the call when the measurer fails, unless it's the
+    /// bundled one (which can't).
+    fn measure(&mut self, measurer: &'a Measurer) {
+        measurer.begin();
+        self.measurer = Some(measurer);
+        if matches!(measurer, Measurer::Foreign { .. }) {
+            let inner = self.guard.as_ref().expect("held until drop");
+            self.rollback = Some(Box::new(Rollback::take(inner, self.capture.is_none())));
+        }
+    }
+
+    /// Ends a call that may have measured text. When the app's measurer
+    /// failed, the call's changes are undone, nothing is committed, and the
+    /// call fails.
+    fn check_measure(&mut self) -> Result<(), ExcalidrawError> {
+        let Some(reason) = self.measurer.and_then(Measurer::take_failure) else {
+            return Ok(());
+        };
+        self.capture = None;
+        if let Some(rollback) = self.rollback.take() {
+            let inner = self.guard.as_mut().expect("held until drop");
+            rollback.restore(inner);
+        }
+        Err(measure_failed(reason))
+    }
 }
 
 impl std::ops::Deref for EditGuard<'_> {
@@ -651,12 +828,14 @@ impl std::ops::DerefMut for EditGuard<'_> {
 
 impl Drop for EditGuard<'_> {
     fn drop(&mut self) {
+        if self.guard.is_none() || std::thread::panicking() {
+            return;
+        }
+        // a call that returned without checking still drops its changes
+        let _ = self.check_measure();
         let Some(mut inner) = self.guard.take() else {
             return;
         };
-        if std::thread::panicking() {
-            return;
-        }
         if let Some(capture) = self.capture {
             let action = match capture {
                 Capture::Now(action) => action,
@@ -710,10 +889,10 @@ fn parse_array(text: &str) -> Result<Vec<Value>, ExcalidrawError> {
 }
 
 impl ExcalidrawDocument {
-    /// The document's state. A panic during an earlier call (e.g. the app's
-    /// `TextMeasurer` threw) poisons the mutex; the document stays usable,
-    /// with whatever that call had changed before it failed, as an
-    /// exception in the web editor would leave it.
+    /// The document's state. A panic during an earlier call poisons the
+    /// mutex; the document stays usable, with whatever that call had changed
+    /// before it failed, as an exception in the web editor would leave it.
+    /// (A failing `TextMeasurer` doesn't panic: see [`EditGuard`].)
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -731,7 +910,17 @@ impl ExcalidrawDocument {
         EditGuard {
             guard: Some(self.lock()),
             capture: Some(capture),
+            measurer: None,
+            rollback: None,
         }
+    }
+
+    /// [`ExcalidrawDocument::edit`] for a call that measures text: when the
+    /// app's measurer fails, the edit is undone (see
+    /// [`EditGuard::check_measure`]). Copies the state first, so only with
+    /// an app's measurer (the bundled one can't fail).
+    fn edit_measuring(&self, capture: Capture) -> EditGuard<'_> {
+        self.measuring_guard(Some(capture))
     }
 
     /// Lock the document for a history operation: no capture of its own,
@@ -740,7 +929,45 @@ impl ExcalidrawDocument {
         EditGuard {
             guard: Some(self.lock()),
             capture: None,
+            measurer: None,
+            rollback: None,
         }
+    }
+
+    /// Run `f` as an edit captured as `capture` that measures text: when the
+    /// app's measurer failed during it, its changes are undone and it fails.
+    fn edit_measured<T>(
+        &self,
+        capture: Capture,
+        f: impl FnOnce(&mut Inner) -> Result<T, ExcalidrawError>,
+    ) -> Result<T, ExcalidrawError> {
+        let mut guard = self.edit_measuring(capture);
+        let result = f(&mut guard);
+        guard.check_measure()?;
+        result
+    }
+
+    /// `undo` or `redo`: a history operation that measures text, undone
+    /// (store and history included) if the app's measurer fails.
+    fn perform_history(&self, undo: bool) -> bool {
+        let mut guard = self.measuring_guard(None);
+        let changed = guard.perform_history(undo, &self.measurer);
+        if guard.check_measure().is_err() {
+            return false;
+        }
+        guard.commit(None);
+        changed
+    }
+
+    fn measuring_guard(&self, capture: Option<Capture>) -> EditGuard<'_> {
+        let mut guard = EditGuard {
+            guard: Some(self.lock()),
+            capture,
+            measurer: None,
+            rollback: None,
+        };
+        guard.measure(&self.measurer);
+        guard
     }
 }
 
@@ -774,10 +1001,13 @@ impl ExcalidrawDocument {
     ) -> Result<Self, ExcalidrawError> {
         let mut env: Box<dyn Env + Send> = Box::new(SystemEnv::default());
         let fm = Measurer::new(measurer);
-        let scene = load_scene(&bytes, None, RestoreOptions::default(), &fm, env.as_mut())
-            .map_err(|e| ExcalidrawError::InvalidFile {
-                reason: e.to_string(),
-            })?;
+        let scene = fm.run(|| {
+            load_scene(&bytes, None, RestoreOptions::default(), &fm, env.as_mut()).map_err(|e| {
+                ExcalidrawError::InvalidFile {
+                    reason: e.to_string(),
+                }
+            })
+        })?;
         let obsidian = std::str::from_utf8(&bytes)
             .ok()
             .filter(|text| is_excalidraw_markdown(text))
@@ -881,24 +1111,27 @@ impl ExcalidrawDocument {
     /// web: bound text follows, bound arrows are updated, arrows dragged
     /// without their targets are unbound, frames move their children.
     pub fn move_elements(&self, ids: Vec<String>, dx: f64, dy: f64) {
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
-        let Inner { scene, env, .. } = &mut *guard;
-        let original: Vec<Element> = scene
-            .elements
-            .iter()
-            .filter(|e| !e.is_deleted)
-            .cloned()
-            .collect();
-        drag_selected_elements(
-            &mut scene.elements,
-            &original,
-            &ids,
-            [dx, dy],
-            [0.0, 0.0],
-            None,
-            &self.measurer,
-            env.as_mut(),
-        );
+        // a failed measurer leaves the elements unmoved
+        let _ = self.edit_measured(Capture::Now(CaptureUpdateAction::Eventually), |inner| {
+            let Inner { scene, env, .. } = inner;
+            let original: Vec<Element> = scene
+                .elements
+                .iter()
+                .filter(|e| !e.is_deleted)
+                .cloned()
+                .collect();
+            drag_selected_elements(
+                &mut scene.elements,
+                &original,
+                &ids,
+                [dx, dy],
+                [0.0, 0.0],
+                None,
+                &self.measurer,
+                env.as_mut(),
+            );
+            Ok(())
+        });
     }
 
     /// Finish a drag of `ids` released at scene point (x, y), as the web
@@ -950,13 +1183,16 @@ impl ExcalidrawDocument {
             history_app_state,
             ..
         } = &mut *guard;
-        let remote = restore_elements(
-            &raw,
-            None,
-            RestoreOptions::none(),
-            &self.measurer,
-            env.as_mut(),
-        );
+        // only restoring measures, before anything changes
+        let remote = self.measurer.run(|| {
+            Ok(restore_elements(
+                &raw,
+                None,
+                RestoreOptions::none(),
+                &self.measurer,
+                env.as_mut(),
+            ))
+        })?;
         let local = std::mem::take(&mut scene.elements);
         match reconcile_elements(
             local.clone(),
@@ -1006,8 +1242,11 @@ impl ExcalidrawDocument {
             selection: current,
             ..
         } = &mut *guard;
-        let el = new_element_from_json(&element_type, &opts, &self.measurer, env.as_mut())
-            .map_err(failed)?;
+        // only creating the element measures, before anything changes
+        let el = self.measurer.run(|| {
+            new_element_from_json(&element_type, &opts, &self.measurer, env.as_mut())
+                .map_err(failed)
+        })?;
         let id = el.id.clone();
         let is_freedraw = element_type == "freedraw";
         insert_new_elements(&mut scene.elements, vec![el], env.as_mut()).map_err(failed)?;
@@ -1205,7 +1444,7 @@ impl ExcalidrawDocument {
                 reason: "no elements".into(),
             },
         )?;
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        let mut guard = self.edit_measuring(Capture::Now(CaptureUpdateAction::Immediately));
         let grid_size = guard.effective_grid_size();
         let ctx = guard.hit_test_context();
         let new_ids = {
@@ -1250,6 +1489,7 @@ impl ExcalidrawDocument {
             )
             .map_err(failed)?
         };
+        guard.check_measure()?;
         guard.finish_insert(&new_ids);
         Ok(new_ids)
     }
@@ -1280,25 +1520,26 @@ impl ExcalidrawDocument {
             })?
         };
         let property = Property::from_action(&action, &value).map_err(failed)?;
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner {
-            scene,
-            env,
-            selection: current,
-            ..
-        } = &mut *guard;
-        let ids = ids.unwrap_or_else(|| current.selected_element_ids.iter().cloned().collect());
-        let target = PropertyTarget {
-            selected_ids: &ids,
-            editing_text_id: None,
-        };
-        Ok(change_property(
-            &mut scene.elements,
-            target,
-            &property,
-            &self.measurer,
-            env.as_mut(),
-        ))
+        self.edit_measured(Capture::Now(CaptureUpdateAction::Immediately), |inner| {
+            let Inner {
+                scene,
+                env,
+                selection: current,
+                ..
+            } = inner;
+            let ids = ids.unwrap_or_else(|| current.selected_element_ids.iter().cloned().collect());
+            let target = PropertyTarget {
+                selected_ids: &ids,
+                editing_text_id: None,
+            };
+            Ok(change_property(
+                &mut scene.elements,
+                target,
+                &property,
+                &self.measurer,
+                env.as_mut(),
+            ))
+        })
     }
 
     /// Set a text element's text as typing it into the web editor and
@@ -1307,77 +1548,84 @@ impl ExcalidrawDocument {
     /// edit is committed (`handleSubmit`): re-wrapped, and deleted if empty.
     /// Returns whether the element was deleted.
     pub fn set_text(&self, text_id: String, text: String) -> Result<bool, ExcalidrawError> {
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner {
-            scene,
-            env,
-            container_cache,
-            ..
-        } = &mut *guard;
-        if scene.get(&text_id).and_then(Element::text).is_none() {
-            return Err(ExcalidrawError::NoSuchElement { id: text_id });
-        }
-        text_edit_change(
-            &mut scene.elements,
-            &text_id,
-            &text,
-            None,
-            &self.measurer,
-            env.as_mut(),
-        );
-        text_edit_fit_container(
-            &mut scene.elements,
-            &text_id,
-            container_cache,
-            &self.measurer,
-            env.as_mut(),
-        );
-        let committed = commit_text_edit(
-            &mut scene.elements,
-            &text_id,
-            &text,
-            None,
-            container_cache,
-            &self.measurer,
-            env.as_mut(),
-        );
-        Ok(committed.is_deleted)
+        self.edit_measured(Capture::Now(CaptureUpdateAction::Immediately), |inner| {
+            let Inner {
+                scene,
+                env,
+                container_cache,
+                ..
+            } = inner;
+            if scene.get(&text_id).and_then(Element::text).is_none() {
+                return Err(ExcalidrawError::NoSuchElement { id: text_id });
+            }
+            text_edit_change(
+                &mut scene.elements,
+                &text_id,
+                &text,
+                None,
+                &self.measurer,
+                env.as_mut(),
+            );
+            text_edit_fit_container(
+                &mut scene.elements,
+                &text_id,
+                container_cache,
+                &self.measurer,
+                env.as_mut(),
+            );
+            let committed = commit_text_edit(
+                &mut scene.elements,
+                &text_id,
+                &text,
+                None,
+                container_cache,
+                &self.measurer,
+                env.as_mut(),
+            );
+            Ok(committed.is_deleted)
+        })
     }
 
     /// Put a text element inside a shape (or on an arrow) as its label.
+    /// False when it can't be bound, or the app's measurer failed.
     pub fn bind_text(&self, container_id: String, text_id: String) -> bool {
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner {
-            scene,
-            env,
-            container_cache,
-            ..
-        } = &mut *guard;
-        bind_text(
-            &mut scene.elements,
-            &[container_id, text_id],
-            container_cache,
-            &self.measurer,
-            env.as_mut(),
-        )
+        self.edit_measured(Capture::Now(CaptureUpdateAction::Immediately), |inner| {
+            let Inner {
+                scene,
+                env,
+                container_cache,
+                ..
+            } = inner;
+            Ok(bind_text(
+                &mut scene.elements,
+                &[container_id, text_id],
+                container_cache,
+                &self.measurer,
+                env.as_mut(),
+            ))
+        })
+        .unwrap_or(false)
     }
 
-    /// Detach the labels of the given containers. Returns the freed text ids.
+    /// Detach the labels of the given containers. Returns the freed text
+    /// ids (none if the app's measurer failed).
     pub fn unbind_text(&self, container_ids: Vec<String>) -> Vec<String> {
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner {
-            scene,
-            env,
-            container_cache,
-            ..
-        } = &mut *guard;
-        unbind_text(
-            &mut scene.elements,
-            &container_ids,
-            container_cache,
-            &self.measurer,
-            env.as_mut(),
-        )
+        self.edit_measured(Capture::Now(CaptureUpdateAction::Immediately), |inner| {
+            let Inner {
+                scene,
+                env,
+                container_cache,
+                ..
+            } = inner;
+            Ok(unbind_text(
+                &mut scene.elements,
+                &container_ids,
+                container_cache,
+                &self.measurer,
+                env.as_mut(),
+            ))
+        })
+        .unwrap_or_default()
     }
 
     /// Attach an arrow end to a shape; the end snaps to the outline (orbit)
@@ -1436,32 +1684,33 @@ impl ExcalidrawDocument {
     ) -> Result<bool, ExcalidrawError> {
         let handle = TransformHandleType::parse(&handle)
             .ok_or_else(|| failed(format!("unknown handle {handle}")))?;
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
-        let Inner {
-            scene,
-            env,
-            gesture,
-            ..
-        } = &mut *guard;
-        let g = gesture
-            .as_ref()
-            .ok_or_else(|| failed("no transform in progress; call begin_transform"))?;
-        let opts = TransformOptions {
-            should_rotate_with_discrete_angle: modifiers.snap_angle,
-            should_resize_from_center: modifiers.from_center,
-            should_maintain_aspect_ratio: modifiers.keep_aspect_ratio,
-        };
-        Ok(transform_elements(
-            &mut scene.elements,
-            &g.originals,
-            handle,
-            &g.ids,
-            opts,
-            [x, y],
-            g.center,
-            &self.measurer,
-            env.as_mut(),
-        ))
+        self.edit_measured(Capture::Now(CaptureUpdateAction::Eventually), |inner| {
+            let Inner {
+                scene,
+                env,
+                gesture,
+                ..
+            } = inner;
+            let g = gesture
+                .as_ref()
+                .ok_or_else(|| failed("no transform in progress; call begin_transform"))?;
+            let opts = TransformOptions {
+                should_rotate_with_discrete_angle: modifiers.snap_angle,
+                should_resize_from_center: modifiers.from_center,
+                should_maintain_aspect_ratio: modifiers.keep_aspect_ratio,
+            };
+            Ok(transform_elements(
+                &mut scene.elements,
+                &g.originals,
+                handle,
+                &g.ids,
+                opts,
+                [x, y],
+                g.center,
+                &self.measurer,
+                env.as_mut(),
+            ))
+        })
     }
 
     /// End the current resize/rotate gesture. As on the web, the
@@ -1474,21 +1723,16 @@ impl ExcalidrawDocument {
     /// Undo the last change, as Cmd+Z on the web: entries that no longer
     /// change anything visible (e.g. their elements were deleted by a
     /// collaborator) are skipped. Ignored during a resize/rotate gesture.
-    /// Returns whether the scene changed.
+    /// Returns whether the scene changed (false, with nothing undone, if the
+    /// app's measurer failed).
     pub fn undo(&self) -> bool {
-        let mut guard = self.edit_history();
-        let changed = guard.perform_history(true, &self.measurer);
-        guard.commit(None);
-        changed
+        self.perform_history(true)
     }
 
     /// Redo the last undone change (Cmd+Shift+Z). Returns whether the scene
-    /// changed.
+    /// changed (false, with nothing redone, if the app's measurer failed).
     pub fn redo(&self) -> bool {
-        let mut guard = self.edit_history();
-        let changed = guard.perform_history(false, &self.measurer);
-        guard.commit(None);
-        changed
+        self.perform_history(false)
     }
 
     /// Whether there is something to undo.
@@ -1589,15 +1833,17 @@ impl ExcalidrawDocument {
         config.now_ms = env.now_ms() as f64;
         config.source = scene.source.clone();
         let elements: Vec<Value> = scene.visible().map(Element::to_json).collect();
-        let svg = export_to_svg(
-            &elements,
-            &scene.app_state,
-            &scene.files,
-            &config,
-            &self.measurer,
-            env.as_mut(),
-        );
-        Ok(svg.to_svg_string())
+        self.measurer.run(|| {
+            let svg = export_to_svg(
+                &elements,
+                &scene.app_state,
+                &scene.files,
+                &config,
+                &self.measurer,
+                env.as_mut(),
+            );
+            Ok(svg.to_svg_string())
+        })
     }
 }
 
@@ -1724,6 +1970,7 @@ impl ExcalidrawDocument {
             ..DisplayListConfig::default()
         };
         let cache = &mut display_list_cache[usize::from(dark)];
+        self.measurer.begin();
         let list = if cached {
             build_display_list_cached(
                 &scene.elements,
@@ -1742,6 +1989,12 @@ impl ExcalidrawDocument {
                 env.as_mut(),
             )
         };
+        // drawing can't fail: when the app's measurer failed, the list is
+        // drawn with the bundled fonts' widths, and fragments built from
+        // them aren't kept
+        if self.measurer.take_failure().is_some() {
+            *cache = DisplayListCache::default();
+        }
         list.into()
     }
 
@@ -1750,5 +2003,43 @@ impl ExcalidrawDocument {
     #[doc(hidden)]
     pub fn display_list_uncached(&self, dark: bool) -> DisplayList {
         self.build_display_list(dark, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use excalidraw_core::text::measurements::char_width;
+
+    /// Fails while `failing` is set; 10px a character otherwise.
+    struct Switch(std::sync::atomic::AtomicBool);
+
+    impl TextMeasurer for Switch {
+        fn line_width(&self, text: String, _font: String) -> Result<f64, MeasureError> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(MeasureError::Failed {
+                    reason: "boom".into(),
+                });
+            }
+            Ok(text.encode_utf16().count() as f64 * 10.0)
+        }
+    }
+
+    #[test]
+    fn a_failure_falls_back_to_the_bundled_fonts_and_clears_the_char_cache() {
+        let font = "20px Excalifont, Xiaolai, sans-serif, Segoe UI Emoji";
+        let app = Arc::new(Switch(true.into()));
+        let m = Measurer::new(Some(app.clone()));
+        m.begin();
+        let fallback = char_width("a", font, &m);
+        assert_eq!(fallback, bundled_measurer().line_width("a", font));
+        assert!(m.char_width_cache().unwrap().get_cache(font).is_some());
+        assert!(m.check().is_err());
+        assert!(m.char_width_cache().unwrap().get_cache(font).is_none());
+        // the failure was taken: the next call asks the app again
+        app.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        m.begin();
+        assert_eq!(char_width("a", font, &m), 10.0);
+        assert!(m.check().is_ok());
     }
 }

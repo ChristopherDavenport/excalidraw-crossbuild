@@ -29,6 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use base64::Engine;
+use excalidraw_ffi::MeasureError;
 use excalidraw_ffi::{
     ArrowBindMode, ArrowEnd, ExcalidrawDocument, TextMeasurer, TransformModifiers, ZOrder,
 };
@@ -40,8 +41,8 @@ use serde_json::{json, Map, Value};
 
 struct Mono;
 impl TextMeasurer for Mono {
-    fn line_width(&self, text: String, _font: String) -> f64 {
-        text.encode_utf16().count() as f64 * 10.0
+    fn line_width(&self, text: String, _font: String) -> Result<f64, MeasureError> {
+        Ok(text.encode_utf16().count() as f64 * 10.0)
     }
 }
 

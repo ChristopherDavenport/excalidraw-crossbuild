@@ -839,27 +839,26 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
     },
 
     {
-      // SKIP (wasm): a TextMeasurer that throws is not an error in wasm, it is a
-      // Rust panic. The panic hook logs "Callback interface failure:
-      // UnexpectedUniFFICallbackError(reason: \"Error: boom\")", then the module
-      // traps with `RuntimeError: unreachable` ("cannot recursively acquire
-      // mutex" on the next call), and the instance is left in a broken state.
-      // Kotlin expects the call to fail and the document to stay usable.
-      skip: "wasm: a throwing measurer panics and poisons the module (RuntimeError: unreachable)",
       name: "throwingMeasurerLeavesDocumentUsable",
       run: async () => {
-        // a measurer that throws fails that call, but the document stays usable
+        // a measurer that throws fails that call (ExcalidrawError.Failed),
+        // which changes nothing, and the document stays usable
         const doc = ExcalidrawDocument.newEmpty({
           lineWidth(): number {
             throw new Error("boom");
           },
         });
-        try {
-          doc.createElement("text", '{"x":0,"y":0,"text":"hi"}');
-        } catch {
-          // expected: the callback failed
-        }
+        assert.throws(
+          () => doc.createElement("text", '{"x":0,"y":0,"text":"hi"}'),
+          (e) =>
+            ExcalidrawError.instanceOf(e) &&
+            e.tag === ExcalidrawError_Tags.Failed &&
+            e.inner.reason.includes("boom"),
+          "the text was created",
+        );
+        assert.equal(doc.elementIds().length, 0);
         doc.createElement("rectangle", rect(0, 0, 1, 1));
+        assert.equal(doc.elementIds().length, 1);
       },
     },
 

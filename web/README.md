@@ -53,8 +53,6 @@ cd apps/demo && pnpm test                    # builds the pages, then Playwright
 - `test/api-scenarios.ts`: every scenario of the Kotlin
   `android/shared-tests/.../ApiScenarios.kt`, environment-neutral, run by
   `api-scenarios.test.ts` in Node.js and by `scenarios.html` in browsers.
-  - `throwingMeasurerLeavesDocumentUsable` is skipped: on wasm a Rust panic
-    aborts the module (see the README's "Not yet supported").
   - `oneDocumentFromManyThreads` interleaves async tasks instead of threads.
 - `test/golden-svg.test.ts`: `exportSvg` against upstream's SVG for each step
   of `golden/cases/render-*.json`. It must match byte for byte, apart from the

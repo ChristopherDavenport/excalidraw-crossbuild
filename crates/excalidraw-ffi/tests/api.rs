@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
+use excalidraw_ffi::MeasureError;
 use excalidraw_ffi::{ExcalidrawDocument, TextMeasurer};
 use serde_json::Value;
 
 /// Upstream test-mode metrics: 10px per UTF-16 code unit.
 struct Mono;
 impl TextMeasurer for Mono {
-    fn line_width(&self, text: String, _font: String) -> f64 {
-        text.encode_utf16().count() as f64 * 10.0
+    fn line_width(&self, text: String, _font: String) -> Result<f64, MeasureError> {
+        Ok(text.encode_utf16().count() as f64 * 10.0)
     }
 }
 
@@ -515,31 +516,148 @@ fn bundled_fonts_and_licenses() {
     assert!(licenses.iter().all(|l| !l.text.is_empty()));
 }
 
-/// A measurer that fails, as a Kotlin/Swift callback that throws does.
-struct Throwing;
-impl TextMeasurer for Throwing {
-    fn line_width(&self, _text: String, _font: String) -> f64 {
-        panic!("measurer failed")
+/// A measurer that fails, as a Kotlin/Swift/JS callback that throws does,
+/// while `failing` is set; otherwise [`Mono`]. Counts its calls.
+#[derive(Default)]
+struct Failing {
+    failing: std::sync::atomic::AtomicBool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl Failing {
+    fn set(&self, failing: bool) {
+        self.failing
+            .store(failing, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
+impl TextMeasurer for Failing {
+    fn line_width(&self, text: String, font: String) -> Result<f64, MeasureError> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(MeasureError::Failed {
+                reason: "boom".into(),
+            });
+        }
+        Mono.line_width(text, font)
+    }
+}
+
+fn is_measure_failure(e: &excalidraw_ffi::ExcalidrawError) -> bool {
+    matches!(e, excalidraw_ffi::ExcalidrawError::Failed { reason } if reason.contains("text measurer failed: boom"))
+}
+
 #[test]
-fn failing_measurer_leaves_document_usable() {
-    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Throwing)));
+fn failing_measurer_fails_the_call_and_changes_nothing() {
+    let m = Arc::new(Failing::default());
+    m.set(true);
+    let doc = ExcalidrawDocument::new_empty(Some(m.clone()));
     let rect = doc
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":10,"height":10}"#.into(),
         )
         .unwrap();
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        doc.create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into())
-    }));
-    assert!(failed.is_err());
-    // the document still works after the failed call
+    let before = doc.to_json(false);
+    let e = doc
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into())
+        .unwrap_err();
+    assert!(is_measure_failure(&e), "{e:?}");
+    // the app was asked once: the rest of the call used the fallback
+    assert_eq!(m.calls(), 1);
+    assert_eq!(doc.to_json(false), before);
+    assert_eq!(doc.element_ids(), vec![rect.clone()]);
+    // the document still works, and undo undoes the rectangle
     doc.move_elements(vec![rect.clone()], 5.0, 0.0);
     assert_eq!(element(&doc, &rect)["x"], 5.0);
-    assert!(!doc.to_json(false).is_empty());
+    assert!(doc.undo());
+    m.set(false);
+    doc.create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into())
+        .unwrap();
+}
+
+#[test]
+fn failing_measurer_rolls_back_text_edits_and_history() {
+    let m = Arc::new(Failing::default());
+    let doc = ExcalidrawDocument::new_empty(Some(m.clone()));
+    let rect = doc
+        .create_element(
+            "rectangle".into(),
+            r#"{"x":0,"y":0,"width":200,"height":100}"#.into(),
+        )
+        .unwrap();
+    let label = doc
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into())
+        .unwrap();
+    assert!(doc.bind_text(rect.clone(), label.clone()));
+    doc.set_text(label.clone(), "first".into()).unwrap();
+    let before = doc.to_json(false);
+    let (can_undo, can_redo) = (doc.can_undo(), doc.can_redo());
+    let selection = doc.selection().element_ids;
+
+    m.set(true);
+    let e = doc
+        .set_text(label.clone(), "a much longer label that wraps".into())
+        .unwrap_err();
+    assert!(is_measure_failure(&e), "{e:?}");
+    assert_eq!(doc.to_json(false), before);
+    assert_eq!((doc.can_undo(), doc.can_redo()), (can_undo, can_redo));
+    assert!(doc
+        .set_property(None, "changeFontSize".into(), "36".into())
+        .is_err());
+    assert_eq!(doc.to_json(false), before);
+    // undo re-measures the label: it reports no change and keeps both stacks
+    assert!(!doc.undo());
+    assert_eq!(doc.to_json(false), before);
+    assert_eq!((doc.can_undo(), doc.can_redo()), (can_undo, can_redo));
+    assert_eq!(doc.selection().element_ids, selection);
+
+    // a resize of the container re-wraps the label
+    doc.begin_transform(Some(vec![rect.clone()]));
+    let e = doc
+        .update_transform("e".into(), 400.0, 50.0, Default::default())
+        .unwrap_err();
+    assert!(is_measure_failure(&e), "{e:?}");
+    assert_eq!(doc.to_json(false), before);
+
+    // with the measurer working again, everything goes through
+    m.set(false);
+    assert!(doc
+        .update_transform("e".into(), 400.0, 50.0, Default::default())
+        .unwrap());
+    doc.end_transform().unwrap();
+    doc.set_text(label.clone(), "a much longer label that wraps".into())
+        .unwrap();
+    // measured by the app (10px a character), not with the fallback widths
+    // the failed calls cached
+    let text = element(&doc, &label);
+    let widest = text["text"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .map(|l| l.encode_utf16().count())
+        .max()
+        .unwrap();
+    assert_eq!(text["width"], widest as f64 * 10.0);
+    assert!(doc.undo());
+    assert!(doc.export_svg(None).is_ok());
+}
+
+#[test]
+fn failing_measurer_fails_convert() {
+    let m = Arc::new(Failing::default());
+    m.set(true);
+    let e = excalidraw_ffi::convert_to_excalidraw_elements(
+        r#"[{"type":"text","x":0,"y":0,"text":"hi"}]"#.into(),
+        true,
+        Some(m.clone()),
+    )
+    .unwrap_err();
+    assert!(is_measure_failure(&e), "{e:?}");
 }
 
 #[test]

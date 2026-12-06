@@ -52,14 +52,13 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Libraries:** item thumbnails (draw `itemElementsJson`), installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). iOS is untested: `scripts/build-ios.sh` needs a Mac.
 - **Web:**
-  - a `TextMeasurer` implemented in JavaScript must not throw: on WebAssembly, a Rust panic can't unwind, so a throw aborts the module and every later call fails (on Android and iOS the call fails and the document stays usable);
   - not published to npm yet; `package.json` has a placeholder `repository`;
   - the Lit editor has no text editing and no two-finger gestures.
 - **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
 
 ## Using it from Kotlin or Swift
 
-`ExcalidrawDocument` is the whole API. Elements cross the boundary as Excalidraw JSON, exactly what the web app would produce. Text is measured with the bundled Excalidraw fonts, the same way desktop Chrome measures it, so layout matches on every platform. An app can pass its own `TextMeasurer` instead, and can add fonts with `registerFont`.
+`ExcalidrawDocument` is the whole API. Elements cross the boundary as Excalidraw JSON, exactly what the web app would produce. Text is measured with the bundled Excalidraw fonts, the same way desktop Chrome measures it, so layout matches on every platform. An app can pass its own `TextMeasurer` instead, and can add fonts with `registerFont`. If the app's measurer throws, the call that was measuring changes nothing and fails with `Failed`, and the document stays usable, on every platform including WebAssembly. Five calls can't fail (`moveElements`, `bindText`, `unbindText`, `undo`, `redo`), so they report "no change" instead. A display list built while the measurer throws uses the bundled fonts' widths.
 
 ```kotlin
 val doc = ExcalidrawDocument.open(bytes)                // .excalidraw, .excalidraw.png, .excalidraw.svg, .excalidraw.md

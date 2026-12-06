@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
+use excalidraw_ffi::MeasureError;
 use excalidraw_ffi::{ExcalidrawDocument, TextMeasurer};
 use serde_json::{json, Value};
 
 /// Upstream test-mode metrics: 10px per UTF-16 code unit.
 struct Mono;
 impl TextMeasurer for Mono {
-    fn line_width(&self, text: String, _font: String) -> f64 {
-        text.encode_utf16().count() as f64 * 10.0
+    fn line_width(&self, text: String, _font: String) -> Result<f64, MeasureError> {
+        Ok(text.encode_utf16().count() as f64 * 10.0)
     }
 }
 

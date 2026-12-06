@@ -74,6 +74,15 @@ impl CharWidthCache {
             map.remove(font);
         }
     }
+
+    /// Drops every font's widths. Not upstream: the FFI calls it after the
+    /// app's measurer failed, so widths measured as a fallback during that
+    /// call aren't kept.
+    pub fn clear(&self) {
+        if let Ok(mut map) = self.by_font.lock() {
+            map.clear();
+        }
+    }
 }
 
 /// Reproduces upstream's test environment: `jest-canvas-mock` reports

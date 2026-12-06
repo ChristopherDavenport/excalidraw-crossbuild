@@ -226,7 +226,7 @@ struct MicroAction {
 ///   [`Store::increments`] is `Some`, and its increments are collected there
 ///   (take them with [`Store::take_increments`]). Whether there is a
 ///   subscriber matters: `EVENTUALLY` commits do nothing without one.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Store {
     snapshot: Arc<StoreSnapshot>,
     scheduled_macro_actions: Vec<CaptureUpdateAction>,
