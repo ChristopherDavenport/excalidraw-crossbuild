@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `CLAUDE.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, after roadmap item 4 (point editing and binding), not yet committed.
+Last updated: 2026-12-05, at commit `2417670`.
 
 ## Where things stand
 
@@ -17,9 +17,9 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `02610b9` | Undo/redo (`history/`), sync increments |
 | `c79fe8b` | Selection model, selection tool gestures, hit tests, transform handles, selection overlay |
 | `182e25c` | Drawing sessions: the shape, frame, sticky-note, freedraw, line and arrow tools |
-| (uncommitted) | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
+| `2417670` | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
 
-Checks with item 4:
+Checks at that commit:
 - **Tests:** `cargo test --workspace` passes 623 tests and clippy is clean.
 - **Golden:** 145 cases and 1259 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
 - **Kotlin on the JVM:** 29/29 pass.
