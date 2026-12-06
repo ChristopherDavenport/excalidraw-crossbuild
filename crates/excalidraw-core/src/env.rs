@@ -5,10 +5,6 @@
 //! golden harness) can run deterministically, mirroring upstream's test mode
 //! (`reseed`, `id0, id1, ...`, `updated = 1`).
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
-use std::time::{SystemTime, UNIX_EPOCH};
-
 /// Port of `Random` from `packages/math/src/random.ts` (roughjs's LCG).
 ///
 /// With a non-zero seed the sequence is identical to the JS one, so a
@@ -89,10 +85,7 @@ impl Env for SystemEnv {
     }
 
     fn now_ms(&mut self) -> i64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0)
+        platform::now_ms()
     }
 }
 
@@ -132,15 +125,56 @@ impl Env for DeterministicEnv {
     }
 }
 
-fn os_random_u64() -> u64 {
-    let mut h = RandomState::new().build_hasher();
-    h.write_u128(
+use platform::os_random_u64;
+
+/// The clock and entropy [`SystemEnv`] uses.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+mod platform {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    pub fn now_ms() -> i64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0),
-    );
-    h.finish()
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+
+    pub fn os_random_u64() -> u64 {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u128(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.finish()
+    }
+}
+
+/// In a browser or Node.js (`wasm32-unknown-unknown`), where `std` has no
+/// clock and no entropy: `Date.now()` and `crypto.getRandomValues`, which
+/// upstream's `Date.now()` and nanoid use too.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod platform {
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = crypto, js_name = getRandomValues)]
+        fn get_random_values(buf: &mut [u8]);
+    }
+
+    pub fn now_ms() -> i64 {
+        js_sys::Date::now() as i64
+    }
+
+    pub fn os_random_u64() -> u64 {
+        let mut buf = [0u8; 8];
+        get_random_values(&mut buf);
+        u64::from_le_bytes(buf)
+    }
 }
 
 #[cfg(test)]

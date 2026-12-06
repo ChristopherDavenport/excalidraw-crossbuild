@@ -1,0 +1,9 @@
+# ubrn's wasm2 flavor: builds crates/excalidraw-ffi for wasm32-unknown-unknown
+# and generates the TypeScript bindings from the same UniFFI annotations as
+# the Kotlin and Swift ones.
+rust:
+  directory: ../../..
+  manifestPath: crates/excalidraw-ffi/Cargo.toml
+
+wasm2:
+  ts: src/generated

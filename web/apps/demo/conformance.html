@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Conformance: excalidraw-mobile against upstream</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <nav><a href="./index.html">Home</a><a href="./editor.html">Editor</a></nav>
+    <h1>Conformance against upstream Excalidraw</h1>
+    <p>
+      For each step of <code>golden/cases/render-*.json</code>: <b>upstream</b> is the SVG
+      upstream's <code>exportToSvg</code> produced (recorded in <code>golden/expected/</code>),
+      drawn by this browser; <b>ours</b> is our display list for the same export, built by the
+      WebAssembly module and painted by our canvas renderer. <b>SVG</b> says whether our
+      <code>exportSvg</code>, run here, is identical to upstream's. A pixel differs when a channel
+      differs by more than 64 from every pixel within 1 px (as in the Android comparison); a step
+      passes at 0.15&nbsp;% or less.
+    </p>
+    <p id="status">Running…</p>
+    <table id="summary">
+      <thead>
+        <tr><th>case</th><th>step</th><th>config</th><th>SVG</th><th>size</th><th>pixels differing</th><th>result</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div id="details"></div>
+    <script type="module" src="./src/conformance-page.ts"></script>
+  </body>
+</html>

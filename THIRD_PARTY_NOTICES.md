@@ -88,3 +88,10 @@ functions as V8 vendors them (`src/base/ieee754.cc`).
 > Developed at SunSoft, a Sun Microsystems, Inc. business.
 > Permission to use, copy, modify, and distribute this software is freely
 > granted, provided that this notice is preserved.
+
+## Libraries linked into the binaries (MPL-2.0)
+
+The built libraries (`libexcalidraw_ffi.so`, the iOS framework, `excalidraw_ffi.wasm`) and the generated bindings contain code from these libraries, used unmodified. Their source is available where they are published:
+
+- [UniFFI](https://github.com/mozilla/uniffi-rs) (Mozilla, MPL-2.0): the scaffolding in every build and the generated Kotlin and Swift.
+- [uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native) (MPL-2.0): `uniffi-runtime-wasm` in the `.wasm`, the generated TypeScript, and the npm runtime packages `@ubjs/core` and `@ubjs/wasm` the web package depends on.

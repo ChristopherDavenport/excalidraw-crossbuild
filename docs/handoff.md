@@ -6,7 +6,7 @@ Last updated: 2026-12-06, at commit `57b3101`.
 
 ## Where things stand
 
-The library reads, normalizes, edits, renders and writes Excalidraw scenes exactly as upstream does, and is usable from Kotlin. Everything is committed on `main`.
+The library reads, normalizes, edits, renders and writes Excalidraw scenes exactly as upstream does. It is usable from Kotlin, and from TypeScript as WebAssembly (`web/`). Everything is committed on `main`.
 
 | Commit | Content |
 |---|---|
@@ -29,6 +29,10 @@ Checks after item 7:
 - **Emulator:** 38/38 pass (`DeviceApiTest`, `FontsTest`, `PngExportTest`, `RenderComparisonTest`, `PerfTest`). The render comparison shows only its known differences.
 - **Acceptance (`SKIP_APP=1 acceptance/run.sh`):** exit 0.
 
+Checks after the web package (UniFFI 0.31; see "Web (done)"): all of the above again, plus:
+- **Node.js:** `web/packages/excalidraw-mobile`, `pnpm test`: 67 pass, 3 skipped (30/31 API scenarios, 35/37 golden SVG steps, smoke).
+- **Browsers:** `web/apps/demo`, `pnpm test`: 9/9 in Chromium, Firefox and WebKit (conformance, API scenarios, editor).
+
 ## Decisions the user made
 
 - **Architecture:** a Rust core with UniFFI, rather than separate native Kotlin and Swift ports. The first milestone was the model and edit core.
@@ -44,6 +48,8 @@ Checks after item 7:
   5. ~~Files and appState access, PNG export with the scene embedded~~ (done).
   6. ~~Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`)~~ (done).
   7. ~~Display-list caching per element version~~ (done; see below). **Next:** not yet agreed. The measurements below suggest the per-frame copy into Kotlin and the Canvas redraw (see "Display-list caching").
+- **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
+  - **UniFFI 0.31, for ubrn:** the user chose to move the project from UniFFI 0.33 to 0.31, because ubrn (uniffi-bindgen-react-native) supports only 0.31. We used nothing from 0.32 or 0.33. Upgrade when ubrn does: 0.32 is tracked in ubrn's issue #449 and PR #468, 0.33 in issue #549. Keep the web build separate, so a lagging ubrn never blocks Kotlin or Swift. If it falls too far behind, a hand-written `wasm-bindgen` wrapper for the web package is the fallback. "We can always adjust later."
 
 ## Selection (done): how it fits together
 
@@ -199,6 +205,34 @@ Checks after item 7:
   - culling to the viewport, as upstream's `getVisibleElements` does.
 - **Memory:** the cache keeps each element and its primitives resident: about 20 MB of path commands on the 2,000-element bench scene, mostly freedraw outlines. Upstream keeps its shapes and canvases resident too. There is no API to clear the cache. Dropping the document frees it.
 
+## Web (done): how it fits together
+
+- **Build:** `scripts/build-web.sh`; details in `web/README.md`.
+  - `crates/excalidraw-ffi` builds for `wasm32-unknown-unknown` with `uniffi-runtime-wasm` and UniFFI's `wasm-unstable-single-threaded` feature. The dependencies are target-gated in its `Cargo.toml`, with `extern crate uniffi_runtime_wasm as _;` in `lib.rs`.
+  - `ubrn build wasm2` generates the TypeScript from the `.wasm`'s metadata.
+  - ubrn is the npm package `uniffi-bindgen-react-native` 0.31.0-8, compiled from source by the first `npx ubrn`. It needs a `repository` field in `package.json`; ours is a placeholder until the repo has a remote.
+- **Clock and entropy:** `env.rs`'s `platform` module uses `js_sys::Date::now()` and `crypto.getRandomValues` (`wasm-bindgen`) on `wasm32-unknown-unknown`, and std elsewhere.
+  - Because the crate then links wasm-bindgen, ubrn runs `wasm-bindgen` on the module. Its CLI must be exactly the version in `Cargo.lock`; `build-web.sh` checks that.
+- **Package `excalidraw-mobile`:**
+  - the generated API plus `init()`;
+  - a Canvas 2D renderer (`src/canvas-renderer.ts`), ported from `ExcalidrawCanvasRenderer.kt`. One difference: item opacity is `globalAlpha`, as upstream's `renderElement` does, rather than a layer;
+  - `src/ubrn-fixes.ts`, explained below;
+  - the build is esbuild for the bundle, tsc for the `.d.ts`, and a copy of the `.wasm`.
+- **Package `excalidraw-mobile-lit`:** `<excalidraw-view>` and `<excalidraw-editor>`.
+  - They drive `pointerDown`/`pointerMove`/`pointerUp`, draw the selection overlay and line-editor handles, and handle undo, redo, delete, wheel pan and zoom.
+  - Missing: text editing (`edit-text` hands it to the app), two-finger gestures, hover `pointerMove`. The rotation handle is drawn as a rect.
+- **Demo and tests (`web/apps/demo`):** Vite pages `conformance.html`, `editor.html` and `scenarios.html`, and Playwright 1.55.1 in Chromium, Firefox and WebKit. See `web/README.md` for the conformance method.
+  - The API scenarios are `web/packages/excalidraw-mobile/test/api-scenarios.ts`, ported from `ApiScenarios.kt`. Keep the two in step when adding scenarios.
+- **ubrn problems found:**
+  - `FfiConverterObjectWithCallbacks` doesn't override `writeIntoCursor`, so a JS object for a `with_foreign` trait fails inside an `Option`, list or record. That covers every `measurer` parameter. `src/ubrn-fixes.ts` patches the prototype at import. Worth reporting upstream; remove the patch once fixed.
+  - The generated `ExcalidrawDocumentLike` interface drops the class's default arguments, so typed callers pass them explicitly.
+- **Panics on wasm:** a Rust panic can't unwind on `wasm32-unknown-unknown`, so a throwing JS `TextMeasurer` aborts the module; native catches it. The fix is a callback returning `Result`, which keeps Kotlin and Swift source-compatible. It needs the core measurer's callers to cope with a failure. Proposed, not done. The scenario `throwingMeasurerLeavesDocumentUsable` is skipped on the web until then.
+- **Size:** `excalidraw_ffi.wasm` is 4.9 MB (2.0 MB gzipped), mostly fonts.
+- **Not done:**
+  - npm publishing;
+  - running the web package in a Web Worker (ubrn's `@ubjs/worker` exists);
+  - aligning Android's render comparison with the golden export configs the web page uses, so one report covers both platforms.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
@@ -228,6 +262,10 @@ golden/generate.sh <case>        # regenerate one case only; never a full run un
 SKIP_APP=1 acceptance/run.sh     # 1 min: our corpus through upstream's loader and export
 acceptance/run.sh                # ~10 min: also the real excalidraw-app with Playwright
 (cd android && ./gradlew :jvm-tests:test --rerun)   # Kotlin; without --rerun Gradle may skip it as up to date. through the generated bindings; see android/README.md
+cargo clippy --target wasm32-unknown-unknown -p excalidraw-core -p excalidraw-ffi --lib   # the wasm-only code
+scripts/build-web.sh                                   # wasm + TypeScript + Lit components
+(cd web/packages/excalidraw-mobile && pnpm test)       # Node.js: API scenarios, golden SVG
+(cd web/apps/demo && pnpm test)                        # Chromium, Firefox, WebKit: conformance, scenarios, editor
 ```
 
 ## This machine
@@ -259,5 +297,11 @@ acceptance/run.sh                # ~10 min: also the real excalidraw-app with Pl
 - **Benchmarks on this machine** are noisy when the emulator or other jobs run: stop the emulator first, and check `uptime`.
 - **UniFFI:**
   - Error fields can't be named `message`, because it clashes with Kotlin's `Throwable.message`. Ours use `reason`.
-  - Foreign callbacks that throw panic in Rust, so the document's mutex recovers from poisoning.
+  - Foreign callbacks that throw panic in Rust, so the document's mutex recovers from poisoning. On wasm the panic aborts the module instead (see "Web (done)").
+  - Our UniFFI version follows ubrn's (0.31 now). Check ubrn's supported version before upgrading.
+- **Web:**
+  - Browsers rasterize an SVG with a fractional `width` and `height` differently (Firefox at a rounded scale, WebKit with partly covered edges). Comparisons must use whole-pixel sizes; the conformance page widens the `viewBox` to keep the scale.
+  - Playwright clears `test-results/` on every run: keep probe scripts elsewhere (`web/apps/demo/scratch/` is gitignored).
+  - The tool shell here rejects heredocs with nested quotes ("unterminated quote"). Write such files with the write tool.
+  - An installed Playwright must match the browser builds in `~/.cache/ms-playwright`. 1.55.1 matches the Firefox (1490) and WebKit (2203) builds here; its Chromium (1193) isn't installed, so the config falls back to the newest installed Chromium.
 - **Gradle:** the bindings-generation task must declare its inputs, or the JVM tests run against stale bindings.

@@ -1,4 +1,5 @@
-//! UniFFI bindings for `excalidraw-core`, consumed from Kotlin and Swift.
+//! UniFFI bindings for `excalidraw-core`, consumed from Kotlin, Swift and,
+//! built for `wasm32-unknown-unknown`, from TypeScript (see `web/`).
 //!
 //! Elements cross the boundary as JSON strings in Excalidraw's own format, so
 //! the mobile side sees exactly what the web app would, and edits are
@@ -8,6 +9,11 @@
 //! Text layout needs real font metrics: the app implements [`TextMeasurer`]
 //! with the platform's text APIs (Android `Paint.measureText`, iOS
 //! CoreText) using the Excalidraw font files.
+
+// The allocator and panic hook ubrn's wasm player calls; nothing references
+// the crate, so without this line the linker drops it.
+#[cfg(target_arch = "wasm32")]
+extern crate uniffi_runtime_wasm as _;
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Editor: excalidraw-mobile Lit components</title>
+    <link rel="stylesheet" href="./src/style.css" />
+    <style>
+      #toolbar { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+      #toolbar button[aria-pressed="true"] { background: #e0dfff; }
+      #panes { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+      excalidraw-editor, excalidraw-view { display: block; height: 70vh; border: 1px solid #ced4da; background: #fff; }
+      figcaption { font-size: 0.8rem; color: #495057; }
+    </style>
+  </head>
+  <body>
+    <nav><a href="./index.html">Home</a><a href="./conformance.html">Conformance</a></nav>
+    <h1>Editor</h1>
+    <p>
+      <code>&lt;excalidraw-editor&gt;</code> on the left; on the right a read-only
+      <code>&lt;excalidraw-view&gt;</code> of the same document, redrawn on every
+      <code>change</code>. Wheel to pan, Ctrl+wheel to zoom, Ctrl+Z / Ctrl+Shift+Z to undo and
+      redo, Delete to delete.
+    </p>
+    <div id="toolbar">
+      <span id="tools"></span>
+      <button id="lock">lock tool</button>
+      <button id="undo">undo</button>
+      <button id="redo">redo</button>
+      <button id="theme">dark</button>
+      <select id="scene"></select>
+      <button id="save">save .excalidraw</button>
+    </div>
+    <div id="panes">
+      <figure><excalidraw-editor id="editor"></excalidraw-editor><figcaption>editor</figcaption></figure>
+      <figure><excalidraw-view id="view"></excalidraw-view><figcaption>view (fit to scene)</figcaption></figure>
+    </div>
+    <script type="module" src="./src/editor-page.ts"></script>
+  </body>
+</html>

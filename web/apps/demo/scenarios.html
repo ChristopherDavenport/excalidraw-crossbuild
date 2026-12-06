@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>API scenarios in the browser</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <nav><a href="./index.html">Home</a><a href="./conformance.html">Conformance</a></nav>
+    <h1>API scenarios</h1>
+    <p>
+      The scenarios the Kotlin tests run on the JVM and on Android (<code>ApiScenarios.kt</code>),
+      ported to TypeScript and run against the WebAssembly module in this browser.
+    </p>
+    <p id="status">Running…</p>
+    <table id="results">
+      <thead><tr><th>scenario</th><th>result</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <script type="module" src="./src/scenarios-page.ts"></script>
+  </body>
+</html>

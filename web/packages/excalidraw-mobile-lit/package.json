@@ -1,0 +1,31 @@
+{
+  "name": "excalidraw-mobile-lit",
+  "version": "0.1.0",
+  "description": "<excalidraw-view> and <excalidraw-editor> Lit web components over excalidraw-mobile (the Rust core as WebAssembly)",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "excalidraw-mobile": "workspace:*",
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "excalidraw-mobile": "workspace:*"
+  }
+}

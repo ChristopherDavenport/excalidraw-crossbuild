@@ -1,0 +1,62 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #1e1e1e;
+  background: #f8f9fa;
+}
+body {
+  margin: 0;
+  padding: 16px 24px;
+}
+h1 {
+  font-size: 1.4rem;
+}
+a {
+  color: #6965db;
+}
+nav a {
+  margin-right: 16px;
+}
+table {
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+th,
+td {
+  border: 1px solid #dee2e6;
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.85rem;
+}
+.ok {
+  color: #2b8a3e;
+}
+.known {
+  color: #e67700;
+}
+.bad {
+  color: #c92a2a;
+  font-weight: 600;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 8px 0 24px;
+}
+.row figure {
+  margin: 0;
+}
+.row figcaption {
+  font-size: 0.75rem;
+  color: #495057;
+}
+.row canvas,
+.row img {
+  max-width: 420px;
+  border: 1px solid #ced4da;
+  background: repeating-conic-gradient(#f1f3f5 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+}
+code {
+  font-size: 0.8rem;
+}

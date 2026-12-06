@@ -24,3 +24,8 @@ excalidraw-fonts = { path = "../excalidraw-fonts" }
 uniffi = { version = "=0.31.2", features = ["cli"] }
 thiserror.workspace = true
 serde_json.workspace = true
+
+# The WebAssembly build for JavaScript: ubrn's wasm2 flavor (see web/).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uniffi-runtime-wasm = "=0.31.0-8"
+uniffi = { version = "=0.31.2", features = ["wasm-unstable-single-threaded"] }
