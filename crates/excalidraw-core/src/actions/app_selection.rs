@@ -13,19 +13,23 @@
 //! functions read its non-deleted elements, as upstream reads
 //! `scene.getNonDeletedElements()`.
 //!
-//! DEVIATION: upstream also sets the line editor of a lone selected line
-//! or arrow (`withLinearElementEditor`, `selectedLinearElement`); the line
-//! editor is a later roadmap item, so it is left out.
+//! The selection rules also give a lone selected line or arrow its line
+//! editor (`withLinearElementEditor`, [`ElementsState::selected_linear_element`]).
 
 use std::collections::{BTreeSet, HashSet};
 
 use super::groups::get_selected_group_for_element;
-use super::selection::select_groups_for_selected_elements;
+use super::selection::{
+    get_selected_elements, select_groups_for_selected_elements, SelectedElementsOpts,
+};
 use super::ElementsState;
 use crate::geometry::bounds::get_common_bounds;
 use crate::geometry::frame::DEFAULT_COLLISION_THRESHOLD;
+use crate::geometry::linear_element_editor::LinearElementEditor;
 use crate::geometry::math::Point;
-use crate::geometry::type_checks::{is_bound_to_container, is_frame_like_element, ElementsMap};
+use crate::geometry::type_checks::{
+    is_bound_to_container, is_frame_like_element, is_linear_element, ElementsMap,
+};
 use crate::model::Element;
 use crate::rough::jsmath;
 
@@ -129,11 +133,12 @@ pub fn get_selection_state_for_elements(
         .map(|e| e.id.clone())
         .collect();
 
-    if deep {
+    let next = if deep {
         ElementsState {
             selected_element_ids,
             selected_group_ids: Default::default(),
             editing_group_id,
+            selected_linear_element: None,
         }
     } else {
         select_groups_for_selected_elements(
@@ -141,10 +146,12 @@ pub fn get_selection_state_for_elements(
                 selected_element_ids,
                 selected_group_ids: Default::default(),
                 editing_group_id,
+                selected_linear_element: None,
             },
             all_elements,
         )
-    }
+    };
+    with_linear_element_editor(next, all_elements, state)
 }
 
 /// `getSelectionStateAddingElements(targetElements, allElements,
@@ -227,14 +234,16 @@ pub fn get_selection_state_adding_elements(
         }
     }
 
-    select_groups_for_selected_elements(
+    let next = select_groups_for_selected_elements(
         &ElementsState {
             selected_element_ids: next_selected_element_ids,
             selected_group_ids: Default::default(),
             editing_group_id: state.editing_group_id.clone(),
+            selected_linear_element: None,
         },
         all_elements,
-    )
+    );
+    with_linear_element_editor(next, all_elements, state)
 }
 
 /// `getSelectionStateRemovingElements(targetElements, allElements,
@@ -265,14 +274,66 @@ pub fn get_selection_state_removing_elements(
         }
     }
 
-    select_groups_for_selected_elements(
+    let next = select_groups_for_selected_elements(
         &ElementsState {
             selected_element_ids: next_selected_element_ids,
             selected_group_ids: Default::default(),
             editing_group_id: state.editing_group_id.clone(),
+            selected_linear_element: None,
         },
         all_elements,
+    );
+    with_linear_element_editor(next, all_elements, state)
+}
+
+/// `getLinearElementEditor(targetElements, allElements, appState)`: the
+/// line editor of a lone selected line or arrow (with its labels): the
+/// current one if it's already that element's.
+pub fn get_linear_element_editor(
+    target_elements: &[&Element],
+    state: &ElementsState,
+) -> Option<LinearElementEditor> {
+    let mut linears = target_elements.iter().filter(|e| is_linear_element(e));
+    let (Some(linear), None) = (linears.next(), linears.next()) else {
+        return None;
+    };
+    let bound_elements: Vec<&str> = linear
+        .bound_elements
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .map(|b| b.id.as_str())
+        .collect();
+    let only_single_linear_selected = target_elements
+        .iter()
+        .all(|e| e.id == linear.id || bound_elements.contains(&e.id.as_str()));
+    if !only_single_linear_selected {
+        return None;
+    }
+    // keep the current one, e.g. not to reset its `hoverPointIndex`
+    match &state.selected_linear_element {
+        Some(current) if current.element_id == linear.id => Some(current.clone()),
+        _ => Some(LinearElementEditor::new(linear, false)),
+    }
+}
+
+/// `withLinearElementEditor(selectionState, allElements, appState)`: the
+/// selection state with the line editor of what it selects.
+fn with_linear_element_editor(
+    mut next: ElementsState,
+    all_elements: &[Element],
+    state: &ElementsState,
+) -> ElementsState {
+    let targets: Vec<&Element> = get_selected_elements(
+        all_elements,
+        &next.selected_element_ids,
+        SelectedElementsOpts::default(),
     )
+    .into_iter()
+    .map(|i| &all_elements[i])
+    .collect();
+    next.selected_linear_element = get_linear_element_editor(&targets, state);
+    next
 }
 
 /// Options of [`select`] (`SelectOptions`).
@@ -356,12 +417,16 @@ where
 }
 
 /// `AppSelection.clear(opts)`: clears the selection and leaves the edited
-/// group.
+/// group. The line editor stays, as upstream's (the selection tool's
+/// pointer down drops it).
 ///
 /// DEVIATION: upstream also ends image cropping, deactivates the embed and
 /// hides the link popup; none of them is modeled.
 pub fn clear(state: &mut ElementsState) {
-    *state = ElementsState::default();
+    *state = ElementsState {
+        selected_linear_element: state.selected_linear_element.take(),
+        ..ElementsState::default()
+    };
 }
 
 /// The selection upkeep of `App.componentDidUpdate` (after the store

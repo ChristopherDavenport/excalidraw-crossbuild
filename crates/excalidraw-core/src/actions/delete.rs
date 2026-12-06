@@ -294,6 +294,8 @@ fn delete_selected_elements(
             selected_element_ids,
             selected_group_ids: Default::default(),
             editing_group_id: next_editing_group_id,
+            // `actionDeleteSelected` drops the line editor
+            selected_linear_element: None,
         },
         &next_elements,
     );
@@ -302,7 +304,10 @@ fn delete_selected_elements(
 
 /// `handleGroupEditingState(appState, elements)`: while editing a group,
 /// select its first remaining member.
-fn handle_group_editing_state(state: ElementsState, elements: &[Element]) -> ElementsState {
+pub(crate) fn handle_group_editing_state(
+    state: ElementsState,
+    elements: &[Element],
+) -> ElementsState {
     if let Some(editing) = state.editing_group_id() {
         let sibling = elements
             .iter()

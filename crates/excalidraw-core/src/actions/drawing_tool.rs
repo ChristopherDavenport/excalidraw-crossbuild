@@ -55,12 +55,16 @@
 //! does, so that in test mode seeds and version nonces come out as the web
 //! app's.
 //!
-//! DEVIATION: arrows don't bind while they are drawn: upstream's binding
-//! strategies (`bindOrUnbindBindingElement` on pointer down and in
-//! `actionFinalize`, `getBindingStrategyForDraggingBindingElementEndpoints`
-//! in `pointDraggingUpdates`, the suggested binding and
-//! `moveArrowAboveBindable`) are not ported, so an arrow moves as a line
-//! does, ending wherever the pointer is.
+//! Arrows bind to the shapes their ends are on as they are drawn: the start
+//! on pointer down, the end as it is dragged or placed
+//! ([`point_dragging_updates`]), and on finishing
+//! ([`bind_or_unbind_binding_element`]). Binding follows
+//! [`DrawingContext::binding_enabled`], flipped while Ctrl is held; the
+//! element an end would bind to is [`DrawingSession::suggested_binding`].
+//!
+//! DEVIATION: only upstream's default binding strategy is ported, not the
+//! `COMPLEX_BINDINGS` feature flag's (bind modes switched by hovering,
+//! `handleDelayedBindModeChange` and `handleSkipBindMode`).
 //!
 //! DEVIATION: object snapping (`snapNewElement`, snap lines) is not
 //! ported; grid snapping is.
@@ -75,6 +79,10 @@ use serde_json::{Map, Value};
 use super::app_selection;
 use super::frame::{add_elements_to_frame, remove_arrows_without_end_in_frame};
 use super::insert::insert_new_element;
+use super::line_editor::{
+    alt_focus_point, bound_element_id, determine_custom_linear_angle, drag_points,
+    dragged_point_delta, handle_point_dragging, handle_pointer_up, scene_mutate, PointDragContext,
+};
 use super::new_element::{
     new_arrow_element, new_element, new_frame_element, new_free_draw_element, new_line_element,
     new_magic_frame_element, new_sticky_note_element, ArrowOpts, ElementOpts, GenericElementType,
@@ -84,28 +92,33 @@ use super::new_element::{
 use super::selection_tool::SelectionModifiers;
 use super::ElementsState;
 use crate::env::Env;
+use crate::geometry::binding::{
+    get_binding_strategy_for_dragging_binding_element_endpoints, unbind_binding_element_in_scene,
+    BindingInitialState, BindingState, BindingStrategy, BindingStrategyOpts, StartOrEnd,
+};
 use crate::geometry::bounds::get_grid_point;
+use crate::geometry::collision::{
+    get_elbow_drag_enclosing_ids, get_hovered_element_for_binding, is_point_in_element,
+};
 use crate::geometry::drag_elements::DRAGGING_THRESHOLD;
 use crate::geometry::frame::{
     get_elements_in_new_frame, get_top_layer_frame_at_scene_coords, HitTestContext,
     TopLayerFrameOptions,
 };
 use crate::geometry::linear_element_editor::{
-    create_point_at, get_point_global_coordinates, move_points, MovePointsOptions, PointUpdate,
-    PointsPositionUpdates,
+    create_point_at, get_point_at_index_global_coordinates, LinearElementEditor, PointUpdate,
+    PointsPositionUpdates, SuggestedBinding,
 };
-use crate::geometry::math::{
-    point_distance, point_rotate_rads, points_equal, points_equal_default, Point,
-};
+use crate::geometry::math::{point_distance, points_equal, points_equal_default, Point};
 use crate::geometry::transform_handles::PointerType;
 use crate::geometry::type_checks::{
     is_arrow_element, is_elbow_arrow, is_frame_like_element, is_free_draw_element, is_line_element,
     is_linear_element, ElementsMap,
 };
-use crate::geometry::utils::is_path_a_loop;
+use crate::geometry::utils::{get_snap_outline_mid_point, is_path_a_loop};
 use crate::history::CaptureUpdateAction;
 use crate::model::{
-    roundness_type, Arrowhead, Element, ElementData, FillStyle, FontFamily, Roundness,
+    roundness_type, Arrowhead, BindMode, Element, ElementData, FillStyle, FontFamily, Roundness,
     StrokeOptions, StrokeStyle, StrokeVariability,
 };
 use crate::mutate::{mutate_element, scene_mutate_element};
@@ -113,6 +126,7 @@ use crate::rough::jsmath;
 use crate::scene::trigger_update;
 use crate::text::font::{DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE};
 use crate::text::sticky_note::{get_sticky_note_min_size, DEFAULT_STICKY_NOTE_SIZE};
+use crate::transform::bind_or_unbind_binding_element;
 use crate::transform::properties::{get_stroke_width_by_key, ArrowType, Edges, StrokeWidthKey};
 
 /// `MINIMUM_ARROW_SIZE` (`common/src/constants.ts`), in screen pixels.
@@ -428,6 +442,49 @@ pub struct DrawingContext<'a> {
     pub pen_mode: bool,
     /// For the frame under the pointer.
     pub hit_test: &'a HitTestContext,
+    /// `appState.bindingPreference`: arrows bind to shapes. Holding Ctrl
+    /// (`DrawingPointer::modifiers.ctrl_or_cmd`) flips it for that event
+    /// (`appState.isBindingEnabled`).
+    pub binding_enabled: bool,
+    /// `appState.isMidpointSnappingEnabled`: an arrow end near the middle
+    /// of a shape's side snaps to it.
+    pub is_midpoint_snapping_enabled: bool,
+}
+
+impl DrawingContext<'_> {
+    /// What dragging the points of the element drawn reads.
+    pub(crate) fn drag(&self) -> PointDragContext {
+        PointDragContext {
+            grid_size: self.grid_size,
+            zoom: self.zoom,
+            binding_enabled: self.binding_enabled,
+            is_midpoint_snapping_enabled: self.is_midpoint_snapping_enabled,
+            // the element is being drawn (`newElement`)
+            new_arrow: true,
+        }
+    }
+
+    /// `appState.isBindingEnabled` for an event: the preference, flipped
+    /// while Ctrl is held.
+    fn is_binding_enabled(&self, pointer: Option<&DrawingPointer>) -> bool {
+        self.binding_enabled != pointer.is_some_and(|p| p.modifiers.ctrl_or_cmd)
+    }
+
+    /// The `appState` the binding strategies read.
+    fn binding_state<'b>(
+        &self,
+        pointer: Option<&DrawingPointer>,
+        initial_state: Option<&'b BindingInitialState>,
+    ) -> BindingState<'b> {
+        BindingState {
+            is_binding_enabled: self.is_binding_enabled(pointer),
+            is_midpoint_snapping_enabled: self.is_midpoint_snapping_enabled,
+            grid_mode_enabled: self.grid_size.is_some(),
+            grid_size: self.grid_size.unwrap_or(0.0),
+            zoom: self.zoom,
+            initial_state,
+        }
+    }
 }
 
 /// A pointer event at scene coordinates.
@@ -463,39 +520,6 @@ impl DrawingPointer {
     }
 }
 
-/// The parts of upstream's `LinearElementEditor` that drawing a line uses
-/// (`appState.selectedLinearElement` while it is drawn).
-#[derive(Clone, Debug, PartialEq)]
-struct LinearDrawing {
-    selected_points_indices: Option<Vec<usize>>,
-    /// `initialState.lastClickedPoint`; -1 when none.
-    last_clicked_point: isize,
-    /// `lastCommittedPoint`.
-    last_committed_point: Option<Point>,
-    /// Whether the last point is the object `lastCommittedPoint` refers to:
-    /// upstream compares points by reference, and every point move
-    /// replaces them all.
-    last_point_is_committed: bool,
-    custom_line_angle: Option<f64>,
-    is_dragging: bool,
-}
-
-impl LinearDrawing {
-    /// `new LinearElementEditor(element)` with the end point selected, as
-    /// a linear tool's pointer down makes it.
-    fn new_end_selected(points: usize) -> Self {
-        let end = points.saturating_sub(1);
-        Self {
-            selected_points_indices: Some(vec![end]),
-            last_clicked_point: end as isize,
-            last_committed_point: None,
-            last_point_is_committed: false,
-            custom_line_angle: None,
-            is_dragging: false,
-        }
-    }
-}
-
 /// The state of a pointer gesture (upstream's `PointerDownState`), from
 /// pointer down to pointer up.
 #[derive(Clone, Debug, PartialEq)]
@@ -516,9 +540,12 @@ pub struct DrawingSession {
     /// `appState.multiElement`: placing a line's points one click at a time.
     multi: bool,
     pointer: Option<PointerDown>,
-    linear: Option<LinearDrawing>,
+    /// `appState.selectedLinearElement` while a line or arrow is drawn.
+    linear: Option<LinearElementEditor>,
     /// `appState.lastPointerDownWith`.
     last_pointer_down_with: PointerType,
+    /// `appState.suggestedBinding`.
+    suggested_binding: Option<SuggestedBinding>,
 }
 
 impl DrawingSession {
@@ -542,6 +569,18 @@ impl DrawingSession {
     /// Whether a pointer is down.
     pub fn is_pointer_down(&self) -> bool {
         self.pointer.is_some()
+    }
+
+    /// The element the end of the arrow being drawn would bind to
+    /// (`appState.suggestedBinding`), for the app to highlight.
+    pub fn suggested_binding(&self) -> Option<&SuggestedBinding> {
+        self.suggested_binding.as_ref()
+    }
+
+    /// The line editor of the line or arrow being drawn
+    /// (`appState.selectedLinearElement` while it is drawn).
+    pub fn linear_editor(&self) -> Option<&LinearElementEditor> {
+        self.linear.as_ref().filter(|_| self.element_id.is_some())
     }
 }
 
@@ -728,13 +767,14 @@ pub fn drawing_pointer_down(
         }
     }
 
-    let new_session = |element_id: String, linear: Option<LinearDrawing>| DrawingSession {
+    let new_session = |element_id: String, linear: Option<LinearElementEditor>| DrawingSession {
         tool,
         element_id: Some(element_id),
         multi: false,
         pointer: Some(pointer_down.clone()),
         linear,
         last_pointer_down_with: pointer.pointer_type,
+        suggested_binding: None,
     };
 
     let style = ctx.style;
@@ -835,24 +875,94 @@ pub fn drawing_pointer_down(
                     env,
                 )
             };
+            let point = pointer_down.origin;
+            let bound_element_id = ctx
+                .is_binding_enabled(Some(&pointer))
+                .then(|| {
+                    get_hovered_element_for_binding(
+                        point,
+                        ElementsMap::non_deleted(elements),
+                        ctx.zoom,
+                    )
+                })
+                .flatten()
+                .map(|e| e.id.clone());
             mutate_element(&mut element, env, |e| {
                 if let Some(points) = e.points_mut() {
                     *points = vec![[0.0, 0.0], [0.0, 0.0]];
                 }
             });
             let id = element.id.clone();
-            let points = element.points().map_or(0, <[Point]>::len);
+            let mut linear = LinearElementEditor::new_end_selected(&element);
+            let is_arrow = is_arrow_element(&element);
+            let elbowed = is_elbow_arrow(&element);
             insert(elements, element, env);
-            // DEVIATION: the initial binding of an arrow's start
-            // (`bindOrUnbindBindingElement`) is not ported
+            if is_arrow {
+                // Do the initial binding so the binding strategy has the
+                // initial state
+                let mut dragging = PointsPositionUpdates::new();
+                dragging.insert(0, PointUpdate::new([0.0, 0.0]));
+                bind_or_unbind_binding_element(
+                    elements,
+                    &id,
+                    &dragging,
+                    point[0],
+                    point[1],
+                    &ctx.binding_state(Some(&pointer), None),
+                    &BindingStrategyOpts {
+                        new_arrow: true,
+                        alt_key: pointer.modifiers.alt,
+                        initial_binding: true,
+                        angle_locked: pointer.modifiers.shift,
+                        ..Default::default()
+                    },
+                    env,
+                );
+            }
+            let map = ElementsMap::non_deleted(elements);
+            let arrow = map.get(&id);
+            let start_binding = arrow.and_then(|a| a.linear()?.start_binding.as_ref());
+            let elbow_drag_enclosing_ids = if elbowed {
+                get_elbow_drag_enclosing_ids(
+                    pointer_down.origin_in_grid,
+                    start_binding,
+                    map,
+                    ctx.zoom,
+                )
+            } else {
+                None
+            };
+            // An elbow arrow's start bound inside (Alt held, or started inside an
+            // enclosing element) has no midpoints to snap to
+            let starts_inside =
+                elbowed && start_binding.is_some_and(|b| b.mode == BindMode::Inside);
+            let suggested_binding = bound_element_id
+                .filter(|_| is_arrow)
+                .and_then(|bound_id| map.get(&bound_id))
+                .map(|bound| SuggestedBinding {
+                    element_id: bound.id.clone(),
+                    inside: starts_inside,
+                    mid_point: if starts_inside {
+                        None
+                    } else {
+                        get_snap_outline_mid_point(point, bound, map, ctx.zoom, elbowed)
+                    },
+                });
+
             if !ctx.tool_locked {
                 *selection = ElementsState::with_selected([id.clone()]);
             }
             outcome.selected_linear_element = Some(Some(id.clone()));
-            *session = Some(new_session(
-                id,
-                Some(LinearDrawing::new_end_selected(points)),
-            ));
+            linear.initial_state.binding = BindingInitialState {
+                origin: Some(point),
+                arrow_start_is_inside: pointer.modifiers.alt,
+                elbow_drag_enclosing_ids,
+                ..Default::default()
+            };
+            *session = Some(DrawingSession {
+                suggested_binding,
+                ..new_session(id, Some(linear))
+            });
         }
         DrawingTool::Frame | DrawingTool::MagicFrame => {
             let [x, y] = pointer_down.origin_in_grid;
@@ -932,38 +1042,6 @@ fn insert(elements: &mut Vec<Element>, element: Element, env: &mut dyn Env) {
     trigger_update(env);
 }
 
-/// `scene.mutateElement(element, updates)` with a closure: the scene
-/// updates when the element changed.
-fn scene_mutate(element: &mut Element, env: &mut dyn Env, f: impl FnOnce(&mut Element)) -> bool {
-    let changed = mutate_element(element, env, f);
-    if changed {
-        trigger_update(env);
-    }
-    changed
-}
-
-/// `LinearElementEditor.movePoints`, whose `scene.mutateElement` updates
-/// the scene when the element changed.
-fn scene_move_points(
-    elements: &mut [Element],
-    index: usize,
-    positions: PointsPositionUpdates,
-    env: &mut dyn Env,
-) {
-    let version = elements[index].version;
-    move_points(
-        elements,
-        index,
-        positions,
-        None,
-        MovePointsOptions::default(),
-        env,
-    );
-    if elements[index].version != version {
-        trigger_update(env);
-    }
-}
-
 /// `App.getTopLayerFrameAtSceneCoords(point)?.id`.
 fn top_layer_frame_id(
     elements: &[Element],
@@ -1009,7 +1087,7 @@ fn linear_pointer_down_on_multi_element(
         if let Some(l) = s.linear.as_mut() {
             l.last_committed_point = points.last().copied();
             l.last_point_is_committed = true;
-            l.last_clicked_point = -1;
+            l.initial_state.last_clicked_point = -1;
         }
         *selection = before_clear;
         return action_finalize(elements, selection, session, None, ctx, env);
@@ -1021,9 +1099,56 @@ fn linear_pointer_down_on_multi_element(
         return action_finalize(elements, selection, session, Some(pointer), ctx, env);
     }
 
-    // DEVIATION: the binding strategy of the end being placed
-    // (`getBindingStrategyForDraggingBindingElementEndpoints`) is not
-    // ported, so a click on a shape doesn't finish an arrow
+    // how the end being placed would bind
+    let (start, end) = if is_arrow_element(element) && ctx.is_binding_enabled(Some(&pointer)) {
+        let mut dragging = PointsPositionUpdates::new();
+        if let Some(&last) = points.last() {
+            dragging.insert(points.len() - 1, PointUpdate::new(last));
+        }
+        let initial = s.linear.as_ref().map(|l| &l.initial_state.binding);
+        get_binding_strategy_for_dragging_binding_element_endpoints(
+            element,
+            &dragging,
+            pointer.x,
+            pointer.y,
+            ElementsMap::non_deleted(elements),
+            &ctx.binding_state(Some(&pointer), initial),
+            &BindingStrategyOpts {
+                new_arrow: s.element_id.is_some(),
+                ..Default::default()
+            },
+        )
+    } else {
+        (BindingStrategy::Keep, BindingStrategy::Keep)
+    };
+    let map = ElementsMap::non_deleted(elements);
+    // Auto-confirm when both ends bind to the same element and the end
+    // point lands on the outline rather than inside it
+    let end_outside_same_element = match (&start, &end) {
+        (
+            BindingStrategy::Bind {
+                element_id: start_id,
+                ..
+            },
+            BindingStrategy::Bind {
+                element_id: end_id,
+                focus_point,
+                ..
+            },
+        ) => {
+            start_id == end_id
+                && map
+                    .get(end_id)
+                    .is_some_and(|e| !is_point_in_element(*focus_point, e, map))
+        }
+        _ => false,
+    };
+    let bound_outside_from_elsewhere = end.mode() == Some(&BindMode::Orbit)
+        && element
+            .linear()
+            .and_then(|l| l.start_binding.as_ref())
+            .map(|b| b.element_id.as_str())
+            != end.element_id();
     let [rx, ry] = [element.x, element.y];
     let last_committed_point_is_inside_commit_zone = s
         .linear
@@ -1036,7 +1161,10 @@ fn linear_pointer_down_on_multi_element(
                 .map_or([pointer.x, pointer.y], |p| p.origin);
             point_distance([origin[0] - rx, origin[1] - ry], p) < LINE_CONFIRM_THRESHOLD
         });
-    if points.len() > 1 && last_committed_point_is_inside_commit_zone {
+    if bound_outside_from_elsewhere // Outside -> orbit: Bind immediately
+        || end_outside_same_element // End outside the start's element: Bind immediately
+        || (points.len() > 1 && last_committed_point_is_inside_commit_zone)
+    {
         *selection = before_clear;
         return action_finalize(elements, selection, session, Some(pointer), ctx, env);
     }
@@ -1090,14 +1218,28 @@ pub fn drawing_pointer_move(
         let n = elements[i].points().map_or(0, <[Point]>::len);
         let linear = s
             .linear
-            .get_or_insert_with(|| LinearDrawing::new_end_selected(n));
-        if linear.last_clicked_point < 0 || linear.last_clicked_point as usize >= n {
+            .get_or_insert_with(|| LinearElementEditor::new(&elements[i], false));
+        let last_clicked_point = linear.initial_state.last_clicked_point;
+        if last_clicked_point < 0 || last_clicked_point as usize >= n {
             // upstream warns "Last clicked point is out of bounds" and
             // fixes it
             linear.selected_points_indices = Some(vec![n - 1]);
-            linear.last_clicked_point = (n - 1) as isize;
+            linear.initial_state.prev_selected_points_indices = None;
+            linear.initial_state.last_clicked_point = (n - 1) as isize;
+            linear.hover_point_index = (n - 1) as isize;
         }
-        handle_point_dragging(elements, i, linear, [grid_x, grid_y], pointer, ctx, env);
+        let (next, suggested_binding) = handle_point_dragging(
+            elements,
+            i,
+            linear,
+            s.suggested_binding.as_ref(),
+            [grid_x, grid_y],
+            &pointer,
+            &ctx.drag(),
+            env,
+        );
+        *linear = next;
+        s.suggested_binding = suggested_binding;
     } else {
         pd.last_coords = [pointer.x, pointer.y];
         let pd = pd.clone();
@@ -1345,181 +1487,6 @@ fn radians_difference(a: f64, b: f64) -> f64 {
     diff.abs()
 }
 
-/// `determineCustomLinearAngle(pivotPoint, draggedPoint)`.
-fn determine_custom_linear_angle(pivot: Point, dragged: Point) -> f64 {
-    jsmath::atan2(dragged[1] - pivot[1], dragged[0] - pivot[0])
-}
-
-/// `LinearElementEditor._getShiftLockedDelta`: the local offset from the
-/// reference point to the pointer, locked to 15° steps.
-fn get_shift_locked_delta(
-    element: &Element,
-    elements_map: ElementsMap<'_>,
-    reference_point: Point,
-    scene_pointer: Point,
-    grid_size: Option<f64>,
-    custom_line_angle: Option<f64>,
-) -> Point {
-    let reference = get_point_global_coordinates(element, reference_point, elements_map);
-    if is_elbow_arrow(element) {
-        return [
-            scene_pointer[0] - reference[0],
-            scene_pointer[1] - reference[1],
-        ];
-    }
-    let [grid_x, grid_y] = get_grid_point(scene_pointer[0], scene_pointer[1], grid_size);
-    let (width, height) = get_locked_linear_cursor_align_size(
-        reference[0],
-        reference[1],
-        grid_x,
-        grid_y,
-        custom_line_angle,
-    );
-    point_rotate_rads([width, height], [0.0, 0.0], -element.angle)
-}
-
-/// The delta that moves `dragged` (whose neighbor is `pivot`) to the
-/// pointer: locked to 15° steps with Shift, on the grid otherwise.
-#[allow(clippy::too_many_arguments)]
-fn dragged_point_delta(
-    elements: &[Element],
-    index: usize,
-    pivot: Point,
-    dragged: Point,
-    scene_pointer: Point,
-    custom_line_angle: f64,
-    angle_locked: bool,
-    pointer: DrawingPointer,
-    ctx: &DrawingContext<'_>,
-) -> Point {
-    let element = &elements[index];
-    let map = ElementsMap::non_deleted(elements);
-    let grid = pointer.grid(ctx);
-    if angle_locked {
-        let [width, height] = get_shift_locked_delta(
-            element,
-            map,
-            pivot,
-            scene_pointer,
-            grid,
-            Some(custom_line_angle),
-        );
-        let target = [width + pivot[0], height + pivot[1]];
-        [target[0] - dragged[0], target[1] - dragged[1]]
-    } else {
-        // `pointerOffset` is zero for a new element
-        let next = create_point_at(element, map, scene_pointer[0], scene_pointer[1], grid);
-        [next[0] - dragged[0], next[1] - dragged[1]]
-    }
-}
-
-/// `pointDraggingUpdates` without binding: the selected points moved by
-/// the delta.
-///
-/// DEVIATION: arrows are moved as lines are; the binding strategies of
-/// their dragged ends are not ported.
-fn point_dragging_updates(
-    element: &Element,
-    selected_points_indices: &[usize],
-    delta: Point,
-) -> PointsPositionUpdates {
-    let points = element.points().unwrap_or(&[]);
-    selected_points_indices
-        .iter()
-        .filter_map(|&i| {
-            // elbow arrows may have changed their number of points
-            let p = points.get(i).or(points.last())?;
-            Some((
-                i,
-                PointUpdate {
-                    point: [p[0] + delta[0], p[1] + delta[1]],
-                    is_dragging: true,
-                },
-            ))
-        })
-        .collect()
-}
-
-/// `LinearElementEditor.handlePointDragging` for the element being drawn:
-/// moves its selected point(s) to the pointer.
-fn handle_point_dragging(
-    elements: &mut [Element],
-    index: usize,
-    linear: &mut LinearDrawing,
-    scene_pointer: Point,
-    pointer: DrawingPointer,
-    ctx: &DrawingContext<'_>,
-    env: &mut dyn Env,
-) {
-    let element = &elements[index];
-    let points = element.points().unwrap_or(&[]).to_vec();
-    if points.len() < 2 {
-        return;
-    }
-    let elbowed = is_elbow_arrow(element);
-    let mut selected = linear.selected_points_indices.clone().unwrap_or_default();
-    let mut last_clicked_point = linear.last_clicked_point;
-    let last = points.len() - 1;
-    if elbowed {
-        if let Some(slot) = selected.iter_mut().find(|i| **i > 0 && **i != last) {
-            *slot = last;
-            last_clicked_point = last as isize;
-        }
-    }
-    if last_clicked_point < 0
-        || !selected.contains(&(last_clicked_point as usize))
-        || last_clicked_point as usize > last
-    {
-        // upstream logs an error and falls back to the last point
-        last_clicked_point = last as isize;
-    }
-    let lcp = last_clicked_point as usize;
-    let dragging_point = points[lcp];
-    let pivot = points[if lcp == 0 { 1 } else { lcp - 1 }];
-    let single_point_dragged = selected.len() == 1;
-    let custom_line_angle = linear
-        .custom_line_angle
-        .unwrap_or_else(|| determine_custom_linear_angle(pivot, dragging_point));
-    let end_is_selected = selected.contains(&last);
-    let angle_locked = pointer.modifiers.shift && single_point_dragged;
-
-    let delta = dragged_point_delta(
-        elements,
-        index,
-        pivot,
-        dragging_point,
-        scene_pointer,
-        custom_line_angle,
-        angle_locked,
-        pointer,
-        ctx,
-    );
-    let positions = point_dragging_updates(&elements[index], &selected, delta);
-    scene_move_points(elements, index, positions, env);
-
-    // elbow arrows add and remove points as they route
-    let n = elements[index].points().map_or(0, <[Point]>::len);
-    let new_selected = if elbowed {
-        vec![if end_is_selected {
-            n.saturating_sub(1)
-        } else {
-            0
-        }]
-    } else {
-        selected
-    };
-    let new_last_clicked_point = if elbowed {
-        new_selected[0] as isize
-    } else {
-        last_clicked_point
-    };
-    linear.selected_points_indices = Some(new_selected);
-    linear.last_clicked_point = new_last_clicked_point;
-    linear.is_dragging = true;
-    linear.custom_line_angle = Some(custom_line_angle);
-    linear.last_point_is_committed = false;
-}
-
 /// Whether [`drawing_hover`] at `pointer` adds a point: upstream then
 /// captures the scene (`store.scheduleCapture()` and a `flushSync` commit)
 /// before the point is added, so the host commits with
@@ -1580,7 +1547,7 @@ pub fn drawing_hover(
             // ([`drawing_hover_adds_point`])
             linear.last_committed_point = Some(last_point);
             linear.selected_points_indices = Some(vec![points.len()]);
-            linear.last_clicked_point = points.len() as isize;
+            linear.initial_state.last_clicked_point = points.len() as isize;
             mutate_element(&mut elements[index], env, |e| {
                 if let Some(p) = e.points_mut() {
                     p.push(local_pointer);
@@ -1612,21 +1579,30 @@ pub fn drawing_hover(
         }
         linear.last_committed_point = Some(points[new_last]);
         linear.last_point_is_committed = true;
-        linear.last_clicked_point = new_last as isize;
+        linear.initial_state.last_clicked_point = new_last as isize;
     } else {
-        // DEVIATION: the arrow's hovered element (`getHoveredElementForBinding`)
-        // is not looked up
-        handle_pointer_move_of_last_point(elements, index, linear, pointer, ctx, env);
+        // (upstream looks up the arrow's hovered element here only for the
+        // `COMPLEX_BINDINGS` bind modes)
+        handle_pointer_move_of_last_point(
+            elements,
+            index,
+            linear,
+            &mut s.suggested_binding,
+            pointer,
+            ctx,
+            env,
+        );
     }
     outcome
 }
 
 /// `LinearElementEditor.handlePointerMove`: the last point follows the
-/// pointer (locked to 15° steps with Shift).
+/// pointer (locked to 15° steps with Shift), binding an arrow's end.
 fn handle_pointer_move_of_last_point(
     elements: &mut [Element],
     index: usize,
-    linear: &mut LinearDrawing,
+    linear: &mut LinearElementEditor,
+    suggested_binding: &mut Option<SuggestedBinding>,
     pointer: DrawingPointer,
     ctx: &DrawingContext<'_>,
     env: &mut dyn Env,
@@ -1642,21 +1618,81 @@ fn handle_pointer_move_of_last_point(
         .custom_line_angle
         .unwrap_or_else(|| determine_custom_linear_angle(pivot, point));
     let angle_locked = pointer.modifiers.shift;
+    let scene_pointer = [pointer.x, pointer.y];
+    let drag_ctx = ctx.drag();
     let delta = dragged_point_delta(
         elements,
         index,
         pivot,
         point,
-        [pointer.x, pointer.y],
+        scene_pointer,
+        // `pointerOffset` is zero for a new element
+        [0.0, 0.0],
         custom_line_angle,
         angle_locked,
-        pointer,
-        ctx,
+        &pointer,
+        &drag_ctx,
     );
-    let positions = point_dragging_updates(&elements[index], &[idx], delta);
-    scene_move_points(elements, index, positions, env);
-    linear.custom_line_angle = Some(custom_line_angle);
+    let updates_suggested_binding = drag_points(
+        elements,
+        index,
+        linear,
+        &[idx],
+        delta,
+        scene_pointer,
+        &pointer,
+        angle_locked,
+        suggested_binding.as_ref(),
+        &drag_ctx,
+        env,
+    );
     linear.last_point_is_committed = false;
+
+    // (moving the arrow above the element it binds to reorders the elements)
+    let index = ElementsMap::non_deleted(elements)
+        .index_of(&linear.element_id)
+        .unwrap_or(index);
+    // Set the suggested binding from the updates if available
+    let element = &elements[index];
+    let next_suggested_binding =
+        if is_arrow_element(element) && !element.locked && ctx.is_binding_enabled(Some(&pointer)) {
+            updates_suggested_binding.clone()
+        } else {
+            None
+        };
+
+    // PERF: upstream skips the state update when nothing it shows changed
+    if linear.custom_line_angle == Some(custom_line_angle)
+        && linear.initial_state.binding.alt_focus_point.is_some()
+        && next_suggested_binding.as_ref().map_or(true, |b| {
+            // `isShallowEqual`: a midpoint is a new array each time
+            suggested_binding.as_ref().is_some_and(|prev| {
+                prev.element_id == b.element_id
+                    && prev.inside == b.inside
+                    && prev.mid_point.is_none()
+                    && b.mid_point.is_none()
+            })
+        })
+    {
+        return;
+    }
+
+    let start_bindable = if is_arrow_element(element) {
+        bound_element_id(element, StartOrEnd::Start)
+    } else {
+        None
+    };
+    linear.custom_line_angle = Some(custom_line_angle);
+    if linear.initial_state.binding.alt_focus_point.is_none() {
+        if let Some(bindable) = start_bindable
+            .filter(|id| updates_suggested_binding.as_ref().map(|b| &b.element_id) != Some(id))
+        {
+            let id = element.id.clone();
+            linear.initial_state.binding.alt_focus_point =
+                alt_focus_point(elements, &id, &bindable, angle_locked, &drag_ctx);
+        }
+    }
+    *suggested_binding = next_suggested_binding;
 }
 
 /// The pointer went up (`onPointerUpFromPointerDownHandler` for a drawing
@@ -1943,7 +1979,7 @@ pub fn is_invisibly_small_element(element: &Element) -> bool {
 }
 
 /// `isValidPolygon(points)` (`typeChecks.ts`).
-fn is_valid_polygon(points: &[Point]) -> bool {
+pub(crate) fn is_valid_polygon(points: &[Point]) -> bool {
     points.len() > 3 && points_equal_default(points[0], points[points.len() - 1])
 }
 
@@ -1955,7 +1991,7 @@ fn can_become_polygon(points: &[Point]) -> bool {
 /// `toggleLinePolygonState(element, true)` (`shape.ts`): the points closed
 /// into a polygon (the last point merged into the first when close), or
 /// `None` if they can't be.
-fn close_line_polygon(points: &[Point]) -> Option<Vec<Point>> {
+pub(crate) fn close_line_polygon(points: &[Point]) -> Option<Vec<Point>> {
     if !can_become_polygon(points) {
         return None;
     }
@@ -1970,48 +2006,6 @@ fn close_line_polygon(points: &[Point]) -> Option<Vec<Point>> {
         updated[n - 1] = first;
     }
     Some(updated)
-}
-
-/// `LinearElementEditor.handlePointerUp` for the element drawn: a dragged
-/// end that closes a loop closes a line into a polygon and snaps to the
-/// other end; the editor's drag state is reset.
-fn linear_handle_pointer_up(
-    elements: &mut [Element],
-    index: usize,
-    linear: &mut LinearDrawing,
-    ctx: &DrawingContext<'_>,
-    env: &mut dyn Env,
-) {
-    if linear.is_dragging {
-        for selected in linear.selected_points_indices.clone().unwrap_or_default() {
-            let points = elements[index].points().unwrap_or(&[]).to_vec();
-            let last = points.len().saturating_sub(1);
-            if (selected == 0 || selected == last) && is_path_a_loop(&points, ctx.zoom) {
-                if is_line_element(&elements[index]) {
-                    let closed = close_line_polygon(&points);
-                    scene_mutate(&mut elements[index], env, |e| {
-                        if let ElementData::Line { polygon, linear } = &mut e.data {
-                            *polygon = true;
-                            if let Some(c) = closed {
-                                linear.points = c;
-                            }
-                        }
-                    });
-                }
-                let points = elements[index].points().unwrap_or(&[]).to_vec();
-                let other = if selected == 0 {
-                    points[points.len() - 1]
-                } else {
-                    points[0]
-                };
-                let mut updates = PointsPositionUpdates::new();
-                updates.insert(selected, PointUpdate::new(other));
-                scene_move_points(elements, index, updates, env);
-            }
-        }
-    }
-    linear.is_dragging = false;
-    linear.custom_line_angle = None;
 }
 
 /// `actionFinalize`: finishes the line, arrow or stroke being drawn. With a
@@ -2047,11 +2041,47 @@ pub fn action_finalize(
     }
     let index = element_index(elements, &s);
 
-    if let (Some(_pointer), Some(linear), Some(i)) = (data, s.linear.as_mut(), index) {
-        linear_handle_pointer_up(elements, i, linear, ctx, env);
-        // DEVIATION: the arrow's dragged end is not bound
-        // (`bindOrUnbindBindingElement`)
+    if let (Some(pointer), Some(linear), Some(i)) = (data, s.linear.as_mut(), index) {
+        // `appState.selectedLinearElement` before the pointer up
+        let initial = linear.initial_state.binding.clone();
+        *linear = handle_pointer_up(elements, linear, pointer.modifiers.shift, ctx.zoom, env);
         let id = elements[i].id.clone();
+        if is_arrow_element(&elements[i]) {
+            // a new arrow binds its end
+            let points = elements[i].points().unwrap_or(&[]);
+            if let Some(last) = points.len().checked_sub(1) {
+                let angle_locked = pointer.modifiers.shift;
+                let point = if angle_locked {
+                    points[last]
+                } else {
+                    create_point_at(
+                        &elements[i],
+                        ElementsMap::non_deleted(elements),
+                        pointer.x,
+                        pointer.y,
+                        pointer.grid(ctx),
+                    )
+                };
+                let mut dragged = PointsPositionUpdates::new();
+                dragged.insert(last, PointUpdate::new(point));
+                bind_or_unbind_binding_element(
+                    elements,
+                    &id,
+                    &dragged,
+                    pointer.x,
+                    pointer.y,
+                    &ctx.binding_state(Some(&pointer), Some(&initial)),
+                    &BindingStrategyOpts {
+                        new_arrow: true,
+                        alt_key: pointer.modifiers.alt,
+                        angle_locked,
+                        grid_size: ctx.grid_size,
+                        ..Default::default()
+                    },
+                    env,
+                );
+            }
+        }
         remove_arrows_without_end_in_frame(elements, std::slice::from_ref(&id), env);
         let too_few = elements[i].points().map_or(0, <[Point]>::len) < 2;
         if is_invisibly_small_element(&elements[i]) {
@@ -2097,9 +2127,13 @@ pub fn action_finalize(
         if let Some(linear) = hover_line {
             let end_is_uncommitted =
                 linear.last_committed_point.is_none() || !linear.last_point_is_committed;
+            let initial = linear.initial_state.binding.clone();
             if end_is_uncommitted && is_elbow_arrow(&elements[i]) {
-                // an elbow arrow with only its start placed is discarded
+                // an elbow arrow with only its start placed is discarded (only
+                // the start is bound by then, the end binds on the click)
                 should_commit = false;
+                let id = elements[i].id.clone();
+                unbind_binding_element_in_scene(elements, &id, StartOrEnd::Start, true, env);
                 discard = true;
             } else if end_is_uncommitted {
                 should_commit = false;
@@ -2108,7 +2142,35 @@ pub fn action_finalize(
                         p.pop();
                     }
                 });
-                // DEVIATION: the arrow's new end is not bound again
+                // the arrow's new end binds again
+                let element = &elements[i];
+                let points = element.points().unwrap_or(&[]);
+                let has_end_binding = element.linear().is_some_and(|l| l.end_binding.is_some());
+                // after slicing the trailing point a <2-point arrow may be left
+                if is_arrow_element(element) && has_end_binding && points.len() > 1 {
+                    let last = points.len() - 1;
+                    let mut dragged = PointsPositionUpdates::new();
+                    dragged.insert(last, PointUpdate::new(points[last]));
+                    let global_point = get_point_at_index_global_coordinates(
+                        element,
+                        -1,
+                        ElementsMap::non_deleted(elements),
+                    );
+                    let id = element.id.clone();
+                    bind_or_unbind_binding_element(
+                        elements,
+                        &id,
+                        &dragged,
+                        global_point[0],
+                        global_point[1],
+                        &ctx.binding_state(None, Some(&initial)),
+                        &BindingStrategyOpts {
+                            new_arrow: s.element_id.is_some(),
+                            ..Default::default()
+                        },
+                        env,
+                    );
+                }
             }
         }
 
@@ -2250,6 +2312,8 @@ mod tests {
             viewport_width: 0.0,
             pen_mode: false,
             hit_test: &hit_test,
+            binding_enabled: true,
+            is_midpoint_snapping_enabled: true,
         };
         let down = DrawingPointer::mouse(from[0], from[1]);
         drawing_pointer_down(

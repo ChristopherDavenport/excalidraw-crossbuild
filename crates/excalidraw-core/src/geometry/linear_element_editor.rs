@@ -1,28 +1,40 @@
 //! The static geometry helpers of `LinearElementEditor`
 //! (`packages/element/src/linearElementEditor.ts`): point coordinates,
-//! label placement along the path, and `movePoints`. The editor's pointer
-//! handling (instance state, dragging, adding points) is not ported.
+//! label placement along the path, `movePoints`, and the point drag with
+//! arrow binding (`pointDraggingUpdates`), and the editor's state
+//! ([`LinearElementEditor`]) with the hit tests on its handles. The editor's
+//! pointer handling and the operations that change points live in
+//! `actions::line_editor`.
 //!
 //! Upstream memoizes label positions and path metrics per element version;
 //! we compute on demand.
 
 use std::collections::BTreeMap;
 
+use super::binding::{
+    calculate_fixed_point_for_non_elbow_arrow_binding,
+    get_binding_strategy_for_dragging_binding_element_endpoints, update_bound_point,
+    BindingInitialState, BindingState, BindingStrategy, BindingStrategyOpts, StartOrEnd,
+};
 use super::bounds::{get_element_points_coords, get_grid_point, Bounds};
+use super::elbow_arrow::ElbowArrowOptions;
 use super::math::{
     bezier_equation, clamp, curve_closest_parameter, curve_length, curve_length_at_parameter,
     curve_point_at_length, line_segment_closest_parameter, line_segment_point_at, point_center,
-    point_distance, point_rotate_rads, Point,
+    point_distance, point_rotate_rads, points_equal, Point, PRECISION,
 };
 use super::type_checks::{
     get_bound_text_element, is_arrow_element, is_elbow_arrow, is_line_element, ElementsMap,
 };
 use super::utils::{
-    deconstruct_linear_or_free_draw_element, get_linear_element_path_segments, LinearPathSegment,
+    deconstruct_linear_or_free_draw_element, get_linear_element_path_segments,
+    get_snap_outline_mid_point, LinearPathSegment,
 };
 use crate::env::Env;
-use crate::model::{binding_json, points_json, Binding, Element, ElementData, JsonMap};
-use crate::mutate::{bump_version, mutate_element, scene_mutate_element, size_from_points};
+use crate::model::{binding_json, points_json, BindMode, Binding, Element, ElementData, JsonMap};
+use crate::mutate::{
+    bump_version, mutate_element, scene_mutate_element_with_options, size_from_points,
+};
 use crate::rough::{get_curve_path_ops, get_min_max_xy_from_curve_path_ops, jsmath};
 
 /// One entry of `PointsPositionUpdates` (`types.ts`).
@@ -52,12 +64,21 @@ pub struct BindingUpdates {
     pub end_binding: Option<Option<Binding>>,
 }
 
-/// The `options` of `movePoints` that apply to non-elbow linear elements.
+/// The `options` of `movePoints`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MovePointsOptions {
     /// keep the points between the first and last where they are (in
     /// scene coordinates) when the first point moves
     pub move_mid_points_with_element: bool,
+    /// For elbow arrows (see [`ElbowArrowOptions`]): `None` is `undefined`.
+    pub is_binding_enabled: Option<bool>,
+    /// For elbow arrows: `None` is `undefined`.
+    pub is_midpoint_snapping_enabled: Option<bool>,
+    /// For elbow arrows: whether the start binds inside the element it's
+    /// dragged into.
+    pub start_inside: Option<bool>,
+    /// For elbow arrows: the same for the end.
+    pub end_inside: Option<bool>,
 }
 
 /// `LinearElementEditor.getPointGlobalCoordinates(element, p, elementsMap)`:
@@ -556,6 +577,13 @@ pub fn move_points(
             .collect()
     };
 
+    let elbow_options = ElbowArrowOptions {
+        is_dragging: point_updates.values().any(|u| u.is_dragging),
+        is_binding_enabled: options.is_binding_enabled,
+        is_midpoint_snapping_enabled: options.is_midpoint_snapping_enabled,
+        start_inside: options.start_inside,
+        end_inside: options.end_inside,
+    };
     update_points(
         elements,
         index,
@@ -563,13 +591,14 @@ pub fn move_points(
         offset_x,
         offset_y,
         other_updates,
+        &elbow_options,
         env,
     );
 }
 
 /// `points` with the size upstream's `mutateElement` derives from them
 /// (`getSizeFromPoints`, compared even when the points are unchanged).
-fn set_points(e: &mut Element, next_points: Vec<Point>) {
+pub(crate) fn set_points(e: &mut Element, next_points: Vec<Point>) {
     let (width, height) = size_from_points(&next_points);
     e.width = width;
     e.height = height;
@@ -578,7 +607,36 @@ fn set_points(e: &mut Element, next_points: Vec<Point>) {
     }
 }
 
+/// `getNormalizedPoints({ points })` then `LinearElementEditor._updatePoints`,
+/// as `deletePoints` and `addPoints` move the element by the first point's
+/// offset. Doesn't update the scene (the caller does).
+pub(crate) fn update_normalized_points(
+    elements: &mut [Element],
+    index: usize,
+    next_points: Vec<Point>,
+    env: &mut dyn Env,
+) {
+    let Some(&[offset_x, offset_y]) = next_points.first() else {
+        return;
+    };
+    let normalized = next_points
+        .iter()
+        .map(|p| [p[0] - offset_x, p[1] - offset_y])
+        .collect();
+    update_points(
+        elements,
+        index,
+        normalized,
+        offset_x,
+        offset_y,
+        None,
+        &ElbowArrowOptions::default(),
+        env,
+    );
+}
+
 /// `LinearElementEditor._updatePoints`.
+#[allow(clippy::too_many_arguments)]
 fn update_points(
     elements: &mut [Element],
     index: usize,
@@ -586,6 +644,7 @@ fn update_points(
     offset_x: f64,
     offset_y: f64,
     other_updates: Option<BindingUpdates>,
+    elbow_options: &ElbowArrowOptions,
     env: &mut dyn Env,
 ) {
     let other_updates = other_updates.unwrap_or_default();
@@ -614,7 +673,7 @@ fn update_points(
         }
         updates.insert("points".into(), points_json(&next_points));
         // (cannot fail: the update is well-formed)
-        let _ = scene_mutate_element(elements, index, env, &updates);
+        let _ = scene_mutate_element_with_options(elements, index, env, &updates, elbow_options);
         return;
     }
 
@@ -640,4 +699,727 @@ fn update_points(
     if !changed && sets_binding_object {
         bump_version(element, env, None);
     }
+}
+
+/// `appState.suggestedBinding`: the element an arrow end being drawn or
+/// dragged would bind to, for the editor to highlight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SuggestedBinding {
+    pub element_id: String,
+    /// The side midpoint the end snaps to, if any.
+    pub mid_point: Option<Point>,
+    /// The end binds inside the element (an elbow arrow), where there are no
+    /// midpoints to snap to.
+    pub inside: bool,
+}
+
+/// `PointMoveOtherUpdates` (`linearElementEditor.ts`): the bindings a point
+/// drag sets, and the suggested binding.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PointMoveOtherUpdates {
+    /// `None` leaves the binding, `Some(None)` breaks it.
+    pub start_binding: Option<Option<Binding>>,
+    pub end_binding: Option<Option<Binding>>,
+    pub suggested_binding: Option<SuggestedBinding>,
+}
+
+/// What `point_dragging_updates` returns.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PointDraggingUpdates {
+    pub positions: PointsPositionUpdates,
+    pub updates: Option<PointMoveOtherUpdates>,
+    /// For elbow arrows (`inside`): whether the dragged end binds inside,
+    /// and whether a new arrow's start reverted to orbiting.
+    pub start_inside: Option<bool>,
+    pub end_inside: Option<bool>,
+    /// The element the dragged end is over (`hit`).
+    pub hit: Option<String>,
+}
+
+/// The editor state `point_dragging_updates` reads (upstream's `app`).
+#[derive(Clone, Copy, Debug)]
+pub struct PointDraggingContext<'a> {
+    /// `app.state`'s binding parts, with the line editor's `initialState`.
+    pub binding: BindingState<'a>,
+    /// `!!app.state.newElement`.
+    pub new_arrow: bool,
+    /// `app.getEffectiveGridSize()`.
+    pub grid_size: Option<f64>,
+    /// `app.state.suggestedBinding`.
+    pub suggested_binding: Option<&'a SuggestedBinding>,
+    /// `linearElementEditor.pointerOffset`.
+    pub pointer_offset: Point,
+}
+
+/// `pointDraggingUpdates(selectedPointsIndices, deltaX, deltaY,
+/// scenePointerX, scenePointerY, elementsMap, element, elements, app,
+/// angleLocked, altKey, linearElementEditor)` (`linearElementEditor.ts`):
+/// the selected points moved by the delta and, for an arrow, how its
+/// dragged end binds: the new bindings, the suggested binding, and the
+/// bound ends moved where their bindings put them. The elements are
+/// `elements_map`'s, in order.
+#[allow(clippy::too_many_arguments)]
+pub fn point_dragging_updates(
+    selected_points_indices: &[usize],
+    delta_x: f64,
+    delta_y: f64,
+    scene_pointer_x: f64,
+    scene_pointer_y: f64,
+    elements_map: ElementsMap<'_>,
+    element: &Element,
+    app: &PointDraggingContext<'_>,
+    angle_locked: bool,
+    alt_key: bool,
+) -> PointDraggingUpdates {
+    let points = element.points().unwrap_or(&[]);
+    let naive_dragging_points: PointsPositionUpdates = selected_points_indices
+        .iter()
+        .filter_map(|&i| {
+            // NOTE: Avoid stale point index issue potentially caused by elbow
+            // arrows unpredictably changing the number of points during dragging
+            let p = points.get(i).or(points.last())?;
+            Some((
+                i,
+                PointUpdate {
+                    point: [p[0] + delta_x, p[1] + delta_y],
+                    is_dragging: true,
+                },
+            ))
+        })
+        .collect();
+
+    // Linear elements have no special logic
+    if !is_arrow_element(element) || points.is_empty() {
+        return PointDraggingUpdates {
+            positions: naive_dragging_points,
+            ..Default::default()
+        };
+    }
+
+    let last = points.len() - 1;
+    let start_is_dragged = selected_points_indices.contains(&0);
+    let end_is_dragged = selected_points_indices.contains(&last);
+
+    let (start, end) = get_binding_strategy_for_dragging_binding_element_endpoints(
+        element,
+        &naive_dragging_points,
+        scene_pointer_x,
+        scene_pointer_y,
+        elements_map,
+        &app.binding,
+        &BindingStrategyOpts {
+            new_arrow: app.new_arrow,
+            angle_locked,
+            alt_key,
+            grid_size: app.grid_size,
+            ..Default::default()
+        },
+    );
+    let pointer = [
+        scene_pointer_x - app.pointer_offset[0],
+        scene_pointer_y - app.pointer_offset[1],
+    ];
+    let zoom = app.binding.zoom;
+
+    if is_elbow_arrow(element) {
+        let dragged_strategy = if start_is_dragged {
+            Some(&start)
+        } else if end_is_dragged {
+            Some(&end)
+        } else {
+            None
+        };
+        let suggested_binding_element = dragged_strategy
+            .and_then(BindingStrategy::element_id)
+            .and_then(|id| elements_map.get(id));
+        let is_inside = dragged_strategy.is_some_and(|s| s.mode() == Some(&BindMode::Inside));
+        // Elbow arrows are only bound on drop, so the routing is told whether
+        // the dragged end binds inside (and whether a temporarily inside-bound
+        // start has reverted to orbiting once the cursor leaves its shape)
+        let (start_inside, end_inside) = if start_is_dragged {
+            (Some(is_inside), None)
+        } else if end_is_dragged {
+            (
+                (start.mode() == Some(&BindMode::Orbit)).then_some(false),
+                Some(is_inside),
+            )
+        } else {
+            (None, None)
+        };
+        return PointDraggingUpdates {
+            positions: naive_dragging_points,
+            updates: Some(PointMoveOtherUpdates {
+                suggested_binding: suggested_binding_element.map(|e| SuggestedBinding {
+                    element_id: e.id.clone(),
+                    inside: is_inside,
+                    mid_point: if app.binding.is_midpoint_snapping_enabled && !is_inside {
+                        get_snap_outline_mid_point(pointer, e, elements_map, zoom, true)
+                    } else {
+                        None
+                    },
+                }),
+                ..Default::default()
+            }),
+            start_inside,
+            end_inside,
+            hit: suggested_binding_element.map(|e| e.id.clone()),
+        };
+    }
+
+    // Handle the case where neither endpoint is being dragged but we need to
+    // update bound endpoints
+    if !start_is_dragged && !end_is_dragged {
+        let mut next_arrow = element.clone();
+        if let Some(p) = next_arrow.points_mut() {
+            for (idx, point) in p.iter_mut().enumerate() {
+                if let Some(u) = naive_dragging_points.get(&idx) {
+                    *point = u.point;
+                }
+            }
+        }
+        let mut positions = naive_dragging_points.clone();
+        for (start_or_end, index) in [(StartOrEnd::Start, 0), (StartOrEnd::End, last)] {
+            let binding = match start_or_end {
+                StartOrEnd::Start => element.linear().and_then(|l| l.start_binding.as_ref()),
+                StartOrEnd::End => element.linear().and_then(|l| l.end_binding.as_ref()),
+            };
+            let Some(binding) = binding else { continue };
+            let Some(bindable) = elements_map.get(&binding.element_id) else {
+                continue;
+            };
+            if let Some(point) = update_bound_point(
+                &next_arrow,
+                start_or_end,
+                Some(binding),
+                bindable,
+                elements_map,
+                false,
+            ) {
+                positions.insert(
+                    index,
+                    PointUpdate {
+                        point,
+                        is_dragging: true,
+                    },
+                );
+            }
+        }
+        return PointDraggingUpdates {
+            positions,
+            ..Default::default()
+        };
+    }
+
+    if start_is_dragged == end_is_dragged {
+        return PointDraggingUpdates {
+            positions: naive_dragging_points,
+            ..Default::default()
+        };
+    }
+
+    // Generate the next bindings for the arrow
+    let mut updates = PointMoveOtherUpdates::default();
+    let suggested = |strategy: &BindingStrategy| {
+        let element = elements_map.get(strategy.element_id()?)?;
+        Some(SuggestedBinding {
+            element_id: element.id.clone(),
+            mid_point: get_snap_outline_mid_point(pointer, element, elements_map, zoom, false),
+            inside: false,
+        })
+    };
+    for (strategy, start_or_end, dragged) in [
+        (&start, StartOrEnd::Start, start_is_dragged),
+        (&end, StartOrEnd::End, end_is_dragged),
+    ] {
+        let binding = match strategy {
+            BindingStrategy::Unbind => Some(None),
+            BindingStrategy::Bind {
+                mode,
+                element_id,
+                focus_point,
+            } => {
+                let target = elements_map.get(element_id);
+                let fixed_point = target.map_or([0.5001, 0.5001], |target| {
+                    calculate_fixed_point_for_non_elbow_arrow_binding(
+                        element,
+                        target,
+                        start_or_end,
+                        elements_map,
+                        Some(*focus_point),
+                    )
+                });
+                // the default (`_simple`) strategy suggests any binding of the
+                // dragged end
+                if dragged {
+                    updates.suggested_binding = suggested(strategy);
+                }
+                Some(Some(Binding {
+                    element_id: element_id.clone(),
+                    mode: mode.clone(),
+                    fixed_point,
+                    extra: Default::default(),
+                }))
+            }
+            BindingStrategy::Keep => {
+                if dragged {
+                    updates.suggested_binding = app.suggested_binding.cloned();
+                }
+                None
+            }
+        };
+        match start_or_end {
+            StartOrEnd::Start => updates.start_binding = binding,
+            StartOrEnd::End => updates.end_binding = binding,
+        }
+    }
+
+    // Simulate the updated arrow for the bind point calculation
+    let offset = |p: Point| [p[0] + delta_x, p[1] + delta_y];
+    let mut next_arrow = element.clone();
+    if let Some(p) = next_arrow.points_mut() {
+        if start_is_dragged {
+            p[0] = offset(points[0]);
+        }
+        if end_is_dragged {
+            p[last] = offset(points[last]);
+        }
+    }
+    if let Some(l) = next_arrow.linear_mut() {
+        if let Some(b) = &updates.start_binding {
+            l.start_binding = b.clone();
+        }
+        if let Some(b) = &updates.end_binding {
+            l.end_binding = b.clone();
+        }
+    }
+    let next_binding = |arrow: &Element, start_or_end: StartOrEnd| -> Option<Binding> {
+        let l = arrow.linear()?;
+        match start_or_end {
+            StartOrEnd::Start => l.start_binding.clone(),
+            StartOrEnd::End => l.end_binding.clone(),
+        }
+    };
+
+    // We need to update the non-dragged point too if bound, so we look up the
+    // old binding to trigger updateBoundPoint
+    let next_end_binding = next_binding(&next_arrow, StartOrEnd::End);
+    let end_bindable = next_end_binding
+        .as_ref()
+        .and_then(|b| elements_map.get(end.element_id().unwrap_or(&b.element_id)));
+    let next_points = next_arrow.points().unwrap_or(&[]).to_vec();
+    let end_local_point = match end_bindable {
+        Some(bindable) => update_bound_point(
+            &next_arrow,
+            StartOrEnd::End,
+            next_end_binding.as_ref(),
+            bindable,
+            elements_map,
+            end_is_dragged,
+        )
+        .unwrap_or(next_points[last]),
+        None => next_points[last],
+    };
+    // We need to keep the simulated next arrow up-to-date, because
+    // updateBoundPoint looks at the opposite point
+    if let Some(p) = next_arrow.points_mut() {
+        p[last] = end_local_point;
+    }
+
+    let next_start_binding = next_binding(&next_arrow, StartOrEnd::Start);
+    let start_bindable = next_start_binding
+        .as_ref()
+        .and_then(|b| elements_map.get(start.element_id().unwrap_or(&b.element_id)));
+    let next_start = next_points[0];
+    let start_local_point = match start_bindable {
+        Some(bindable) => update_bound_point(
+            &next_arrow,
+            StartOrEnd::Start,
+            next_start_binding.as_ref(),
+            bindable,
+            elements_map,
+            start_is_dragged,
+        )
+        .unwrap_or(next_start),
+        None => next_start,
+    };
+
+    let end_changed = end_bindable.is_some();
+    let start_changed = point_distance(start_local_point, next_start) != 0.0;
+
+    let mut indices: Vec<usize> = selected_points_indices.to_vec();
+    if start_bindable.is_some() && start_changed && !indices.contains(&0) {
+        indices.push(0);
+    }
+    if end_bindable.is_some() && end_changed && !indices.contains(&last) {
+        indices.push(last);
+    }
+
+    let positions = indices
+        .into_iter()
+        .filter_map(|idx| {
+            let update = if idx == 0 {
+                PointUpdate {
+                    point: start_local_point,
+                    is_dragging: true,
+                }
+            } else if idx == last {
+                PointUpdate {
+                    point: end_local_point,
+                    is_dragging: true,
+                }
+            } else {
+                *naive_dragging_points.get(&idx)?
+            };
+            Some((idx, update))
+        })
+        .collect();
+
+    let hit = if start_is_dragged { &start } else { &end }
+        .element_id()
+        .map(str::to_owned);
+    PointDraggingUpdates {
+        positions,
+        updates: Some(updates),
+        start_inside: None,
+        end_inside: None,
+        hit,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The editor's state (`appState.selectedLinearElement`) and the hit tests on
+// its point handles and segment midpoints.
+// ---------------------------------------------------------------------------
+
+/// `LinearElementEditor.POINT_HANDLE_SIZE`: the point handles' size in
+/// screen pixels.
+pub const POINT_HANDLE_SIZE: f64 = 10.0;
+
+/// `initialState.segmentMidpoint`: the segment midpoint the pointer went
+/// down on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SegmentMidpoint {
+    pub value: Option<Point>,
+    /// The index the point it adds takes (the segment's end); upstream
+    /// keeps `-1` when the midpoint isn't found.
+    pub index: Option<isize>,
+    /// The point was added (the drag past the midpoint started).
+    pub added: bool,
+}
+
+/// `LinearElementEditor.initialState`: what the editor's pointer down
+/// recorded, for the drag and pointer up that follow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinearEditorInitialState {
+    /// `prevSelectedPointsIndices`.
+    pub prev_selected_points_indices: Option<Vec<usize>>,
+    /// `lastClickedPoint`: the point pressed, `-1` when none.
+    pub last_clicked_point: isize,
+    pub segment_midpoint: SegmentMidpoint,
+    /// `origin`, `arrowStartIsInside`, `altFocusPoint`,
+    /// `arrowOtherEndpointInitialBinding` and `elbowDragEnclosingIds`.
+    pub binding: BindingInitialState,
+}
+
+impl Default for LinearEditorInitialState {
+    fn default() -> Self {
+        Self {
+            prev_selected_points_indices: None,
+            last_clicked_point: -1,
+            segment_midpoint: SegmentMidpoint::default(),
+            binding: BindingInitialState::default(),
+        }
+    }
+}
+
+/// `LinearElementEditor` (`linearElementEditor.ts`): the line editor's
+/// state, upstream's `appState.selectedLinearElement`. A lone selected
+/// line or arrow has one that isn't editing (its ends can be dragged); the
+/// editor proper (`is_editing`) shows and edits every point.
+///
+/// Upstream's object is replaced on every change; here it is a value.
+///
+/// DEVIATION: the focus point handles of bound arrows
+/// (`hoveredFocusPointBinding`, `draggedFocusPointBinding`) are not
+/// modeled.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinearElementEditor {
+    pub element_id: String,
+    /// `selectedPointsIndices`: sorted, `None` when no point is selected.
+    pub selected_points_indices: Option<Vec<usize>>,
+    pub initial_state: LinearEditorInitialState,
+    /// `isDragging`: a point is being dragged.
+    pub is_dragging: bool,
+    /// `lastUncommittedPoint`: the point an Alt hover adds in the editor.
+    pub last_uncommitted_point: Option<Point>,
+    /// `lastCommittedPoint`: while a line is placed point by point, its
+    /// last placed point.
+    pub last_committed_point: Option<Point>,
+    /// Whether the line's last point is the object `lastCommittedPoint`
+    /// refers to: upstream compares points by reference, and every point
+    /// move replaces them all.
+    pub(crate) last_point_is_committed: bool,
+    /// `pointerOffset`: from the pressed point to the pointer.
+    pub pointer_offset: Point,
+    /// `hoverPointIndex`: the point handle under the pointer, `-1` when none.
+    pub hover_point_index: isize,
+    /// `segmentMidPointHoveredCoords`.
+    pub segment_mid_point_hovered_coords: Option<Point>,
+    pub elbowed: bool,
+    /// `customLineAngle`: the angle Shift locks the dragged segment to.
+    pub custom_line_angle: Option<f64>,
+    /// `isEditing`: the editor proper is open.
+    pub is_editing: bool,
+}
+
+impl LinearElementEditor {
+    /// `new LinearElementEditor(element, elementsMap, isEditing)`.
+    ///
+    /// DEVIATION: upstream normalizes the element's points if the first
+    /// isn't `[0, 0]` (logging an error); elements here are normalized on
+    /// load.
+    pub fn new(element: &Element, is_editing: bool) -> Self {
+        Self {
+            element_id: element.id.clone(),
+            selected_points_indices: None,
+            initial_state: LinearEditorInitialState::default(),
+            is_dragging: false,
+            last_uncommitted_point: None,
+            last_committed_point: None,
+            last_point_is_committed: false,
+            pointer_offset: [0.0, 0.0],
+            hover_point_index: -1,
+            segment_mid_point_hovered_coords: None,
+            elbowed: is_elbow_arrow(element),
+            custom_line_angle: None,
+            is_editing,
+        }
+    }
+
+    /// The editor of a line being drawn, with its end point selected, as a
+    /// linear tool's pointer down makes it.
+    pub(crate) fn new_end_selected(element: &Element) -> Self {
+        let end = element.points().map_or(0, <[Point]>::len).saturating_sub(1);
+        let mut editor = Self::new(element, false);
+        editor.selected_points_indices = Some(vec![end]);
+        editor.initial_state.last_clicked_point = end as isize;
+        editor
+    }
+}
+
+/// `LinearElementEditor.isPointHandle(element, index)`: whether the point
+/// has a handle (an elbow arrow's only at its ends).
+pub fn is_point_handle(element: &Element, index: isize) -> bool {
+    let n = element.points().map_or(0, <[Point]>::len) as isize;
+    index >= 0 && (!is_elbow_arrow(element) || index == 0 || index == n - 1)
+}
+
+/// `LinearElementEditor.getPointIndexUnderCursor(element, elementsMap,
+/// zoom, x, y)`: the point whose handle is at the scene position (the last
+/// one where they overlap), `-1` when none.
+pub fn get_point_index_under_cursor(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+    x: f64,
+    y: f64,
+) -> isize {
+    let point_handles = get_points_global_coordinates(element, elements_map);
+    // loop from right to left because points on the right are rendered over
+    // points on the left, thus should take precedence when clicking, if they
+    // overlap
+    for (idx, p) in point_handles.iter().enumerate().rev() {
+        // +1px to account for outline stroke
+        if point_distance([x, y], *p) * zoom < POINT_HANDLE_SIZE + 1.0 {
+            return idx as isize;
+        }
+    }
+    -1
+}
+
+/// `LinearElementEditor.arePointsEqual(point1, point2)`.
+pub fn are_points_equal(point1: Option<Point>, point2: Option<Point>) -> bool {
+    match (point1, point2) {
+        (None, None) => true,
+        (Some(a), Some(b)) => points_equal(a, b, PRECISION),
+        _ => false,
+    }
+}
+
+/// `normalizeSelectedPoints(points)`: sorted and deduplicated, without
+/// `-1`; `None` when empty.
+pub fn normalize_selected_points(points: &[isize]) -> Option<Vec<usize>> {
+    let mut next: Vec<usize> = Vec::new();
+    for &p in points {
+        if let Ok(p) = usize::try_from(p) {
+            if !next.contains(&p) {
+                next.push(p);
+            }
+        }
+    }
+    next.sort_unstable();
+    (!next.is_empty()).then_some(next)
+}
+
+/// `LinearElementEditor.isSegmentTooShort(element, startPoint, endPoint,
+/// index, zoom, elementsMap)`: whether the segment is too short for a
+/// midpoint handle.
+pub fn is_segment_too_short(
+    element: &Element,
+    start_point: Point,
+    end_point: Point,
+    index: usize,
+    zoom: f64,
+    elements_map: ElementsMap<'_>,
+) -> bool {
+    let points = element.points().unwrap_or(&[]);
+    if is_elbow_arrow(element) {
+        if index < points.len() {
+            return point_distance(start_point, end_point) * zoom < POINT_HANDLE_SIZE / 2.0;
+        }
+        return false;
+    }
+
+    let mut distance = point_distance(start_point, end_point);
+    if points.len() > 2 && element.roundness.is_some() {
+        let (_, curves) = deconstruct_linear_or_free_draw_element(element, elements_map);
+        // DEVIATION: upstream throws (invariant) where there is no such
+        // curve; the straight distance is kept
+        if let Some(c) = curves.get(index) {
+            distance = curve_length(c);
+        }
+    }
+    distance * zoom < POINT_HANDLE_SIZE * 4.0
+}
+
+/// `LinearElementEditor.getEditorMidPoints(element, elementsMap,
+/// appState)`: the segments' midpoints, `None` for a segment too short
+/// for one. Outside the editor (`is_editing` is
+/// `appState.selectedLinearElement?.isEditing`) only elbow arrows, lines
+/// of two points and labeled lines have them.
+pub fn get_editor_mid_points(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    is_editing: bool,
+    zoom: f64,
+) -> Vec<Option<Point>> {
+    let points = element.points().unwrap_or(&[]);
+    let bound_text = get_bound_text_element(element, elements_map);
+
+    // Since its not needed outside editor unless 2 pointer lines or bound text
+    if !is_elbow_arrow(element) && !is_editing && points.len() > 2 && bound_text.is_none() {
+        return Vec::new();
+    }
+
+    let global = get_points_global_coordinates(element, elements_map);
+    let mut midpoints = Vec::new();
+    for index in 0..global.len().saturating_sub(1) {
+        if is_segment_too_short(
+            element,
+            points[index],
+            points[index + 1],
+            index,
+            zoom,
+            elements_map,
+        ) {
+            midpoints.push(None);
+            continue;
+        }
+        midpoints.push(get_segment_mid_point(element, index + 1, elements_map));
+    }
+    midpoints
+}
+
+/// `LinearElementEditor.getSegmentMidpointHitCoords(linearElementEditor,
+/// scenePointer, appState, elementsMap)`: the segment midpoint handle at
+/// the scene position, if any (the one hovered first).
+pub fn get_segment_midpoint_hit_coords(
+    editor: &LinearElementEditor,
+    scene_pointer: Point,
+    is_editing: bool,
+    zoom: f64,
+    elements_map: ElementsMap<'_>,
+) -> Option<Point> {
+    let element = elements_map.get(&editor.element_id)?;
+    let clicked_point_index = get_point_index_under_cursor(
+        element,
+        elements_map,
+        zoom,
+        scene_pointer[0],
+        scene_pointer[1],
+    );
+    if !is_elbow_arrow(element) && clicked_point_index >= 0 {
+        return None;
+    }
+    let points = element.points().unwrap_or(&[]);
+    if points.len() >= 3 && !is_editing && !is_elbow_arrow(element) {
+        return None;
+    }
+
+    let threshold = (POINT_HANDLE_SIZE + 1.0) / zoom;
+
+    if let Some(existing) = editor.segment_mid_point_hovered_coords {
+        if point_distance(existing, scene_pointer) <= threshold {
+            return Some(existing);
+        }
+    }
+    get_editor_mid_points(element, elements_map, is_editing, zoom)
+        .into_iter()
+        .flatten()
+        .find(|m| point_distance(*m, scene_pointer) <= threshold)
+}
+
+/// `LinearElementEditor.getSegmentMidPointIndex(linearElementEditor,
+/// appState, midPoint, elementsMap)`: the index of the segment's end, `-1`
+/// when `mid_point` is no midpoint.
+pub fn get_segment_mid_point_index(
+    editor: &LinearElementEditor,
+    is_editing: bool,
+    zoom: f64,
+    mid_point: Point,
+    elements_map: ElementsMap<'_>,
+) -> isize {
+    let Some(element) = elements_map.get(&editor.element_id) else {
+        return -1;
+    };
+    get_editor_mid_points(element, elements_map, is_editing, zoom)
+        .into_iter()
+        .position(|m| are_points_equal(Some(mid_point), m))
+        .map_or(-1, |i| i as isize + 1)
+}
+
+/// `LinearElementEditor.handleBoxSelection(event, appState, setState,
+/// elementsMap)`: in the editor, the points within the selection box
+/// (`[x1, y1, x2, y2]`) become selected, with Shift added to the
+/// selection. An elbow arrow's inner points are never selected.
+pub fn handle_box_selection(
+    editor: &mut LinearElementEditor,
+    selection_box: Bounds,
+    shift: bool,
+    elements_map: ElementsMap<'_>,
+) -> bool {
+    if !editor.is_editing {
+        return false;
+    }
+    let Some(element) = elements_map.get(&editor.element_id) else {
+        return false;
+    };
+    let [x1, y1, x2, y2] = selection_box;
+    let n = element.points().map_or(0, <[Point]>::len);
+    let next: Vec<usize> = get_points_global_coordinates(element, elements_map)
+        .iter()
+        .enumerate()
+        .filter(|(index, p)| {
+            (p[0] >= x1 && p[0] <= x2 && p[1] >= y1 && p[1] <= y2)
+                || (shift
+                    && editor
+                        .selected_points_indices
+                        .as_ref()
+                        .is_some_and(|s| s.contains(index)))
+        })
+        .map(|(index, _)| index)
+        .filter(|&index| !is_elbow_arrow(element) || index == 0 || index + 1 == n)
+        .collect();
+    editor.selected_points_indices = (!next.is_empty()).then_some(next);
+    true
 }

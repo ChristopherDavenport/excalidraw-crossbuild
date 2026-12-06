@@ -32,7 +32,9 @@ mod sticky;
 pub mod text_edit;
 pub mod update;
 
-pub use arrow_binding::{bind_arrow_end, bind_binding_element, unbind_arrow_end};
+pub use arrow_binding::{
+    bind_arrow_end, bind_binding_element, bind_or_unbind_binding_element, unbind_arrow_end,
+};
 pub use bound_text::{
     bind_text, bind_text_to_container, unbind_text, unbind_text_from_container,
     OriginalContainerCache,

@@ -33,11 +33,6 @@ use std::collections::HashSet;
 /// so the entry can be dropped.
 const KNOWN_GAPS: &[(&str, usize, &str)] = &[
     (
-        "app-draw-arrow-binding",
-        EVERY_STEP,
-        "arrows bind to shapes as they are drawn: roadmap item 4",
-    ),
-    (
         "app-draw-sticky",
         17,
         "a sticky note's label (`startTextEditing`) is left to the app",
@@ -402,7 +397,10 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
     };
     let ops = case["ops"].as_array().cloned().unwrap_or_default();
     let steps = expected["steps"].as_array().cloned().unwrap_or_default();
-    app_selection_ops::reset(case["recordDrawing"].as_bool() == Some(true));
+    app_selection_ops::reset(
+        case["recordDrawing"].as_bool() == Some(true),
+        case["recordLinearEditor"].as_bool() == Some(true),
+    );
 
     for (i, (op, step)) in ops.iter().zip(&steps).enumerate() {
         let op = op.as_object().expect("op object");
@@ -500,8 +498,14 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                 }
             }
             Outcome::Unsupported(op) => {
-                tally.steps_unsupported += 1;
-                *tally.unsupported_ops.entry(op.clone()).or_default() += 1;
+                if let Some(why) = known_gap(name, i) {
+                    tally.known.push(format!(
+                        "{name} step {i} ({op_name}): unsupported op {op} [known: {why}]"
+                    ));
+                } else {
+                    tally.steps_unsupported += 1;
+                    *tally.unsupported_ops.entry(op.clone()).or_default() += 1;
+                }
             }
         }
 
@@ -809,6 +813,7 @@ mod actions_ops {
                 .get("editingGroupId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            selected_linear_element: None,
         };
         Ok(select_groups_for_selected_elements(&base, &state.elements))
     }
@@ -942,6 +947,7 @@ mod frames_ops {
                 .get("editingGroupId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            selected_linear_element: None,
         };
         Ok(select_groups_for_selected_elements(&base, &state.elements))
     }
@@ -1502,7 +1508,7 @@ mod app_selection_ops {
     };
     use excalidraw_core::actions::ElementsState;
     use excalidraw_core::geometry::frame::HitTestContext;
-    use excalidraw_core::model::JsonMap;
+    use excalidraw_core::model::{Element, JsonMap};
     use serde_json::{json, Value};
 
     use super::{str_list, State};
@@ -1521,12 +1527,14 @@ mod app_selection_ops {
         static SESSION: RefCell<Session> = RefCell::new(Session::default());
     }
 
-    /// A new editor for the next case; `record_drawing` as the case's
-    /// `"recordDrawing"`.
-    pub(super) fn reset(record_drawing: bool) {
+    /// A new editor for the next case; `record_drawing` and
+    /// `record_linear_editor` as the case's `"recordDrawing"` and
+    /// `"recordLinearEditor"`.
+    pub(super) fn reset(record_drawing: bool, record_linear_editor: bool) {
         SESSION.with(|session| {
             *session.borrow_mut() = Session {
-                drawing: record_drawing.then(drawing::Drawing::new),
+                drawing: (record_drawing || record_linear_editor)
+                    .then(|| drawing::Drawing::new(record_linear_editor)),
                 ..Session::default()
             }
         });
@@ -1559,6 +1567,8 @@ mod app_selection_ops {
                 .get("editingGroupId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            // (kept by the drawing runner, which records it)
+            selected_linear_element: None,
         }
     }
 
@@ -1607,7 +1617,7 @@ mod app_selection_ops {
 
     fn pointer_down(
         session: &mut Session,
-        state: &State,
+        state: &mut State,
         sel: &mut ElementsState,
         op: &JsonMap,
     ) -> Result<Value, String> {
@@ -1617,6 +1627,7 @@ mod app_selection_ops {
             point(op)?,
             modifiers(op),
             &HitTestContext::default(),
+            &mut state.env,
         );
         let previous = id_map(&pd.previous_selected_element_ids);
         session.pointer_down = Some(pd);
@@ -1639,7 +1650,44 @@ mod app_selection_ops {
             &pd,
             modifiers(op),
             &HitTestContext::default(),
-        ))
+        )
+        .capture)
+    }
+
+    /// The `AppSelection` ops and `appSelectAll`: false for another op.
+    fn app_selection_op(
+        elements: &[Element],
+        sel: &mut ElementsState,
+        op: &JsonMap,
+    ) -> Result<bool, String> {
+        let ids = || op.get("ids").map(str_list).unwrap_or(Ok(Vec::new()));
+        let flag = |k: &str| op.get(k).and_then(Value::as_bool).unwrap_or(false);
+        match op.get("op").and_then(Value::as_str).unwrap_or("") {
+            "appSelect" => app_selection::select(
+                elements,
+                sel,
+                ids()?,
+                SelectOptions {
+                    deep: flag("deep"),
+                    include_locked: flag("includeLocked"),
+                },
+            ),
+            "appAdd" => app_selection::add(elements, sel, ids()?, flag("includeLocked")),
+            "appRemove" => app_selection::remove(elements, sel, ids()?),
+            "appClear" => app_selection::clear(sel),
+            "appSelectAll" => {
+                // (upstream does nothing in the line editor)
+                if !sel
+                    .selected_linear_element
+                    .as_ref()
+                    .is_some_and(|l| l.is_editing)
+                {
+                    *sel = action_select_all(elements);
+                }
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 
     fn run_in(session: &mut Session, state: &mut State, op: &JsonMap) -> Result<(), String> {
@@ -1649,22 +1697,11 @@ mod app_selection_ops {
         let name = op.get("op").and_then(Value::as_str).unwrap_or("");
         let mut sel = read_state(&state.app_state);
         let elements = &state.elements;
-        let ids = || op.get("ids").map(str_list).unwrap_or(Ok(Vec::new()));
-        let flag = |k: &str| op.get(k).and_then(Value::as_bool).unwrap_or(false);
         let mut extra: Vec<(&str, Value)> = Vec::new();
         match name {
-            "appSelect" => app_selection::select(
-                elements,
-                &mut sel,
-                ids()?,
-                SelectOptions {
-                    deep: flag("deep"),
-                    include_locked: flag("includeLocked"),
-                },
-            ),
-            "appAdd" => app_selection::add(elements, &mut sel, ids()?, flag("includeLocked")),
-            "appRemove" => app_selection::remove(elements, &mut sel, ids()?),
-            "appClear" => app_selection::clear(&mut sel),
+            "appSelect" | "appAdd" | "appRemove" | "appClear" | "appSelectAll" => {
+                app_selection_op(elements, &mut sel, op)?;
+            }
             "appSetState" => {
                 session.box_selection_mode =
                     match op.get("boxSelectionMode").and_then(Value::as_str) {
@@ -1683,7 +1720,7 @@ mod app_selection_ops {
                     .as_mut()
                     .ok_or("pointer move without pointer down")?;
                 let outcome = handle_selection_on_pointer_move(
-                    elements,
+                    &state.elements,
                     &mut sel,
                     pd,
                     point(op)?,
@@ -1692,6 +1729,7 @@ mod app_selection_ops {
                         .box_selection_mode
                         .unwrap_or(BoxSelectionMode::Contain),
                     &HitTestContext::default(),
+                    &mut state.env,
                 );
                 if outcome == SelectionPointerMove::DragSelection {
                     return Err("dragging the selection is not supported".into());
@@ -1716,7 +1754,6 @@ mod app_selection_ops {
                 );
                 extra.push(("capture", json!(entered)));
             }
-            "appSelectAll" => sel = action_select_all(elements),
             other => return Err(format!("unknown app op {other}")),
         }
         state.app_state = write_state(&sel);
@@ -1726,36 +1763,46 @@ mod app_selection_ops {
         Ok(())
     }
 
-    /// Drawing with the editor's tools (`"recordDrawing"` cases): ports in
-    /// `actions::drawing_tool`, with the store and history the editor
-    /// commits to after each op (its captures draw ids, `StoreDelta.create`).
+    /// Drawing with the editor's tools (`"recordDrawing"` cases) and the
+    /// line editor (`"recordLinearEditor"` cases): ports in
+    /// `actions::drawing_tool` and `actions::line_editor`, with the store and
+    /// history the editor commits to after each op (its captures draw ids,
+    /// `StoreDelta.create`).
     mod drawing {
+        use std::collections::BTreeSet;
+
         use excalidraw_core::actions::app_selection;
         use excalidraw_core::actions::drawing_tool::{
             action_finalize, drawing_hover, drawing_hover_adds_point, drawing_pointer_down,
             drawing_pointer_move, drawing_pointer_up, set_drawing_tool_active, DrawingContext,
             DrawingOutcome, DrawingPointer, DrawingSession, DrawingTool, ItemStyle,
         };
+        use excalidraw_core::actions::line_editor::{
+            self, LineEditorContext, LineEditorOutcome, LineEditorPointerDown,
+            LineEditorPointerMove,
+        };
         use excalidraw_core::actions::selection::BoxSelectionMode;
         use excalidraw_core::actions::selection_tool::{
-            handle_selection_on_pointer_move, SelectionPointerMove,
+            handle_double_click_on_group, SelectionModifiers, SelectionPointerMove,
         };
         use excalidraw_core::actions::ElementsState;
         use excalidraw_core::geometry::frame::HitTestContext;
+        use excalidraw_core::geometry::linear_element_editor::{
+            LinearElementEditor, SuggestedBinding,
+        };
         use excalidraw_core::geometry::transform_handles::PointerType;
         use excalidraw_core::history::types::default_history_app_state;
         use excalidraw_core::history::{CaptureUpdateAction, History, Store};
+        use excalidraw_core::json::number;
         use excalidraw_core::model::{Element, JsonMap, StrokeVariability};
         use excalidraw_core::scene::trigger_update;
         use excalidraw_core::transform::properties::Edges;
         use serde_json::{json, Value};
 
         use super::super::State;
-        use super::{
-            id_map, modifiers, point, pointer_down, pointer_up, read_state, write_state, Session,
-        };
+        use super::{app_selection_op, id_map, modifiers, point, read_state, write_state, Session};
 
-        /// The editor state drawing reads and records.
+        /// The editor state drawing and the line editor read and record.
         pub(in super::super) struct Drawing {
             tool: Option<DrawingTool>,
             locked: bool,
@@ -1767,7 +1814,23 @@ mod app_selection_ops {
             is_touch_screen: bool,
             pen_mode: bool,
             pen_detected: bool,
-            selected_linear_element: Option<String>,
+            /// Record `selectedLinearElement` in full, and `suggestedBinding`.
+            record_linear_editor: bool,
+            /// `appState.selectedLinearElement` (the selection is read from
+            /// the recorded keys, which don't hold all of it).
+            linear_editor: Option<LinearElementEditor>,
+            /// `appState.suggestedBinding` outside drawing.
+            suggested_binding: Option<SuggestedBinding>,
+            /// `appState.previousSelectedElementIds`.
+            previous_selected: BTreeSet<String>,
+            /// The pointer down was an Alt+click adding a point in the line
+            /// editor: upstream doesn't follow that gesture.
+            added_point: bool,
+            /// `lastPointerMoveEvent`'s position, for `refreshHover`.
+            last_move: Option<[f64; 2]>,
+            /// `app.modifiers`: the keys held as of the last key or canvas
+            /// pointer move event.
+            held: SelectionModifiers,
             store: Store,
             history: History,
             /// The editor has loaded the case's elements.
@@ -1775,7 +1838,7 @@ mod app_selection_ops {
         }
 
         impl Drawing {
-            pub(in super::super) fn new() -> Self {
+            pub(in super::super) fn new(record_linear_editor: bool) -> Self {
                 Self {
                     tool: None,
                     locked: false,
@@ -1792,7 +1855,13 @@ mod app_selection_ops {
                     is_touch_screen: false,
                     pen_mode: false,
                     pen_detected: false,
-                    selected_linear_element: None,
+                    record_linear_editor,
+                    linear_editor: None,
+                    suggested_binding: None,
+                    previous_selected: BTreeSet::new(),
+                    added_point: false,
+                    last_move: None,
+                    held: SelectionModifiers::default(),
                     store: Store::new(),
                     history: History::new(),
                     loaded: false,
@@ -1829,12 +1898,37 @@ mod app_selection_ops {
             earlier: Option<DrawingOutcome>,
         }
 
+        impl Effects {
+            /// A line editor call's store actions.
+            fn line_editor(&mut self, outcome: &LineEditorOutcome) {
+                self.outcome.merge(DrawingOutcome {
+                    capture: outcome.capture,
+                    scheduled_capture: outcome.scheduled_capture,
+                    ..DrawingOutcome::default()
+                });
+            }
+        }
+
+        fn line_editor_context<'a>(
+            hit_test: &'a HitTestContext,
+            d: &Drawing,
+        ) -> LineEditorContext<'a> {
+            LineEditorContext {
+                grid_size: d.grid_mode.then_some(d.grid_size),
+                zoom: 1.0,
+                binding_enabled: true,
+                is_midpoint_snapping_enabled: true,
+                hit_test,
+            }
+        }
+
         pub(in super::super) fn run(
             session: &mut Session,
             state: &mut State,
             op: &JsonMap,
         ) -> Result<(), String> {
             let name = op.get("op").and_then(Value::as_str).unwrap_or("");
+            let hit_test = HitTestContext::default();
             {
                 let d = session.drawing.as_mut().expect("drawing");
                 if !d.loaded {
@@ -1844,6 +1938,10 @@ mod app_selection_ops {
                 }
             }
             let mut sel = read_state(&state.app_state);
+            sel.selected_linear_element = session
+                .drawing
+                .as_ref()
+                .and_then(|d| d.linear_editor.clone());
             let mut before: Vec<Element> = state.elements.clone();
             let mut fx = Effects::default();
             let mut hover_captured = false;
@@ -1859,7 +1957,8 @@ mod app_selection_ops {
                         let t = DrawingTool::parse(tool).ok_or_else(|| format!("tool {tool}"))?;
                         d.tool = Some(t);
                         fx.outcome = set_drawing_tool_active(&mut sel, &mut d.session);
-                        d.selected_linear_element = None;
+                        sel.selected_linear_element = None;
+                        d.suggested_binding = None;
                         if t == DrawingTool::Freedraw {
                             fx.outcome.capture = Some(CaptureUpdateAction::Immediately);
                         }
@@ -1907,6 +2006,9 @@ mod app_selection_ops {
                 "appPointerMove" => {
                     let d = session.drawing.as_mut().expect("drawing");
                     let pointer = pointer_of(op)?;
+                    // `handleCanvasPointerMove` syncs the modifier keys
+                    d.last_move = Some([pointer.x, pointer.y]);
+                    d.held = pointer.modifiers;
                     if d.session
                         .as_ref()
                         .is_some_and(DrawingSession::is_pointer_down)
@@ -1947,20 +2049,45 @@ mod app_selection_ops {
                             &mut state.env,
                         );
                     } else if let Some(pd) = session.pointer_down.as_mut() {
-                        let outcome = handle_selection_on_pointer_move(
-                            &state.elements,
+                        let ctx = line_editor_context(&hit_test, d);
+                        // jsdom's pointer event polyfill also dispatches the
+                        // move to the window, which runs the drag handler
+                        // up to its target check
+                        line_editor::drag_fixed_segment(
+                            &mut state.elements,
                             &mut sel,
+                            &pointer,
+                            &ctx,
+                            &mut state.env,
+                        );
+                        let (moved, outcome) = line_editor::selection_pointer_move(
+                            &mut state.elements,
+                            &mut sel,
+                            &mut d.suggested_binding,
                             pd,
-                            point(op)?,
-                            modifiers(op),
+                            &pointer,
                             session
                                 .box_selection_mode
                                 .unwrap_or(BoxSelectionMode::Contain),
-                            &HitTestContext::default(),
+                            &ctx,
+                            &mut state.env,
                         );
-                        if outcome == SelectionPointerMove::DragSelection {
+                        fx.line_editor(&outcome);
+                        if moved
+                            == LineEditorPointerMove::Selection(SelectionPointerMove::DragSelection)
+                        {
                             return Err("dragging the selection is not supported".into());
                         }
+                    } else if !d.added_point {
+                        let ctx = line_editor_context(&hit_test, d);
+                        let outcome = line_editor::hover(
+                            &mut state.elements,
+                            &mut sel,
+                            &pointer,
+                            &ctx,
+                            &mut state.env,
+                        );
+                        fx.line_editor(&outcome);
                     }
                 }
                 "appPointerUp"
@@ -1979,23 +2106,132 @@ mod app_selection_ops {
                 }
                 "appPointerDown" => {
                     touch_screen(session, op)?;
-                    fx.previous = Some(pointer_down(session, state, &mut sel, op)?);
+                    selection_down(session, state, &mut sel, op, &mut fx)?;
                     pen_detection(session, op)?;
                 }
                 "appPointerUp" | "appClick" => {
+                    let mut scheduled = false;
                     if name == "appClick" {
                         touch_screen(session, op)?;
-                        pointer_down(session, state, &mut sel, op)?;
+                        scheduled = selection_down(session, state, &mut sel, op, &mut fx)?;
+                        fx.previous = None;
                         pen_detection(session, op)?;
+                        // the editor commits between the two events
+                        let d = session.drawing.as_mut().expect("drawing");
+                        settle(d, state, &mut sel, &before, &fx.outcome);
+                        before = state.elements.clone();
+                        fx.earlier = Some(std::mem::take(&mut fx.outcome));
                     }
-                    let capture = pointer_up(session, state, &mut sel, op)?;
-                    fx.capture_key = Some(capture);
-                    if capture {
-                        fx.outcome.capture = Some(CaptureUpdateAction::Immediately);
+                    scheduled |= selection_up(session, state, &mut sel, op, &mut fx)?;
+                    fx.capture_key = Some(scheduled);
+                }
+                "appDoubleClick" => {
+                    let d = session.drawing.as_mut().expect("drawing");
+                    let pointer = pointer_of(op)?;
+                    let ctx = line_editor_context(&hit_test, d);
+                    // `doubleClickAt` moves the pointer there first
+                    d.last_move = Some([pointer.x, pointer.y]);
+                    d.held = pointer.modifiers;
+                    let hovered = line_editor::hover(
+                        &mut state.elements,
+                        &mut sel,
+                        &pointer,
+                        &ctx,
+                        &mut state.env,
+                    );
+                    fx.line_editor(&hovered);
+                    let outcome = line_editor::double_click(
+                        &mut state.elements,
+                        &mut sel,
+                        &pointer,
+                        &ctx,
+                        &mut state.env,
+                    );
+                    fx.line_editor(&outcome);
+                    let mut captured = outcome.scheduled_capture;
+                    if !outcome.handled {
+                        let entered = handle_double_click_on_group(
+                            &state.elements,
+                            &mut sel,
+                            [pointer.x, pointer.y],
+                            pointer.modifiers,
+                            &hit_test,
+                        );
+                        if entered {
+                            captured = true;
+                            fx.outcome.capture = Some(CaptureUpdateAction::Immediately);
+                        }
+                    }
+                    fx.capture_key = Some(captured);
+                }
+                "appKey" => {
+                    let d = session.drawing.as_mut().expect("drawing");
+                    let held = modifiers(op);
+                    // keydown syncs the modifier keys
+                    d.held = held;
+                    let key = op.get("key").and_then(Value::as_str).ok_or("key")?;
+                    let placing = d
+                        .session
+                        .as_ref()
+                        .is_some_and(DrawingSession::is_placing_points);
+                    let editing = sel
+                        .selected_linear_element
+                        .as_ref()
+                        .is_some_and(|l| l.is_editing);
+                    let ctx = line_editor_context(&hit_test, d);
+                    match key {
+                        "Enter" | "Escape" if placing => {
+                            let ctx_parts = context_parts(d);
+                            let ctx = ctx_parts.context(&d.style);
+                            fx.outcome = action_finalize(
+                                &mut state.elements,
+                                &mut sel,
+                                &mut d.session,
+                                None,
+                                &ctx,
+                                &mut state.env,
+                            );
+                        }
+                        "Enter" => {
+                            let outcome =
+                                line_editor::enter_key(&state.elements, &mut sel, held.ctrl_or_cmd);
+                            fx.line_editor(&outcome);
+                        }
+                        "Escape" if editing => {
+                            let outcome = line_editor::action_finalize(
+                                &mut state.elements,
+                                &mut sel,
+                                &mut d.suggested_binding,
+                                &ctx,
+                                &mut state.env,
+                            );
+                            fx.line_editor(&outcome);
+                        }
+                        "Escape" => {}
+                        "Delete" | "Backspace" => {
+                            let outcome = line_editor::action_delete_selected_points(
+                                &mut state.elements,
+                                &mut sel,
+                                &mut state.env,
+                            )
+                            .ok_or("deleting elements is not supported by the runner")?;
+                            fx.line_editor(&outcome);
+                        }
+                        "d" if held.ctrl_or_cmd => {
+                            let outcome = line_editor::action_duplicate_selected_points(
+                                &mut state.elements,
+                                &mut sel,
+                                &mut state.env,
+                            )
+                            .ok_or("duplicating elements is not supported by the runner")?;
+                            fx.line_editor(&outcome);
+                        }
+                        other => return Err(format!("appKey {other}")),
                     }
                 }
                 "appFinalize" => {
                     let d = session.drawing.as_mut().expect("drawing");
+                    d.held = SelectionModifiers::default();
                     if d.session
                         .as_ref()
                         .is_some_and(DrawingSession::is_placing_points)
@@ -2018,22 +2254,15 @@ mod app_selection_ops {
                     );
                 }
                 other => {
-                    // the selection ops, as without drawing
-                    let mut plain = Session {
-                        pointer_down: session.pointer_down.take(),
-                        box_selection_mode: session.box_selection_mode,
-                        drawing: None,
-                    };
-                    let r = super::run_in(&mut plain, state, op);
-                    session.pointer_down = plain.pointer_down;
-                    r?;
-                    let _ = other;
-                    sel = read_state(&state.app_state);
+                    if !app_selection_op(&state.elements, &mut sel, op)? {
+                        return Err(format!("unknown app op {other}"));
+                    }
                 }
             }
 
             let d = session.drawing.as_mut().expect("drawing");
             settle(d, state, &mut sel, &before, &fx.outcome);
+            d.linear_editor = sel.selected_linear_element.clone();
             // the store actions of the whole op
             let mut outcome = fx.earlier.take().unwrap_or_default();
             outcome.merge(fx.outcome.clone());
@@ -2059,9 +2288,14 @@ mod app_selection_ops {
                     .filter(|s| s.is_placing_points())
                     .and_then(DrawingSession::element_id)),
             );
+            let editor = recorded_editor(d, &sel);
             app_state.insert(
                 "selectedLinearElement".into(),
-                json!(d.selected_linear_element),
+                if d.record_linear_editor {
+                    editor.map_or(Value::Null, editor_json)
+                } else {
+                    json!(editor.map(|l| &l.element_id))
+                },
             );
             app_state.insert("editingTextElement".into(), Value::Null);
             app_state.insert("penMode".into(), json!(d.pen_mode));
@@ -2086,8 +2320,133 @@ mod app_selection_ops {
                     json!([])
                 },
             );
+            if d.record_linear_editor {
+                let suggested = match s.filter(|s| s.element_id().is_some()) {
+                    Some(s) => s.suggested_binding(),
+                    None => d.suggested_binding.as_ref(),
+                };
+                app_state.insert(
+                    "suggestedBinding".into(),
+                    json!(suggested.map(|b| &b.element_id)),
+                );
+            }
             state.app_state = app_state;
             Ok(())
+        }
+
+        /// `appState.selectedLinearElement`: the drawing's while a line is
+        /// drawn.
+        fn recorded_editor<'a>(
+            d: &'a Drawing,
+            sel: &'a ElementsState,
+        ) -> Option<&'a LinearElementEditor> {
+            d.session
+                .as_ref()
+                .and_then(DrawingSession::linear_editor)
+                .or(sel.selected_linear_element.as_ref())
+        }
+
+        fn editor_json(l: &LinearElementEditor) -> Value {
+            json!({
+                "elementId": l.element_id,
+                "isEditing": l.is_editing,
+                "selectedPointsIndices": l.selected_points_indices,
+                "lastClickedPoint": l.initial_state.last_clicked_point,
+                "isDragging": l.is_dragging,
+                "hoverPointIndex": l.hover_point_index,
+                "segmentMidPointHoveredCoords": l
+                    .segment_mid_point_hovered_coords
+                    .map_or(Value::Null, |[x, y]| json!([number(x), number(y)])),
+            })
+        }
+
+        /// The selection tool's pointer down, with the line editor's.
+        /// Returns whether it scheduled a capture.
+        fn selection_down(
+            session: &mut Session,
+            state: &mut State,
+            sel: &mut ElementsState,
+            op: &JsonMap,
+            fx: &mut Effects,
+        ) -> Result<bool, String> {
+            let hit_test = HitTestContext::default();
+            let d = session.drawing.as_mut().expect("drawing");
+            let pointer = pointer_of(op)?;
+            let ctx = line_editor_context(&hit_test, d);
+            let (down, outcome) = line_editor::selection_pointer_down(
+                &mut state.elements,
+                sel,
+                [pointer.x, pointer.y],
+                pointer.modifiers,
+                &ctx,
+                &mut state.env,
+            );
+            fx.line_editor(&outcome);
+            match down {
+                LineEditorPointerDown::AddedPoint => {
+                    d.added_point = true;
+                    session.pointer_down = None;
+                }
+                LineEditorPointerDown::Gesture(pd) => {
+                    d.added_point = false;
+                    d.previous_selected = pd.previous_selected_element_ids.clone();
+                    session.pointer_down = Some(*pd);
+                }
+            }
+            fx.previous = Some(id_map(&d.previous_selected));
+            Ok(outcome.scheduled_capture)
+        }
+
+        /// The selection tool's pointer up, with the line editor's, and the
+        /// hover it refreshes. Returns whether it scheduled a capture.
+        fn selection_up(
+            session: &mut Session,
+            state: &mut State,
+            sel: &mut ElementsState,
+            op: &JsonMap,
+            fx: &mut Effects,
+        ) -> Result<bool, String> {
+            let hit_test = HitTestContext::default();
+            let d = session.drawing.as_mut().expect("drawing");
+            if std::mem::take(&mut d.added_point) {
+                // no pointer up handler
+                return Ok(false);
+            }
+            let pd = session
+                .pointer_down
+                .take()
+                .ok_or("pointer up without pointer down")?;
+            let pointer = DrawingPointer {
+                pressure: 0.0,
+                ..pointer_of(op)?
+            };
+            let ctx = line_editor_context(&hit_test, d);
+            let (_, outcome) = line_editor::selection_pointer_up(
+                &mut state.elements,
+                sel,
+                &mut d.suggested_binding,
+                &pd,
+                &pointer,
+                &ctx,
+                &mut state.env,
+            );
+            fx.line_editor(&outcome);
+            if outcome.refresh_hover {
+                // `cursor.refreshHover()`: a pointer move at the last
+                // position, with the keys held
+                let [x, y] = d.last_move.unwrap_or([pointer.x, pointer.y]);
+                let hover = DrawingPointer {
+                    x,
+                    y,
+                    modifiers: d.held,
+                    ..DrawingPointer::mouse(x, y)
+                };
+                let hovered =
+                    line_editor::hover(&mut state.elements, sel, &hover, &ctx, &mut state.env);
+                fx.line_editor(&hovered);
+                d.last_move = Some([x, y]);
+            }
+            Ok(outcome.scheduled_capture)
         }
 
         /// What the editor does after an update: the tool and line editor
@@ -2105,7 +2464,13 @@ mod app_selection_ops {
                 d.tool = None;
             }
             if let Some(linear) = &outcome.selected_linear_element {
-                d.selected_linear_element = linear.clone();
+                sel.selected_linear_element = linear.as_ref().and_then(|id| {
+                    state
+                        .elements
+                        .iter()
+                        .find(|e| &e.id == id)
+                        .map(|e| LinearElementEditor::new(e, false))
+                });
             }
             let history_app_state = history_app_state(sel, d);
             if outcome.update_scene_never {
@@ -2143,9 +2508,9 @@ mod app_selection_ops {
             }
             app_state.insert(
                 "selectedLinearElement".into(),
-                d.selected_linear_element.as_ref().map_or(
+                recorded_editor(d, sel).map_or(
                     Value::Null,
-                    |id| json!({"elementId": id, "isEditing": false}),
+                    |l| json!({"elementId": l.element_id, "isEditing": l.is_editing}),
                 ),
             );
             app_state
@@ -2172,6 +2537,8 @@ mod app_selection_ops {
                     viewport_width: self.viewport_width,
                     pen_mode: self.pen_mode,
                     hit_test: &self.hit_test,
+                    binding_enabled: true,
+                    is_midpoint_snapping_enabled: true,
                 }
             }
         }

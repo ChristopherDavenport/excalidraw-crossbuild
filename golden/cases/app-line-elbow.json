@@ -1,0 +1,87 @@
+{
+  "description": "an elbow arrow's segments: drawn with the elbow arrow tool, selected, its middle segment dragged sideways (a fixed segment), then a double click on that segment releases it",
+  "seed": 1,
+  "recordLinearEditor": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": []
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "elbow"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 500
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 580
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 650
+    },
+    {
+      "op": "appPointerUp",
+      "x": 300,
+      "y": 650
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 100
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 500
+    },
+    {
+      "op": "appPointerDown",
+      "x": 200,
+      "y": 575
+    },
+    {
+      "op": "appPointerMove",
+      "x": 220,
+      "y": 575
+    },
+    {
+      "op": "appPointerMove",
+      "x": 240,
+      "y": 575
+    },
+    {
+      "op": "appPointerUp",
+      "x": 240,
+      "y": 575
+    },
+    {
+      "op": "appDoubleClick",
+      "x": 240,
+      "y": 575
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 100
+    }
+  ]
+}

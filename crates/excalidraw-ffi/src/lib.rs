@@ -38,6 +38,7 @@ use excalidraw_core::geometry::bounds::get_common_bounds_of;
 use excalidraw_core::geometry::drag_elements::drag_selected_elements;
 use excalidraw_core::geometry::drag_elements::get_selected_element_ids;
 use excalidraw_core::geometry::frame::HitTestContext;
+use excalidraw_core::geometry::linear_element_editor::LinearElementEditor;
 use excalidraw_core::geometry::transform_handles::EditorInterface;
 use excalidraw_core::geometry::type_checks::ElementsMap;
 use excalidraw_core::history::types::default_history_app_state;
@@ -65,6 +66,7 @@ use serde_json::Value;
 uniffi::setup_scaffolding!();
 
 mod drawing;
+mod line_editor;
 mod render;
 mod selection;
 
@@ -336,8 +338,8 @@ struct Inner {
     selection: ElementsState,
     /// The editor state history sees (`HistoryAppState`). `name` and
     /// `viewBackgroundColor` mirror the scene's appState, the selection
-    /// keys mirror [`Inner::selection`], `selectedLinearElement` mirrors
-    /// [`Inner::selected_linear_element`].
+    /// keys and `selectedLinearElement` mirror [`Inner::selection`] (or,
+    /// while drawing, the drawing's line editor).
     ///
     /// DEVIATION: `croppingElementId`, `activeLockedId` and
     /// `lockedMultiSelections` are not modeled and stay at their defaults.
@@ -358,12 +360,18 @@ struct Inner {
     /// `appState.penMode`, `appState.penDetected`.
     pen_mode: bool,
     pen_detected: bool,
-    /// The line editor's element (`selectedLinearElement.elementId`, never
-    /// editing), as drawing a line or arrow sets it.
-    ///
-    /// DEVIATION: the selection tool does not update it yet (the line
-    /// editor is not ported); it changes only when drawing.
-    selected_linear_element: Option<String>,
+    /// `appState.bindingPreference`: arrows bind to shapes as they are
+    /// drawn (Ctrl flips it for one event).
+    binding_preference: bool,
+    /// `appState.isMidpointSnappingEnabled`.
+    midpoint_snapping: bool,
+    /// `appState.suggestedBinding` while the line editor drags an arrow's
+    /// end (the drawing session keeps its own).
+    suggested_binding: Option<excalidraw_core::geometry::linear_element_editor::SuggestedBinding>,
+    /// The last pointer move, with or without a button
+    /// (`lastPointerMoveCoords`), where `cursor.refreshHover()` hovers
+    /// again after a pointer up.
+    last_move: Option<[f64; 2]>,
 }
 
 impl Inner {
@@ -390,7 +398,10 @@ impl Inner {
             is_touch_screen: FormFactor::default() != FormFactor::Desktop,
             pen_mode: false,
             pen_detected: false,
-            selected_linear_element: None,
+            binding_preference: true,
+            midpoint_snapping: true,
+            suggested_binding: None,
+            last_move: None,
         };
         // loading a scene is never undoable
         inner.commit(Some(CaptureUpdateAction::Never));
@@ -423,8 +434,12 @@ impl Inner {
             .insert("selectedGroupIds".into(), Value::Object(selected_group_ids));
         self.history_app_state
             .insert("editingGroupId".into(), editing_group_id);
-        let selected_linear_element = match &self.selected_linear_element {
-            Some(id) => serde_json::json!({"elementId": id, "isEditing": false}),
+        let editor = match &self.drawing {
+            Some(session) => session.linear_editor(),
+            None => selection.selected_linear_element.as_ref(),
+        };
+        let selected_linear_element = match editor {
+            Some(l) => serde_json::json!({"elementId": l.element_id, "isEditing": l.is_editing}),
             None => Value::Null,
         };
         self.history_app_state
@@ -540,12 +555,15 @@ impl Inner {
                 .get("editingGroupId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            selected_linear_element: None,
         };
-        self.selected_linear_element = app_state
-            .get("selectedLinearElement")
-            .and_then(|l| l.get("elementId"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        self.selection.selected_linear_element =
+            app_state.get("selectedLinearElement").and_then(|l| {
+                let id = l.get("elementId")?.as_str()?;
+                let is_editing = l.get("isEditing").and_then(Value::as_bool) == Some(true);
+                let element = self.scene.elements.iter().find(|e| e.id == id)?;
+                Some(LinearElementEditor::new(element, is_editing))
+            });
         // the scene's appState follows the restored name and background
         for key in ["name", "viewBackgroundColor"] {
             match self.history_app_state.get(key) {
@@ -962,12 +980,34 @@ impl ExcalidrawDocument {
     /// with its container, arrows are unbound, frames take their children).
     /// `ids` default to the selection; the selection afterwards is what the
     /// web app leaves (usually nothing). Returns the ids marked deleted.
+    ///
+    /// With no `ids` while the line editor is open (see
+    /// [`Self::line_editor`]), the selected points are deleted instead (the
+    /// line, when they are all of its points); without a selected point,
+    /// nothing is.
     #[uniffi::method(default(ids = None))]
     pub fn delete_elements(
         &self,
         ids: Option<Vec<String>>,
     ) -> Result<Vec<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        if ids.is_none() {
+            let editing = guard.selection.selected_linear_element.clone();
+            if let Some(outcome) = line_editor::delete_selected_points(&mut guard) {
+                line_editor::apply_line_outcome(&mut guard, &outcome);
+                return Ok(editing
+                    .map(|l| l.element_id)
+                    .filter(|id| {
+                        guard
+                            .scene
+                            .elements
+                            .iter()
+                            .any(|e| &e.id == id && e.is_deleted)
+                    })
+                    .into_iter()
+                    .collect());
+            }
+        }
         let Inner {
             scene,
             env,
@@ -983,12 +1023,21 @@ impl ExcalidrawDocument {
 
     /// Duplicate elements (Cmd+D); the copies become the selection. `ids`
     /// default to the selection. Returns the ids of the copies.
+    ///
+    /// With no `ids` while the line editor is open, the selected points are
+    /// duplicated instead, and no id is returned.
     #[uniffi::method(default(ids = None))]
     pub fn duplicate_elements(
         &self,
         ids: Option<Vec<String>>,
     ) -> Result<Vec<String>, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        if ids.is_none() {
+            if let Some(outcome) = line_editor::duplicate_selected_points(&mut guard) {
+                line_editor::apply_line_outcome(&mut guard, &outcome);
+                return Ok(Vec::new());
+            }
+        }
         let Inner {
             scene,
             env,

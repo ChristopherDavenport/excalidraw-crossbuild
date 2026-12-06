@@ -254,6 +254,62 @@ abstract class ApiScenarios {
         val note = doc.pointerUp(300.0, 300.0, none).editTextInContainer
         assertNotNull(note)
         assertEquals(250.0, el(doc, note!!).num("width"), 0.0)
+
+        // an arrow drawn out of the note binds to it, unless Ctrl is held
+        assertTrue(doc.bindingPreference())
+        for (mods in listOf(none, none.copy(ctrlOrCmd = true))) {
+            doc.setActiveTool(Tool.ARROW, false)
+            doc.pointerDown(400.0, 400.0, PointerKind.MOUSE, mods)
+            doc.pointerMove(700.0, 400.0, mods)
+            val arrow = el(doc, doc.pointerUp(700.0, 400.0, mods).selection.elementIds.single())
+            val start = arrow.getValue("startBinding")
+            if (mods.ctrlOrCmd) {
+                assertEquals(JsonNull, start)
+            } else {
+                assertEquals(note, start.jsonObject.getValue("elementId").jsonPrimitive.content)
+            }
+            assertEquals(JsonNull, arrow.getValue("endBinding"))
+        }
+        assertNull(doc.suggestedBinding())
+    }
+
+    @Test
+    fun lineEditorMovesSelectsAndDeletesPoints() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val none = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
+        fun click(x: Double, y: Double, mods: PointerModifiers = none): List<String> {
+            doc.pointerDown(x, y, PointerKind.MOUSE, mods)
+            return doc.pointerUp(x, y, mods).selection.elementIds
+        }
+        fun points(id: String) = el(doc, id).getValue("points").jsonArray.size
+        val line = doc.createElement("line", """{"x":100,"y":100,"points":[[0,0],[100,0],[200,50]]}""")
+        click(900.0, 900.0)
+        doc.clearHistory()
+        assertNull(doc.lineEditor())
+
+        // a click gives the line point handles; dragging an end moves it
+        assertEquals(listOf(line), click(150.0, 100.0))
+        assertEquals(3, doc.lineEditorHandles()!!.handles.size)
+        doc.pointerDown(300.0, 150.0, PointerKind.MOUSE, none)
+        assertEquals(PointerAction.EditPoints, doc.pointerMove(320.0, 170.0, none))
+        doc.pointerUp(320.0, 170.0, none)
+        val end = el(doc, line).getValue("points").jsonArray[2].jsonArray.map { it.jsonPrimitive.double }
+        assertEquals(listOf(220.0, 70.0), end)
+
+        // Enter opens the editor, a click selects a point, delete removes it
+        assertTrue(doc.enterLineEditor())
+        assertTrue(doc.lineEditor()!!.isEditing)
+        click(200.0, 100.0)
+        assertEquals(listOf(1u), doc.lineEditor()!!.selectedPointsIndices)
+        assertEquals(emptyList<String>(), doc.deleteElements(null))
+        assertEquals(2, points(line))
+        assertTrue(doc.undo())
+        assertEquals(3, points(line))
+
+        // Escape closes it; the line stays selected
+        assertTrue(doc.exitLineEditor())
+        assertFalse(doc.lineEditor()!!.isEditing)
+        assertEquals(listOf(line), doc.selection().elementIds)
     }
 
     /** The listener is called after the document is unlocked: it can call back in. */

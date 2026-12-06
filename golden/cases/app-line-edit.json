@@ -1,0 +1,169 @@
+{
+  "description": "editing a line's points in the line editor: a click selects the line (an editor that isn't editing), a double click enters the editor, a click selects a point, dragging moves it, Shift+click adds a point to the selection, dragging moves both, dragging a segment's midpoint adds a point, Delete deletes the selected points, Alt+click adds a point at the end, Escape leaves the editor, a click on nothing deselects",
+  "seed": 1,
+  "recordLinearEditor": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "L",
+        "type": "line",
+        "x": 100,
+        "y": 100,
+        "width": 200,
+        "height": 100,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            0
+          ],
+          [
+            200,
+            100
+          ]
+        ],
+        "roundness": null,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false,
+        "roughness": 1,
+        "opacity": 100,
+        "strokeStyle": "solid"
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 100
+    },
+    {
+      "op": "appDoubleClick",
+      "x": 150,
+      "y": 100
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 100
+    },
+    {
+      "op": "appPointerDown",
+      "x": 200,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 220,
+      "y": 80
+    },
+    {
+      "op": "appPointerMove",
+      "x": 240,
+      "y": 60
+    },
+    {
+      "op": "appPointerUp",
+      "x": 240,
+      "y": 60
+    },
+    {
+      "op": "appClick",
+      "x": 100,
+      "y": 100,
+      "shift": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 95,
+      "y": 110
+    },
+    {
+      "op": "appPointerMove",
+      "x": 90,
+      "y": 120
+    },
+    {
+      "op": "appPointerUp",
+      "x": 90,
+      "y": 120
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 200
+    },
+    {
+      "op": "appPointerDown",
+      "x": 265,
+      "y": 140
+    },
+    {
+      "op": "appPointerMove",
+      "x": 270,
+      "y": 138
+    },
+    {
+      "op": "appPointerMove",
+      "x": 285,
+      "y": 130
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 120
+    },
+    {
+      "op": "appPointerUp",
+      "x": 300,
+      "y": 120
+    },
+    {
+      "op": "appKey",
+      "key": "Delete"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 150,
+      "y": 250,
+      "alt": true
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 250,
+      "alt": true
+    },
+    {
+      "op": "appKey",
+      "key": "Escape"
+    },
+    {
+      "op": "appClick",
+      "x": 600,
+      "y": 600
+    }
+  ]
+}

@@ -17,6 +17,7 @@ use excalidraw_core::actions::drawing_tool::{
 use excalidraw_core::actions::selection_tool::SelectionModifiers;
 use excalidraw_core::actions::ElementsState;
 use excalidraw_core::env::Env;
+use excalidraw_core::geometry::linear_element_editor::LinearElementEditor;
 use excalidraw_core::history::CaptureUpdateAction;
 use excalidraw_core::model::{Element, StrokeVariability};
 use excalidraw_core::scene::trigger_update;
@@ -87,7 +88,7 @@ impl Inner {
     }
 
     /// `app.getEffectiveGridSize()`: the grid size when grid mode is on.
-    fn effective_grid_size(&self) -> Option<f64> {
+    pub(crate) fn effective_grid_size(&self) -> Option<f64> {
         let app_state = &self.scene.app_state;
         if app_state.get("gridModeEnabled").and_then(Value::as_bool) != Some(true) {
             return None;
@@ -118,6 +119,8 @@ impl Inner {
             viewport_width: self.viewport_width,
             pen_mode: self.pen_mode,
             hit_test: &hit_test,
+            binding_enabled: self.binding_preference,
+            is_midpoint_snapping_enabled: self.midpoint_snapping,
         };
         let Inner {
             scene,
@@ -138,7 +141,7 @@ impl Inner {
     }
 }
 
-fn drawing_pointer(
+pub(crate) fn drawing_pointer(
     x: f64,
     y: f64,
     pointer: PointerKind,
@@ -182,7 +185,17 @@ fn apply_outcome(guard: &mut EditGuard<'_>, outcome: &DrawingOutcome, before: Op
         guard.active_tool = Tool::Selection;
     }
     if let Some(linear) = &outcome.selected_linear_element {
-        guard.selected_linear_element = linear.clone();
+        // deleted elements too: upstream keeps the editor of a line that
+        // finalizing removed
+        let editor = linear.as_ref().and_then(|id| {
+            guard
+                .scene
+                .elements
+                .iter()
+                .find(|e| &e.id == id)
+                .map(|e| LinearElementEditor::new(e, false))
+        });
+        guard.selection.selected_linear_element = editor;
     }
 }
 
@@ -321,7 +334,7 @@ impl ExcalidrawDocument {
                 selection, drawing, ..
             } = &mut *guard;
             set_drawing_tool_active(selection, drawing);
-            guard.selected_linear_element = None;
+            guard.selection.selected_linear_element = None;
         } else {
             guard.drawing = None;
         }
@@ -390,6 +403,41 @@ impl ExcalidrawDocument {
             apply_outcome(&mut guard, &outcome, None);
         }
         guard.selection_record()
+    }
+
+    /// Whether arrows bind to the shapes their ends are on as they are drawn
+    /// (the web editor's "bind arrows" preference, on by default). Holding
+    /// Ctrl or Cmd (`PointerModifiers::ctrl_or_cmd`) flips it for that
+    /// pointer event.
+    pub fn set_binding_preference(&self, enabled: bool) {
+        self.lock().binding_preference = enabled;
+    }
+
+    /// Whether arrows bind as they are drawn (see
+    /// [`Self::set_binding_preference`]).
+    pub fn binding_preference(&self) -> bool {
+        self.lock().binding_preference
+    }
+
+    /// Whether an arrow end near the middle of a shape's side snaps to it
+    /// (on by default).
+    pub fn set_midpoint_snapping(&self, enabled: bool) {
+        self.lock().midpoint_snapping = enabled;
+    }
+
+    /// The shape the end of the arrow being drawn, or dragged in the line
+    /// editor, would bind to, for the app to highlight
+    /// (`appState.suggestedBinding`).
+    pub fn suggested_binding(&self) -> Option<String> {
+        let inner = self.lock();
+        // the line editor's, while it drags an arrow's end
+        let inner_suggested = inner
+            .suggested_binding
+            .as_ref()
+            .map(|b| b.element_id.clone());
+        inner.drawing.as_ref().map_or(inner_suggested, |session| {
+            session.suggested_binding().map(|b| b.element_id.clone())
+        })
     }
 
     /// The element being drawn, if any.

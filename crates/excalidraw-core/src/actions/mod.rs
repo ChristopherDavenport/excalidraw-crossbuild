@@ -43,6 +43,7 @@ pub mod group;
 pub mod groups;
 pub mod history;
 pub mod insert;
+pub mod line_editor;
 pub mod new_element;
 pub mod selection;
 pub mod selection_tool;
@@ -52,6 +53,7 @@ pub mod zindex;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::env::Env;
+use crate::geometry::linear_element_editor::LinearElementEditor;
 use crate::model::Element;
 use crate::mutate::{bump_version, mutate_element};
 
@@ -73,16 +75,21 @@ pub use zindex::{
 };
 
 /// The selection part of upstream's `ElementsState` / `AppState`
-/// (`selectedElementIds`, `selectedGroupIds`, `editingGroupId`).
+/// (`selectedElementIds`, `selectedGroupIds`, `editingGroupId`), with the
+/// line editor of a lone selected line or arrow (`selectedLinearElement`).
 ///
 /// Use [`select_groups_for_selected_elements`] to derive a consistent state
 /// from the elements a user tapped, as the editor does.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ElementsState {
     pub selected_element_ids: BTreeSet<String>,
     /// `groupId -> selected`; `false` entries are kept as upstream keeps them.
     pub selected_group_ids: BTreeMap<String, bool>,
     pub editing_group_id: Option<String>,
+    /// `selectedLinearElement`: the line editor (see `actions::line_editor`).
+    /// The selection functions set it as upstream's
+    /// `withLinearElementEditor` does.
+    pub selected_linear_element: Option<LinearElementEditor>,
 }
 
 impl ElementsState {

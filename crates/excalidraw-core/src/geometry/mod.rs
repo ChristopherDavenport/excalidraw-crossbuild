@@ -6,13 +6,14 @@
 //! | [`type_checks`] | `packages/element/src/typeChecks.ts`, lookups of `boundText.ts`, `ElementsMap` |
 //! | [`bounds`] | `packages/element/src/bounds.ts` (+ `getGridPoint`, `rescalePoints` of `common`) |
 //! | [`shape`] | linear-element shapes of `packages/element/src/shape.ts` |
-//! | [`utils`] | outline decomposition of `packages/element/src/utils.ts` |
+//! | [`utils`] | outline decomposition, side midpoints and diagonal projection of `packages/element/src/utils.ts` |
 //! | [`distance`] | `packages/element/src/distance.ts` |
-//! | [`collision`] | `packages/element/src/collision.ts` (hit tests, outline intersections) |
+//! | [`collision`] | `packages/element/src/collision.ts` (hit tests, outline intersections, the element an arrow end binds to) |
 //! | [`heading`] | `packages/element/src/heading.ts` (axis directions) |
 //! | [`elbow_arrow`] | `packages/element/src/elbowArrow.ts` (elbow-arrow routing) |
-//! | [`linear_element_editor`] | static helpers of `LinearElementEditor` (`linearElementEditor.ts`) |
-//! | [`binding`] | `packages/element/src/binding.ts` (keeping bound arrows attached) |
+//! | [`linear_element_editor`] | static helpers of `LinearElementEditor` and `pointDraggingUpdates` (`linearElementEditor.ts`) |
+//! | [`binding`] | `packages/element/src/binding.ts` (keeping bound arrows attached, binding strategies) |
+//! | [`arrow_stacking`] | `packages/element/src/arrowStacking.ts` (arrows stacked above what they bind to) |
 //! | [`drag_elements`] | `dragSelectedElements` (`packages/element/src/dragElements.ts`) |
 //! | [`frame`] | geometric frame membership of `packages/element/src/frame.ts`, `elementsOverlappingBBox` / `getElementLineSegments` (`bounds.ts`), `App.getTopLayerFrameAtSceneCoords` and its hit tests |
 //! | [`freedraw`] | freedraw stroke outline, fill and collision shape (`shape.ts`) |
@@ -29,6 +30,7 @@
 //! slice of elements; mutating functions take the scene's elements as
 //! `&mut [Element]` and treat them as `scene.getNonDeletedElementsMap()`.
 
+pub mod arrow_stacking;
 pub mod binding;
 pub mod bounds;
 pub mod collision;

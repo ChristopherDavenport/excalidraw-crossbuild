@@ -38,16 +38,18 @@
 //!
 //! # Not modeled
 //!
-//! DEVIATION: upstream's pointer down creates a selection element
-//! (`newElement`: an id and PRNG draws) and box selection mutates it (a
-//! `versionNonce` draw per change). It is never persisted, but the draws
-//! advance the shared PRNG; here the selection box is plain geometry, so
-//! after a selection gesture test-mode ids and nonces of new elements
-//! differ from the web app's.
+//! Upstream's pointer down creates a selection element (`newElement`: an id
+//! and a seed) and box selection mutates it (a `versionNonce` per change).
+//! It is never persisted, but its draws advance the shared PRNG, so the
+//! functions here draw them from the [`Env`] too; the selection box itself
+//! is plain geometry.
 //!
-//! DEVIATION: the line editor (`selectedLinearElement`), links, image
-//! cropping, embeds, text editing and the lasso are not modeled; each place
-//! upstream handles them says so.
+//! The line editor's parts (`selectedLinearElement`) are here as far as
+//! they change the selection; its pointer handling, which changes points,
+//! is `actions::line_editor`'s, which calls these.
+//!
+//! DEVIATION: links, image cropping, embeds, text editing and the lasso
+//! are not modeled; each place upstream handles them says so.
 
 use std::collections::BTreeSet;
 
@@ -56,13 +58,14 @@ use super::app_selection::{
 };
 use super::groups::{
     get_elements_in_group, get_selected_group_id_for_element, get_selected_group_ids,
-    is_element_in_group,
+    is_element_in_group, is_selected_via_group,
 };
 use super::selection::{
     get_elements_within_selection, get_selected_elements, is_some_element_selected,
     select_groups_for_selected_elements, BoxSelectionMode, SelectedElementsOpts,
 };
 use super::ElementsState;
+use crate::env::Env;
 use crate::geometry::bounds::Bounds;
 use crate::geometry::collision::{hit_element_bounding_box_only, HitTestArgs};
 use crate::geometry::drag_elements::DRAGGING_THRESHOLD;
@@ -70,6 +73,7 @@ use crate::geometry::frame::{
     get_element_at_position, get_element_hit_threshold, get_elements_at_position,
     ElementAtPositionOptions, HitTestContext,
 };
+use crate::geometry::linear_element_editor::{handle_box_selection, LinearElementEditor};
 use crate::geometry::math::{point_distance, Point};
 use crate::geometry::type_checks::{
     is_arrow_element, is_elbow_arrow, is_image_element, is_line_element, is_linear_element,
@@ -150,8 +154,14 @@ fn get_cyclable_selected_unit<'a>(
     elements: &'a [Element],
     state: &ElementsState,
 ) -> Option<&'a str> {
-    // DEVIATION: upstream also returns none while the line or crop editor
-    // is open; neither is modeled.
+    // none while the line editor is open (the crop editor is not modeled)
+    if state
+        .selected_linear_element
+        .as_ref()
+        .is_some_and(|l| l.is_editing)
+    {
+        return None;
+    }
     let mut units: Vec<&str> = Vec::new();
     for i in get_selected_elements(
         elements,
@@ -222,8 +232,16 @@ fn clear_selection(next: &mut ElementsState, hit_element: Option<&Element>) {
     next.selected_element_ids.clear();
     next.selected_group_ids.clear();
     next.editing_group_id = editing_group_id;
-    // DEVIATION: `activeEmbeddable` and `selectedLinearElement` are not
-    // modeled. (`previousSelectedElementIds` is set by the caller.)
+    next.selected_linear_element = None;
+    // DEVIATION: `activeEmbeddable` is not modeled.
+    // (`previousSelectedElementIds` is set by the caller.)
+}
+
+/// `newElement({ type: "selection", ... })`: the selection element a
+/// selection pointer down creates draws an id and a seed.
+pub fn create_selection_element(env: &mut dyn Env) {
+    let _ = env.random_id();
+    let _ = env.random_integer();
 }
 
 /// The hit test context as upstream's `this.state` gives it: the
@@ -250,19 +268,42 @@ fn hit_test_context(ctx: &HitTestContext, snapshot: &ElementsState) -> HitTestCo
 ///   unless one of them is selected.
 ///
 /// Call it only if the pointer is not on a transform handle of the
-/// selection (upstream resizes then).
+/// selection (upstream resizes then). With a line editor
+/// ([`ElementsState::selected_linear_element`]), call
+/// `actions::line_editor::selection_pointer_down` instead, which runs the
+/// editor's pointer down first.
+///
+/// It creates the selection element ([`create_selection_element`]).
 ///
 /// DEVIATION: the branches for the text editor handing over a press
-/// (`hitEditedElement`), the line editor (`selectedLinearElement`), link
-/// icons (`hitLinkElement`) and image cropping are not modeled, and
-/// neither is `activeLockedId` (the locked element a click highlights for
-/// unlocking).
+/// (`hitEditedElement`), link icons (`hitLinkElement`) and image cropping
+/// are not modeled, and neither is `activeLockedId` (the locked element a
+/// click highlights for unlocking).
 pub fn handle_selection_on_pointer_down(
     elements: &[Element],
     state: &mut ElementsState,
     origin: Point,
     modifiers: SelectionModifiers,
     ctx: &HitTestContext,
+    env: &mut dyn Env,
+) -> SelectionPointerDown {
+    let pointer_down =
+        handle_selection_on_pointer_down_with_hit(elements, state, origin, modifiers, ctx, None);
+    create_selection_element(env);
+    pointer_down
+}
+
+/// [`handle_selection_on_pointer_down`] after the line editor's pointer
+/// down, which may have hit its element (`editor_hit`: a point handle or
+/// a midpoint beyond the element's own hit area). `state` has the line
+/// editor the editor's pointer down left; it creates no selection element.
+pub(crate) fn handle_selection_on_pointer_down_with_hit(
+    elements: &[Element],
+    state: &mut ElementsState,
+    origin: Point,
+    modifiers: SelectionModifiers,
+    ctx: &HitTestContext,
+    editor_hit: Option<&str>,
 ) -> SelectionPointerDown {
     let snapshot = state.clone();
     let ctx = hit_test_context(ctx, &snapshot);
@@ -330,7 +371,12 @@ pub fn handle_selection_on_pointer_down(
     {
         None
     } else {
-        get_element_at_position(elements, x, y, ElementAtPositionOptions::default(), &ctx)
+        // hitElement may already be set by the line editor
+        editor_hit
+            .and_then(|id| ElementsMap::non_deleted(elements).index_of(id))
+            .or_else(|| {
+                get_element_at_position(elements, x, y, ElementAtPositionOptions::default(), &ctx)
+            })
     };
     let hit: Option<&Element> = hit_element.map(|i| &elements[i]);
     pointer_down.hit_element = hit.cloned();
@@ -354,14 +400,31 @@ pub fn handle_selection_on_pointer_down(
         .iter()
         .any(|&i| snapshot.is_selected(&elements[i].id))
         || is_a_selected_element(&snapshot, hit);
+    let editing = snapshot
+        .selected_linear_element
+        .as_ref()
+        .filter(|l| l.is_editing)
+        .map(|l| l.element_id.clone());
     if (hit.is_none() || !some_hit_element_is_selected)
         && !modifiers.shift
         && !pointer_down.has_hit_common_bounding_box_of_selected_elements
+        && (editing.is_none() || hit.is_some_and(|h| Some(&h.id) != editing.as_ref()))
     {
         clear_selection(&mut next, hit);
     }
 
-    if let Some(hit) = hit {
+    if let Some(editing_id) = editing {
+        // (updater) the editor stays open on a press on its element; its
+        // element stays selected
+        let hit_is_edited = hit.is_some_and(|h| h.id == editing_id);
+        match next.selected_linear_element.as_mut() {
+            Some(editor) => {
+                editor.is_editing = hit_is_edited;
+                next.selected_element_ids = [editor.element_id.clone()].into_iter().collect();
+            }
+            None => next.selected_element_ids.clear(),
+        }
+    } else if let Some(hit) = hit {
         // == deep selection ==
         // on CMD/CTRL, drill down to hit element regardless of groups etc.
         if modifiers.ctrl_or_cmd {
@@ -440,8 +503,12 @@ pub enum SelectionPointerMove {
 /// counts as a drag (`drag_has_occurred`) but box-selects. `state` is the
 /// current selection; `pointer` is in scene coordinates.
 ///
-/// DEVIATION: the line editor's shift-drag (selecting points), lasso
-/// dragging and image cropping are not modeled.
+/// In the line editor, a Shift drag from its line box-selects points.
+/// With a line editor, `actions::line_editor::selection_pointer_move`
+/// handles the drags of its points first, then calls this.
+///
+/// DEVIATION: lasso dragging and image cropping are not modeled.
+#[allow(clippy::too_many_arguments)]
 pub fn handle_selection_on_pointer_move(
     elements: &[Element],
     state: &mut ElementsState,
@@ -450,13 +517,25 @@ pub fn handle_selection_on_pointer_move(
     modifiers: SelectionModifiers,
     box_selection_mode: BoxSelectionMode,
     ctx: &HitTestContext,
+    env: &mut dyn Env,
 ) -> SelectionPointerMove {
     let has_hit_a_selected_element = pointer_down
         .all_hit_elements
         .iter()
         .any(|id| state.is_selected(id));
 
-    if has_hit_a_selected_element || pointer_down.has_hit_common_bounding_box_of_selected_elements {
+    let is_selecting_points_in_line_editor = modifiers.shift
+        && state.selected_linear_element.as_ref().is_some_and(|l| {
+            l.is_editing
+                && pointer_down
+                    .hit_element
+                    .as_ref()
+                    .is_some_and(|h| h.id == l.element_id)
+        });
+
+    if (has_hit_a_selected_element || pointer_down.has_hit_common_bounding_box_of_selected_elements)
+        && !is_selecting_points_in_line_editor
+    {
         let selected_elements = get_selected_elements(
             elements,
             &state.selected_element_ids,
@@ -498,6 +577,7 @@ pub fn handle_selection_on_pointer_move(
         pointer,
         modifiers,
         box_selection_mode,
+        env,
     );
     SelectionPointerMove::BoxSelection
 }
@@ -514,8 +594,11 @@ pub fn handle_selection_on_pointer_move(
 /// As upstream's, the box only follows the pointer from the second move
 /// on: the first one box-selects with the empty box at the origin.
 ///
-/// DEVIATION: the line editor's point box selection and
-/// `selectedLinearElement` / `showHyperlinkPopup` are not modeled.
+/// In the line editor, the box selects its points instead
+/// ([`handle_box_selection`]). A box selecting a lone line or arrow gives
+/// it a line editor.
+///
+/// DEVIATION: `showHyperlinkPopup` is not modeled.
 pub fn handle_box_selection_on_pointer_move(
     elements: &[Element],
     state: &mut ElementsState,
@@ -523,6 +606,7 @@ pub fn handle_box_selection_on_pointer_move(
     pointer: Point,
     modifiers: SelectionModifiers,
     box_selection_mode: BoxSelectionMode,
+    env: &mut dyn Env,
 ) {
     // App.maybeDragNewGenericElement: dragNewElement on the selection
     // element (its aspect ratio is never kept)
@@ -542,11 +626,32 @@ pub fn handle_box_selection_on_pointer_move(
             origin_y
         };
         if width != 0.0 && height != 0.0 {
-            pointer_down.selection_element = [new_x, new_y, width, height];
+            let next = [new_x, new_y, width, height];
+            if next != pointer_down.selection_element {
+                // `mutateElement` on the selection element
+                let _ = env.random_integer();
+            }
+            pointer_down.selection_element = next;
         }
     }
 
     pointer_down.box_selection_has_occurred = true;
+
+    // box-select line editor points
+    if let Some(editor) = state
+        .selected_linear_element
+        .as_mut()
+        .filter(|l| l.is_editing)
+    {
+        let [x, y, width, height] = pointer_down.selection_element;
+        handle_box_selection(
+            editor,
+            [x, y, x + width, y + height],
+            modifiers.shift,
+            ElementsMap::non_deleted(elements),
+        );
+        return;
+    }
 
     let snapshot = state.clone();
     let mut next = state.clone();
@@ -603,11 +708,19 @@ pub fn handle_box_selection_on_pointer_move(
     } else {
         None
     };
+    // select linear element only when we haven't box-selected anything else
+    let selected_linear_element = match elements_within_selection[..] {
+        [only] if is_linear_element(&non_deleted[only]) => {
+            Some(LinearElementEditor::new(&non_deleted[only], false))
+        }
+        _ => None,
+    };
     *state = select_groups_for_selected_elements(
         &ElementsState {
             selected_element_ids: next_selected_element_ids,
             selected_group_ids: Default::default(),
             editing_group_id,
+            selected_linear_element,
         },
         &non_deleted,
     );
@@ -625,23 +738,56 @@ pub fn handle_box_selection_on_pointer_move(
 /// box of the hit element, or only the selection's common bounding box,
 /// clears the selection.
 ///
-/// `modifiers` are the pointer up's.
+/// `modifiers` are the pointer up's. With a line editor, call
+/// `actions::line_editor::selection_pointer_up`, which ends the editor's
+/// gesture first.
 ///
 /// DEVIATION: a click on a lone selected text (or on its container's
 /// label) starts text editing upstream, without an undo step; text editing
-/// is not modeled, so the caller that starts it must not capture. The line
-/// editor (which a click on its line keeps open), `activeLockedId`, the
-/// lasso and image cropping are not modeled either.
+/// is not modeled, so the caller that starts it must not capture.
+/// `activeLockedId`, the lasso and image cropping are not modeled either.
 pub fn handle_selection_on_pointer_up(
     elements: &[Element],
     state: &mut ElementsState,
     pointer_down: &SelectionPointerDown,
     modifiers: SelectionModifiers,
     ctx: &HitTestContext,
-) -> bool {
-    let drag_has_occurred = pointer_down.drag_has_occurred;
+) -> SelectionPointerUp {
     let snapshot = state.clone();
+    handle_selection_on_pointer_up_from(elements, &snapshot, state, pointer_down, modifiers, ctx)
+}
+
+/// What [`handle_selection_on_pointer_up`] did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SelectionPointerUp {
+    /// The gesture is an undo step (`store.scheduleCapture()`): commit
+    /// history.
+    pub capture: bool,
+    /// The click left the line editor (`actionToggleLinearEditor`), an undo
+    /// step too.
+    pub left_line_editor: bool,
+    /// Upstream's handler returned early (a click clearing the selection):
+    /// the app's pointer up ends there.
+    pub handled: bool,
+}
+
+/// [`handle_selection_on_pointer_up`] with the state the pointer up
+/// started with (`snapshot`, upstream's `this.state`) and the state its
+/// earlier updates left (`state`).
+pub(crate) fn handle_selection_on_pointer_up_from(
+    elements: &[Element],
+    snapshot: &ElementsState,
+    state: &mut ElementsState,
+    pointer_down: &SelectionPointerDown,
+    modifiers: SelectionModifiers,
+    ctx: &HitTestContext,
+) -> SelectionPointerUp {
+    let drag_has_occurred = pointer_down.drag_has_occurred;
     let mut next = state.clone();
+    let editing = snapshot
+        .selected_linear_element
+        .as_ref()
+        .is_some_and(|l| l.is_editing);
 
     // onPointerUpFromPointerDownHandler: a click not hitting the selection
     let mut capture = !pointer_down.box_selection_has_occurred
@@ -664,12 +810,25 @@ pub fn handle_selection_on_pointer_up(
     }
 
     if let Some(hit) = hit_element {
-        if cycle_target.is_none() && !drag_has_occurred && !pointer_down.was_added_to_selection {
-            if modifiers.shift {
+        if cycle_target.is_none()
+            && !drag_has_occurred
+            && !pointer_down.was_added_to_selection
+            // if we're editing a line, pointerup shouldn't switch selection if
+            // box selected
+            && (!editing || !pointer_down.box_selection_has_occurred)
+        {
+            // when inside line editor, shift selects points instead
+            if modifiers.shift && !editing {
                 if snapshot.is_selected(&hit.id) {
-                    // (`isSelectedViaGroup(...) || !selectedLinearElement?.isDragging`
-                    // always holds without a line editor)
-                    app_selection::remove(elements, &mut next, [hit.id.as_str()]);
+                    if is_selected_via_group(snapshot, hit)
+                        // if not dragging a linear element point (outside editor)
+                        || !snapshot
+                            .selected_linear_element
+                            .as_ref()
+                            .is_some_and(|l| l.is_dragging)
+                    {
+                        app_selection::remove(elements, &mut next, [hit.id.as_str()]);
+                    }
                 } else if let Some(frame_id) = hit
                     .frame_id
                     .as_deref()
@@ -696,6 +855,7 @@ pub fn handle_selection_on_pointer_up(
                             selected_element_ids: next_selected_element_ids,
                             selected_group_ids: Default::default(),
                             editing_group_id: next.editing_group_id.clone(),
+                            selected_linear_element: next.selected_linear_element.clone(),
                         },
                         elements,
                     );
@@ -736,10 +896,24 @@ pub fn handle_selection_on_pointer_up(
         && !drag_has_occurred
         && hits_only_bounding_box
     {
-        // Deselect selected elements
-        app_selection::clear(&mut next);
+        let mut left_line_editor = false;
+        if editing {
+            // Exit editing mode but keep the element selected
+            // (`actionToggleLinearEditor`)
+            if let Some(editor) = next.selected_linear_element.as_mut() {
+                editor.is_editing = !editor.is_editing;
+                left_line_editor = true;
+            }
+        } else {
+            // Deselect selected elements
+            app_selection::clear(&mut next);
+        }
         *state = next;
-        return capture;
+        return SelectionPointerUp {
+            capture,
+            left_line_editor,
+            handled: true,
+        };
     }
 
     *state = next;
@@ -747,9 +921,13 @@ pub fn handle_selection_on_pointer_up(
     // the second capture: what the gesture left selected (as `this.state`
     // had it when the pointer up started)
     capture = capture
-        || is_some_element_selected(elements, &snapshot)
+        || is_some_element_selected(elements, snapshot)
         || pointer_down.previous_selected_element_ids != snapshot.selected_element_ids;
-    capture
+    SelectionPointerUp {
+        capture,
+        left_line_editor: false,
+        handled: false,
+    }
 }
 
 /// The group part of `App.handleCanvasDoubleClick` with the selection
@@ -759,9 +937,10 @@ pub fn handle_selection_on_pointer_up(
 ///
 /// Upstream does nothing on an alt double click. Before the group part, it
 /// toggles the line editor of a lone selected line (or arrow, with
-/// Ctrl/Cmd) and crops a lone selected image; after it, it edits or creates
-/// text. DEVIATION: none of those is modeled: for them this returns false
-/// without changing the selection.
+/// Ctrl/Cmd), which `actions::line_editor::double_click` does before
+/// calling this, and crops a lone selected image; after it, it edits or
+/// creates text. DEVIATION: cropping and text are not modeled: for them
+/// this returns false without changing the selection.
 pub fn handle_double_click_on_group(
     elements: &[Element],
     state: &mut ElementsState,
@@ -817,6 +996,8 @@ pub fn handle_double_click_on_group(
             selected_element_ids: [hit.id.clone()].into_iter().collect(),
             selected_group_ids: Default::default(),
             editing_group_id: Some(selected_group_id.to_owned()),
+            // (`...prevState`)
+            selected_linear_element: state.selected_linear_element.clone(),
         },
         elements,
     );
@@ -827,9 +1008,10 @@ pub fn handle_double_click_on_group(
 /// texts and locked ones, with their groups, outside any edited group. It
 /// is an undo step (`CaptureUpdateAction.IMMEDIATELY`).
 ///
-/// DEVIATION: upstream does nothing while the line editor is open, and
-/// opens the line editor when the only element is a line or arrow; the
-/// line editor is not modeled.
+/// A lone line or arrow gets a line editor.
+///
+/// DEVIATION: upstream does nothing while the line editor is open; don't
+/// call it then.
 pub fn action_select_all(elements: &[Element]) -> ElementsState {
     let selected_element_ids: BTreeSet<String> = elements
         .iter()
@@ -843,11 +1025,19 @@ pub fn action_select_all(elements: &[Element]) -> ElementsState {
         })
         .map(|e| e.id.clone())
         .collect();
+    // single linear element selected (upstream checks the first element)
+    let selected_linear_element = match (selected_element_ids.len(), elements.first()) {
+        (1, Some(first)) if is_linear_element(first) => {
+            Some(LinearElementEditor::new(first, false))
+        }
+        _ => None,
+    };
     select_groups_for_selected_elements(
         &ElementsState {
             selected_element_ids,
             selected_group_ids: Default::default(),
             editing_group_id: None,
+            selected_linear_element,
         },
         elements,
     )

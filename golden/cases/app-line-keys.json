@@ -1,0 +1,167 @@
+{
+  "description": "the line editor from the keyboard: Enter enters the editor of a selected line, a Shift drag starting on the line box-selects points, Ctrl+D duplicates the selected points, Escape leaves; Ctrl+Enter enters an arrow's editor, a click and a Shift+click select both points, and Delete then deletes the arrow",
+  "seed": 1,
+  "recordLinearEditor": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "L",
+        "type": "line",
+        "x": 100,
+        "y": 100,
+        "width": 300,
+        "height": 50,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            100,
+            50
+          ],
+          [
+            200,
+            0
+          ],
+          [
+            300,
+            50
+          ]
+        ],
+        "roundness": null,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false,
+        "roughness": 1,
+        "opacity": 100,
+        "strokeStyle": "solid"
+      },
+      {
+        "id": "A1",
+        "type": "arrow",
+        "x": 100,
+        "y": 400,
+        "width": 200,
+        "height": 0,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            200,
+            0
+          ]
+        ],
+        "roundness": null,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false,
+        "roughness": 1,
+        "opacity": 100,
+        "strokeStyle": "solid",
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "startBinding": null,
+        "endBinding": null,
+        "elbowed": false
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 125
+    },
+    {
+      "op": "appKey",
+      "key": "Enter"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 130,
+      "y": 115,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 250,
+      "y": 140,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 420,
+      "y": 170,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 420,
+      "y": 170,
+      "shift": true
+    },
+    {
+      "op": "appKey",
+      "key": "d",
+      "ctrl": true
+    },
+    {
+      "op": "appKey",
+      "key": "Escape"
+    },
+    {
+      "op": "appClick",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 400
+    },
+    {
+      "op": "appKey",
+      "key": "Enter",
+      "ctrl": true
+    },
+    {
+      "op": "appClick",
+      "x": 100,
+      "y": 400
+    },
+    {
+      "op": "appClick",
+      "x": 300,
+      "y": 400,
+      "shift": true
+    },
+    {
+      "op": "appKey",
+      "key": "Delete"
+    },
+    {
+      "op": "appKey",
+      "key": "Escape"
+    }
+  ]
+}

@@ -5,14 +5,21 @@
 //! Upstream caches the decomposition per element object and version; we
 //! compute on demand.
 
-use super::binding::{get_binding_gap, max_binding_distance_simple};
+use super::binding::{
+    get_binding_gap, get_global_fixed_point_for_bindable_element, max_binding_distance_simple,
+    normalize_fixed_point, StartOrEnd,
+};
 use super::bounds::{element_center_point, get_diamond_points};
+use super::collision::{hit_element_itself, is_point_in_element, HitTestArgs};
+use super::linear_element_editor::get_point_at_index_global_coordinates;
 use super::math::{
     bezier_equation, clamp, curve, curve_catmull_rom_cubic_approx_points, curve_offset_points,
-    line_segment, point_distance, point_rotate_rads, Curve, LineSegment, Point,
+    line_segment, line_segment_intersection_points, point_distance, point_from_vector,
+    point_rotate_rads, point_translate, vector_from_point, vector_normalize, vector_scale, Curve,
+    LineSegment, Point,
 };
 use super::shape::generate_linear_collision_shape;
-use super::type_checks::{is_elbow_arrow, ElementsMap};
+use super::type_checks::{is_elbow_arrow, is_rectangular_element, ElementsMap};
 use crate::model::{roundness_type, Element, ElementData};
 use crate::rough::{jsmath, Op};
 
@@ -433,4 +440,206 @@ pub fn get_elbow_arrow_snap_mid_point(
         clamp(TOLERANCE * element.width, 5.0, max_distance),
         clamp(TOLERANCE * element.height, 5.0, max_distance),
     )
+}
+
+/// `getSnappedMidpointIndexForSimpleArrow(element, point, elementsMap,
+/// threshold)` (`utils.ts`): the side midpoint (of [`get_all_midpoints`])
+/// within `threshold` of a point outside the element.
+fn get_snapped_midpoint_index_for_simple_arrow(
+    element: &Element,
+    point: Point,
+    elements_map: ElementsMap<'_>,
+    threshold: f64,
+) -> Option<usize> {
+    get_all_midpoints(element, elements_map)
+        .iter()
+        .position(|mid| {
+            point_distance(*mid, point) <= threshold
+                && !hit_element_itself(HitTestArgs {
+                    point,
+                    element,
+                    threshold: 0.0,
+                    elements_map,
+                    frame_name_bound: None,
+                    override_should_test_inside: true,
+                })
+        })
+}
+
+/// `getSnapOutlineMidPoint(point, element, elementsMap, zoom, arrow)`
+/// (`utils.ts`): the side midpoint of `element` an arrow end at `point`
+/// snaps to. `zoom` is `zoom.value`; `elbowed` is `arrow.elbowed`.
+pub fn get_snap_outline_mid_point(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+    elbowed: bool,
+) -> Option<Point> {
+    if elbowed {
+        return get_elbow_arrow_snap_mid_point(point, element, elements_map, Some(zoom))
+            .map(|s| s.point);
+    }
+    let max_distance = max_binding_distance_simple(Some(zoom)) + element.stroke_width / 2.0;
+    let idx =
+        get_snapped_midpoint_index_for_simple_arrow(element, point, elements_map, max_distance)?;
+    Some(get_all_midpoints(element, elements_map)[idx])
+}
+
+/// `getDiagonalsForBindableElement(element, elementsMap)` (`utils.ts`): the
+/// diagonals of a rectangular element (shrunk by 15px for rectangles), or
+/// the center lines of other shapes.
+pub fn get_diagonals_for_bindable_element(
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+) -> [LineSegment; 2] {
+    // for rectangles, shrink the diagonals a bit because there's something
+    // going on with the focus points around the corners
+    let offset_px = if matches!(element.data, ElementData::Rectangle) {
+        15.0
+    } else {
+        0.0
+    };
+    let shrink_segment = |seg: LineSegment| -> LineSegment {
+        let v = vector_normalize(vector_from_point(seg[1], seg[0]));
+        let offset = vector_scale(v, offset_px);
+        line_segment(
+            point_translate(seg[0], offset),
+            point_translate(seg[1], vector_scale(offset, -1.0)),
+        )
+    };
+    let center = element_center_point(element, elements_map, 0.0, 0.0);
+    let rot = |p: Point| point_rotate_rads(p, center, element.angle);
+    let (x, y, w, h) = (element.x, element.y, element.width, element.height);
+    if is_rectangular_element(element) {
+        [
+            shrink_segment(line_segment(rot([x, y]), rot([x + w, y + h]))),
+            shrink_segment(line_segment(rot([x + w, y]), rot([x, y + h]))),
+        ]
+    } else {
+        [
+            shrink_segment(line_segment(
+                rot([x + w / 2.0, y]),
+                rot([x + w / 2.0, y + h]),
+            )),
+            shrink_segment(line_segment(
+                rot([x, y + h / 2.0]),
+                rot([x + w, y + h / 2.0]),
+            )),
+        ]
+    }
+}
+
+/// `projectFixedPointOntoDiagonal(arrow, point, element, startOrEnd,
+/// elementsMap, zoom, isMidpointSnappingEnabled)` (`utils.ts`): where an
+/// arrow end at `point` binds on `element`: the side midpoint it snaps to,
+/// or where the arrow's direction crosses the element's diagonals (`None`
+/// if outside the element, or the arrow is too short to have a direction).
+pub fn project_fixed_point_onto_diagonal(
+    arrow: &Element,
+    point: Point,
+    element: &Element,
+    start_or_end: StartOrEnd,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+    is_midpoint_snapping_enabled: bool,
+) -> Option<Point> {
+    let other_binding = arrow.linear().and_then(|l| match start_or_end {
+        StartOrEnd::Start => l.end_binding.as_ref(),
+        StartOrEnd::End => l.start_binding.as_ref(),
+    });
+    let other_focus_point = other_binding.and_then(|b| {
+        let other_bindable = elements_map.get(&b.element_id)?;
+        Some(get_global_fixed_point_for_bindable_element(
+            normalize_fixed_point(b.fixed_point),
+            other_bindable,
+            elements_map,
+        ))
+    });
+    project_fixed_point_onto_diagonal_from(
+        arrow,
+        other_focus_point,
+        point,
+        element,
+        start_or_end,
+        elements_map,
+        zoom,
+        is_midpoint_snapping_enabled,
+    )
+}
+
+/// [`project_fixed_point_onto_diagonal`] with the focus point of the
+/// arrow's other end given (for restore, whose arrow doesn't carry it yet).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn project_fixed_point_onto_diagonal_from(
+    arrow: &Element,
+    other_focus_point: Option<Point>,
+    point: Point,
+    element: &Element,
+    start_or_end: StartOrEnd,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+    is_midpoint_snapping_enabled: bool,
+) -> Option<Point> {
+    if is_midpoint_snapping_enabled {
+        if let Some(side_mid_point) =
+            get_snap_outline_mid_point(point, element, elements_map, zoom, is_elbow_arrow(arrow))
+        {
+            return Some(side_mid_point);
+        }
+    }
+
+    // Projection needs a meaningful arrow direction
+    if arrow.width < 3.0 && arrow.height < 3.0 {
+        return None;
+    }
+
+    // Do the projection onto the diagonals (or center lines for
+    // non-rectangular shapes)
+    let [diagonal_one, diagonal_two] = get_diagonals_for_bindable_element(element, elements_map);
+
+    // To avoid working with stale arrow state, we use the opposite focus point
+    // of the current endpoint, which will always be unchanged during moving of
+    // the endpoint. This is only needed when the arrow has only two points.
+    let points_len = arrow.points().map_or(0, <[_]>::len) as isize;
+    let mut a = get_point_at_index_global_coordinates(
+        arrow,
+        match start_or_end {
+            StartOrEnd::Start => 1,
+            StartOrEnd::End => points_len - 2,
+        },
+        elements_map,
+    );
+    if points_len == 2 {
+        if let Some(p) = other_focus_point {
+            a = p;
+        }
+    }
+
+    let b = point_from_vector(
+        vector_scale(
+            vector_from_point(point, a),
+            2.0 * point_distance(a, point)
+                + jsmath::max(
+                    point_distance(diagonal_one[0], diagonal_one[1]),
+                    point_distance(diagonal_two[0], diagonal_two[1]),
+                ),
+        ),
+        a,
+    );
+    let intersector = line_segment(b, a);
+    let p1 = line_segment_intersection_points(diagonal_one, intersector, None);
+    let p2 = line_segment_intersection_points(diagonal_two, intersector, None);
+    let projection = match (p1, p2) {
+        (Some(p1), Some(p2)) => {
+            if point_distance(a, p1) < point_distance(a, p2) {
+                Some(p1)
+            } else {
+                Some(p2)
+            }
+        }
+        (p1, p2) => p1.or(p2),
+    };
+
+    projection.filter(|p| is_point_in_element(*p, element, elements_map))
 }

@@ -42,7 +42,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Obsidian:**
   - CRLF files;
   - adding new embedded images to the vault.
-- **Selection tool:** the line editor (point handles, `selectedLinearElement`), cropping, links, the lasso, Alt-drag duplication, and grid and object snapping. Remote collaborators' selections aren't drawn.
+- **Selection tool:** cropping, links, the lasso, Alt-drag duplication, and grid and object snapping. Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). iOS is untested: `scripts/build-ios.sh` needs a Mac.
@@ -67,9 +67,10 @@ doc.undo(); doc.redo()                                  // a drag or a resize is
 // the selection tool: feed it touch events in scene coordinates
 doc.setZoom(zoom)                                       // hit tolerances and handles are in screen px
 val action = doc.pointerDown(x, y, PointerKind.TOUCH, mods)   // a handle starts a resize, else tap selects
-doc.pointerMove(x, y, mods)                             // drags, box-selects or resizes
+doc.pointerMove(x, y, mods)                             // drags, box-selects, resizes or moves line points (PointerAction.EditPoints)
 doc.pointerUp(x, y, mods)                               // settles the selection; one undo step
-doc.doubleTap(x, y, mods)                               // enters a selected group
+doc.doubleTap(x, y, mods)                               // enters a selected group, or a line's editor
+val handles = doc.lineEditorHandles()                   // a selected line's point and midpoint handles to draw
 
 // drawing: the same pointer events with a drawing tool active
 doc.setCurrentItem("""{"currentItemStrokeColor":"#e03131","currentItemStrokeWidthKey":"bold"}""")
@@ -89,7 +90,8 @@ val json = doc.toJson(includeDeleted = false)           // a .excalidraw file ex
 Other operations:
 - `deleteElements`, `duplicateElements`, `reorder`, `group`, `ungroup`, `copy`, `setProperty`, `beginTransform`: `ids` default to the selection, and the selection afterwards is what the web app's action leaves (copies, the new group...);
 - `selection`, `select` (optionally `deep`, as Ctrl+click), `addToSelection`, `removeFromSelection`, `clearSelection`, `selectAll`, `selectionBox`; undo/redo restores the selection;
-- drawing: `setActiveTool` / `activeTool` (rectangle, diamond, ellipse, sticky note, frame, freedraw, line, arrow; `locked` keeps the tool), `setCurrentItem` / `currentItem` (the style of new elements, as the web editor's `currentItem*` keys), `finalizeDrawing` (Enter: finishes a line placed point by point with a mouse), `drawingElement`, `isPlacingPoints`, `pointerCancel`, `setPenMode` / `penMode` (fingers don't draw; turned on by the first pen stroke), `setViewportSize` (a tap with the line tool draws a line 70% of the width, at most 100px). Arrows don't bind to shapes while drawn yet;
+- drawing: `setActiveTool` / `activeTool` (rectangle, diamond, ellipse, sticky note, frame, freedraw, line, arrow; `locked` keeps the tool), `setCurrentItem` / `currentItem` (the style of new elements, as the web editor's `currentItem*` keys), `finalizeDrawing` (Enter: finishes a line placed point by point with a mouse), `drawingElement`, `isPlacingPoints`, `pointerCancel`, `setPenMode` / `penMode` (fingers don't draw; turned on by the first pen stroke), `setViewportSize` (a tap with the line tool draws a line 70% of the width, at most 100px), `setBindingPreference` / `bindingPreference` (arrows bind to the shapes their ends are on as they are drawn; on by default, and Ctrl/Cmd flips it for one pointer event), `setMidpointSnapping` (an arrow end snaps to the middle of a shape's side), `suggestedBinding` (the shape the arrow being drawn or dragged would bind to, to highlight);
+- the line editor: `lineEditor` (the selected line or arrow: `isEditing`, `selectedPointsIndices`, `hoverPointIndex`; a mouse `pointerMove` with no button down updates the hover), `lineEditorHandles` (point handles, midpoints and the hover highlight, as the web editor draws them), `enterLineEditor` (Enter), `exitLineEditor` (Escape); in the editor, taps select points (Shift adds), dragging a midpoint adds a point, and `deleteElements()` / `duplicateElements()` delete or duplicate the selected points;
 - `elementAt` / `elementsAt` (hit tests), `elementBounds`, `selectionBounds`, `transformHandleAt`, `setFormFactor` (phone, tablet, desktop handles);
 - `copy` / `paste` (in the web clipboard format);
 - `bindArrow` / `unbindArrow`, `unbindText`;

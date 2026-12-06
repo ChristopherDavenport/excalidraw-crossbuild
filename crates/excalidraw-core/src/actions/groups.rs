@@ -31,6 +31,7 @@ pub fn select_group(group_id: &str, state: &ElementsState, elements: &[Element])
                 selected_element_ids: state.selected_element_ids.clone(),
                 selected_group_ids,
                 editing_group_id: None,
+                selected_linear_element: state.selected_linear_element.clone(),
             };
         }
         return state.clone();
@@ -44,6 +45,7 @@ pub fn select_group(group_id: &str, state: &ElementsState, elements: &[Element])
         editing_group_id: state.editing_group_id.clone(),
         selected_group_ids,
         selected_element_ids,
+        selected_linear_element: state.selected_linear_element.clone(),
     }
 }
 
@@ -115,6 +117,7 @@ pub fn edit_group_for_selected_element(element: &Element) -> ElementsState {
         editing_group_id: element.group_ids.first().cloned(),
         selected_group_ids: BTreeMap::new(),
         selected_element_ids: [element.id.clone()].into_iter().collect(),
+        selected_linear_element: None,
     }
 }
 

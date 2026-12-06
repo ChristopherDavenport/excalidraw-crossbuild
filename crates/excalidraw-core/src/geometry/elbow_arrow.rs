@@ -14,20 +14,21 @@
 //! Fixed segments (segments the user dragged) are kept: dragging an end
 //! then only moves the segments next to it ([`handle_endpoint_drag`]).
 //!
-//! DEVIATION: the interactive options of `updateElbowArrowPoints`
-//! (`isDragging`, `isBindingEnabled`, `isMidpointSnappingEnabled`,
-//! `startInside`, `endInside`), which hit-test the scene for the element under
-//! a dragged end and snap to its outline, are not ported: ends are always
-//! placed where their bindings say. Upstream's dev-mode invariants are not
-//! checked either; where upstream would throw on malformed input, the
-//! routing returns no update instead.
+//! While an end is dragged ([`ElbowArrowOptions`]), the routing hit-tests
+//! the scene for the element under it and snaps it to that element's
+//! outline; otherwise ends are placed where their bindings say.
+//!
+//! DEVIATION: upstream's dev-mode invariants are not checked; where upstream
+//! would throw on malformed input, the routing returns no update instead.
 
 use super::binding::{
-    get_binding_gap, get_global_fixed_point_for_bindable_element, BASE_BINDING_GAP,
+    bind_point_to_snap_to_element_outline, get_binding_gap,
+    get_global_fixed_point_for_bindable_element, StartOrEnd, BASE_BINDING_GAP,
 };
 use super::bounds::{
     aabb_for_element, do_bounds_intersect, get_arrowhead_size, point_inside_bounds, Bounds,
 };
+use super::collision::get_hovered_element_for_binding;
 use super::distance::distance_to_element;
 use super::heading::{
     compare_heading, flip_heading, heading_for_point, heading_for_point_is_horizontal,
@@ -44,6 +45,9 @@ use crate::model::{Arrowhead, BindMode, Binding, Element, Field, FixedSegment};
 use crate::mutate::size_from_points;
 use crate::rough::jsmath;
 
+/// `DEFAULT_ZOOM.value`, which the routing uses (`mutateElement` passes no
+/// zoom).
+const DEFAULT_ZOOM: f64 = 1.0;
 /// `DEDUP_TRESHOLD` (`elbowArrow.ts`).
 const DEDUP_TRESHOLD: f64 = 1.0;
 /// `BASE_PADDING` (`elbowArrow.ts`): padding the route keeps around the
@@ -51,6 +55,24 @@ const DEDUP_TRESHOLD: f64 = 1.0;
 pub const BASE_PADDING: f64 = 40.0;
 /// `MAX_POS` (`elbowArrow.ts`).
 const MAX_POS: f64 = 1e6;
+
+/// The `options` of `updateElbowArrowPoints` (and `mutateElement`), set
+/// while an end is dragged.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ElbowArrowOptions {
+    /// An end is being dragged: the element under it is looked up and the
+    /// end snaps to its outline.
+    pub is_dragging: bool,
+    /// `None` is `undefined` (enabled).
+    pub is_binding_enabled: Option<bool>,
+    /// `None` is `undefined` (enabled).
+    pub is_midpoint_snapping_enabled: Option<bool>,
+    /// Whether the start binds inside the element it's dragged into,
+    /// overriding the start binding's mode (written only on drop).
+    pub start_inside: Option<bool>,
+    /// The same for the end.
+    pub end_inside: Option<bool>,
+}
 
 /// The `updates` of `updateElbowArrowPoints`: `None` is an absent key,
 /// `Some(None)` a `null` value.
@@ -435,7 +457,7 @@ fn handle_segment_renormalization(
             .iter()
             .map(|p| [p[0] - arrow.x, p[1] - arrow.y])
             .collect();
-        let data = get_elbow_arrow_data(&arrow.state, elements_map, &local);
+        let data = get_elbow_arrow_data(&arrow.state, elements_map, &local, None);
         return normalize_arrow_element_update(
             &get_elbow_arrow_route(&arrow.state, &data, elements_map),
             Some(filtered_next_fixed_segments),
@@ -511,6 +533,7 @@ fn handle_segment_release(
                 arrow.y + next_segment.map_or(last[1], |s| s.start[1]) - y,
             ],
         ],
+        None,
     );
 
     let restored_points = normalize_arrow_element_update(
@@ -1127,14 +1150,31 @@ pub fn update_elbow_arrow_points(
     elements_map: ElementsMap<'_>,
     updates: &ElbowArrowPointsUpdates,
 ) -> ElbowArrowUpdate {
+    update_elbow_arrow_points_with_options(
+        arrow,
+        elements_map,
+        updates,
+        &ElbowArrowOptions::default(),
+    )
+}
+
+/// [`update_elbow_arrow_points`] with upstream's `options`, for an end being
+/// dragged.
+pub fn update_elbow_arrow_points_with_options(
+    arrow: &Element,
+    elements_map: ElementsMap<'_>,
+    updates: &ElbowArrowPointsUpdates,
+    options: &ElbowArrowOptions,
+) -> ElbowArrowUpdate {
     // DEVIATION: where upstream would throw, no update
-    update_elbow_arrow_points_inner(arrow, elements_map, updates).unwrap_or_default()
+    update_elbow_arrow_points_inner(arrow, elements_map, updates, options).unwrap_or_default()
 }
 
 fn update_elbow_arrow_points_inner(
     element: &Element,
     elements_map: ElementsMap<'_>,
     updates: &ElbowArrowPointsUpdates,
+    options: &ElbowArrowOptions,
 ) -> Option<ElbowArrowUpdate> {
     let arrow = Arrow::of(element);
     if arrow.points.len() < 2 {
@@ -1228,7 +1268,12 @@ fn update_elbow_arrow_points_inner(
         end_binding,
         ..arrow.state
     };
-    let elbow_arrow_data = get_elbow_arrow_data(&data_state, elements_map, &updated_points);
+    let elbow_arrow_data = get_elbow_arrow_data(
+        &data_state,
+        elements_map,
+        &updated_points,
+        Some((element, options)),
+    );
 
     // 0. During all element replacement in the scene, we just need to renormalize
     // the arrow
@@ -1378,13 +1423,18 @@ pub fn update_elbow_arrow_route(
 }
 
 /// `getElbowArrowData(arrow, elementsMap, nextPoints, options)`
-/// (`elbowArrow.ts`), without the dragging options: where the ends are,
-/// which way they head, and the padded boxes the route avoids.
+/// (`elbowArrow.ts`): where the ends are, which way they head, and the
+/// padded boxes the route avoids.
+///
+/// `dragging` is the arrow (as the routing's caller has it) and the
+/// options, when there are any; upstream's other callers pass none.
 fn get_elbow_arrow_data<'a>(
     arrow: &ElbowArrowState<'_>,
     elements_map: ElementsMap<'a>,
     next_points: &[Point],
+    dragging: Option<(&Element, &ElbowArrowOptions)>,
 ) -> ElbowArrowData<'a> {
+    let options = dragging.map(|(_, o)| *o).unwrap_or_default();
     let first = next_points[0];
     let last = next_points[next_points.len() - 1];
     let orig_start_global_point: Point = [first[0] + arrow.x, first[1] + arrow.y];
@@ -1392,15 +1442,25 @@ fn get_elbow_arrow_data<'a>(
 
     // NOTE: updates coming through `mutateElement` don't carry the zoom, so
     // those fall back to the zoom=1 binding distance
-    let zoom = Some(1.0);
+    let zoom = Some(DEFAULT_ZOOM);
 
-    // Whether the ends bind inside
-    let start_inside = arrow
-        .start_binding
-        .is_some_and(|b| b.mode == BindMode::Inside);
-    let end_inside = arrow
-        .end_binding
-        .is_some_and(|b| b.mode == BindMode::Inside);
+    // Whether the ends bind inside, the dragged one's coming from the options
+    let start_inside = options.start_inside.unwrap_or_else(|| {
+        arrow
+            .start_binding
+            .is_some_and(|b| b.mode == BindMode::Inside)
+    });
+    let end_inside = options.end_inside.unwrap_or_else(|| {
+        arrow
+            .end_binding
+            .is_some_and(|b| b.mode == BindMode::Inside)
+    });
+    // A non-dragged start reverting from inside to orbiting (while the end is
+    // dragged) orbits the shape it's bound to, which it's also bound to on drop.
+    // `pointDraggingUpdates` signals it by passing `startInside: false` along
+    // with the dragged end's `endInside`.
+    let start_reverts_to_orbit =
+        options.start_inside == Some(false) && options.end_inside.is_some();
 
     let bound_start_element = arrow
         .start_binding
@@ -1409,20 +1469,101 @@ fn get_elbow_arrow_data<'a>(
         .end_binding
         .and_then(|b| get_bindable_element_for_id(&b.element_id, elements_map));
 
-    let mut hovered_start_element = bound_start_element;
-    let mut hovered_end_element = bound_end_element;
+    let (mut hovered_start_element, mut hovered_end_element) =
+        if options.is_dragging && options.is_binding_enabled != Some(false) {
+            let hit_test =
+                |point: Point| get_hovered_element_for_binding(point, elements_map, DEFAULT_ZOOM);
+            (
+                if start_inside {
+                    None
+                } else if start_reverts_to_orbit && arrow.start_binding.is_some() {
+                    bound_start_element
+                } else {
+                    hit_test(orig_start_global_point)
+                },
+                if end_inside {
+                    None
+                } else {
+                    hit_test(orig_end_global_point)
+                },
+            )
+        } else {
+            (bound_start_element, bound_end_element)
+        };
 
-    let start_global_point = get_global_point(
-        arrow.start_binding.map(|b| b.fixed_point),
+    // A dragged inside end stays where it's dragged to instead of snapping to
+    // the outline. A non-dragged inside-bound end (no override in the options)
+    // stays pinned to its fixed point (so a new arrow's start restores to its
+    // origin if the end re-enters the start shape after temporarily snapping to
+    // its outline).
+    let start_bound_inside_element = bound_start_element
+        .filter(|_| start_inside && options.is_dragging && options.start_inside.is_none());
+    let end_bound_inside_element = bound_end_element
+        .filter(|_| end_inside && options.is_dragging && options.end_inside.is_none());
+    // `{...arrow, angle: 0, type: "arrow", elbowed: true, points: nextPoints}`
+    let dragged_arrow = dragging.map(|(element, _)| {
+        let mut a = element.clone();
+        a.x = arrow.x;
+        a.y = arrow.y;
+        a.angle = 0.0;
+        if let Some(p) = a.points_mut() {
+            *p = next_points.to_vec();
+        }
+        a
+    });
+    let global_point = |start_or_end: StartOrEnd,
+                        bound_inside: Option<&Element>,
+                        binding: Option<&Binding>,
+                        initial_point: Point,
+                        hovered: Option<&Element>,
+                        is_binding_enabled: Option<bool>| {
+        if let (Some(e), Some(b)) = (bound_inside, binding) {
+            return get_global_fixed_point_for_bindable_element(b.fixed_point, e, elements_map);
+        }
+        if options.is_dragging {
+            if is_binding_enabled != Some(false) {
+                if let (Some(hovered), Some(dragged_arrow)) = (hovered, dragged_arrow.as_ref()) {
+                    return bind_point_to_snap_to_element_outline(
+                        dragged_arrow,
+                        hovered,
+                        start_or_end,
+                        elements_map,
+                        zoom,
+                        None,
+                        options.is_midpoint_snapping_enabled != Some(false),
+                    );
+                }
+            }
+            return initial_point;
+        }
+        get_global_point(
+            binding.map(|b| b.fixed_point),
+            initial_point,
+            hovered,
+            elements_map,
+        )
+    };
+    let start_global_point = global_point(
+        StartOrEnd::Start,
+        start_bound_inside_element,
+        arrow.start_binding,
         orig_start_global_point,
         hovered_start_element,
-        elements_map,
+        // Ctrl disables binding for the dragged end; when dragging `end`,
+        // a non-dragged start reverting to orbit still snaps to its outline.
+        if start_reverts_to_orbit {
+            Some(true)
+        } else {
+            options.is_binding_enabled
+        },
     );
-    let end_global_point = get_global_point(
-        arrow.end_binding.map(|b| b.fixed_point),
+    let end_global_point = global_point(
+        StartOrEnd::End,
+        end_bound_inside_element,
+        arrow.end_binding,
         orig_end_global_point,
         hovered_end_element,
-        elements_map,
+        options.is_binding_enabled,
     );
     // Routes start right where inside ends are, so the elements they're in are
     // not routed around

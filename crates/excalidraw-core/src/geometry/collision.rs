@@ -1,11 +1,14 @@
-//! Hit testing and outline intersection. Port of the parts of
+//! Hit testing and outline intersection, and the element an arrow end binds
+//! to (`getHoveredElementForBinding`). Port of the parts of
 //! `packages/element/src/collision.ts` binding and frames need.
 //!
 //! Upstream memoizes the last `hitElementItself` result; we don't (the
 //! result is the same).
 
+use super::binding::max_binding_distance_simple;
 use super::bounds::{
-    do_bounds_intersect, element_center_point, get_center_for_bounds, get_element_bounds, Bounds,
+    do_bounds_intersect, element_center_point, get_center_for_bounds, get_diamond_points,
+    get_element_bounds, point_inside_bounds, Bounds,
 };
 use super::distance::distance_to_element;
 use super::freedraw::{get_freedraw_fill_polygon, get_freedraw_max_stroke_radius};
@@ -18,14 +21,14 @@ use super::math::{
 };
 use super::type_checks::{
     get_bound_text_element, get_container_element, has_background, has_bound_text_element,
-    is_arrow_element, is_free_draw_element, is_iframe_like_element, is_image_element,
-    is_linear_element, is_text_element, ElementsMap,
+    is_arrow_element, is_bindable_element, is_frame_like_element, is_free_draw_element,
+    is_iframe_like_element, is_image_element, is_linear_element, is_text_element, ElementsMap,
 };
 use super::utils::{
     deconstruct_diamond_element, deconstruct_linear_or_free_draw_element,
     deconstruct_rectanguloid_element, is_path_a_loop,
 };
-use crate::model::{Element, ElementData};
+use crate::model::{BindMode, Binding, Element, ElementData};
 use crate::rough::jsmath;
 use crate::rough::shape::{get_cubic_bezier_curve_bound, is_transparent};
 
@@ -495,4 +498,340 @@ pub fn is_point_in_element(point: Point, element: &Element, elements_map: Elemen
         .filter(|(pos, p)| all.iter().position(|q| points_equal_default(*q, **p)) == Some(*pos))
         .count();
     unique % 2 == 1
+}
+
+/// `isPointClippedByEnclosingFrame(element, point, elementsMap)`
+/// (`collision.ts`): frame children are clipped to their enclosing frame, so
+/// a point outside the frame cannot hit them.
+fn is_point_clipped_by_enclosing_frame(
+    element: &Element,
+    point: Point,
+    elements_map: ElementsMap<'_>,
+) -> bool {
+    let Some(frame_id) = element.frame_id.as_deref() else {
+        return false;
+    };
+    elements_map.get(frame_id).is_some_and(|frame| {
+        is_frame_like_element(frame)
+            && !point_inside_bounds(point, get_element_bounds(frame, elements_map, false))
+    })
+}
+
+/// `bindableElementBorderDistanceIfClose(element, point, elementsMap,
+/// tolerance)` (`collision.ts`): the distance from the point to the
+/// element's outline, positive inside and negative outside, or `-∞` when
+/// it's farther out than `tolerance` (or inside a frame).
+fn bindable_element_border_distance_if_close(
+    element: &Element,
+    point: Point,
+    elements_map: ElementsMap<'_>,
+    tolerance: f64,
+) -> f64 {
+    // PERF: Run a cheap test to see if the binding element
+    // is even close to the element
+    let [x, y] = point;
+    let t = jsmath::max(1.0, tolerance);
+    let bounds = [x - t, y - t, x + t, y + t];
+    let element_bounds = get_element_bounds(element, elements_map, false);
+    if !do_bounds_intersect(bounds, element_bounds) {
+        return f64::NEG_INFINITY;
+    }
+
+    let is_inside = is_point_in_element(point, element, elements_map);
+    // frames are only bindable from the outside, so arrows ending inside
+    // a frame can bind to its children (or stay unbound)
+    if is_inside && is_frame_like_element(element) {
+        return f64::NEG_INFINITY;
+    }
+
+    let distance = distance_to_element(element, elements_map, point);
+    if is_inside {
+        return distance;
+    }
+    if distance > tolerance {
+        f64::NEG_INFINITY
+    } else {
+        -distance
+    }
+}
+
+/// `isPointInBindingArea(point, element, elementsMap, zoom)`
+/// (`collision.ts`): whether an arrow endpoint at the point could bind to the
+/// element: inside it, or within binding distance of its outline. Unlike
+/// the binding hit test, it ignores frame clipping. `zoom` is `zoom.value`.
+pub fn is_point_in_binding_area(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+) -> bool {
+    let max_distance = max_binding_distance_simple(Some(zoom));
+    bindable_element_border_distance_if_close(element, point, elements_map, max_distance)
+        > -max_distance
+}
+
+/// `isOpaqueForBinding(element)` (`collision.ts`): whether the element hides
+/// what is behind it from binding: images, and filled shapes.
+pub fn is_opaque_for_binding(element: &Element) -> bool {
+    is_image_element(element)
+        || (has_background(element.type_name()) && !is_transparent(&element.background_color))
+}
+
+/// `getBindingCandidates(point, elements, elementsMap, zoom)`
+/// (`collision.ts`): the bindable elements within binding distance of the
+/// point, front to back, with their distance to the outline (positive
+/// inside, negative outside). Stops at the first opaque element containing
+/// the point, since it hides everything behind it. Locked elements can't be
+/// bound to, but still hide what is behind them.
+///
+/// The elements are `elements_map`'s, in order (`scene.getNonDeletedElements()`).
+fn get_binding_candidates<'a>(
+    point: Point,
+    elements_map: ElementsMap<'a>,
+    zoom: f64,
+) -> Vec<(&'a Element, f64)> {
+    let max_distance = max_binding_distance_simple(Some(zoom));
+    let mut candidates = Vec::new();
+    // A frame's children sit just below it in z-order, so a frame's background
+    // can't end the search: it only hides the non-children behind it
+    let mut occluding_frame_id: Option<&str> = None;
+    let elements: Vec<&'a Element> = elements_map.values().collect();
+    // front (end of the array) to back
+    for &element in elements.iter().rev() {
+        if let Some(frame_id) = occluding_frame_id {
+            if element.frame_id.as_deref() != Some(frame_id) {
+                continue;
+            }
+        }
+        if !is_bindable_element(element, true) {
+            continue;
+        }
+        if is_frame_like_element(element)
+            && is_opaque_for_binding(element)
+            && is_point_in_element(point, element, elements_map)
+        {
+            occluding_frame_id = Some(&element.id);
+        }
+        if is_point_clipped_by_enclosing_frame(element, point, elements_map) {
+            continue;
+        }
+        let distance =
+            bindable_element_border_distance_if_close(element, point, elements_map, max_distance);
+        if distance > -max_distance {
+            if !element.locked {
+                candidates.push((element, distance));
+            }
+            if distance >= 0.0 && is_opaque_for_binding(element) {
+                break;
+            }
+        }
+    }
+    candidates
+}
+
+/// `isPointInsideBindable(point, element, elementsMap)` (`collision.ts`):
+/// inside the element and not clipped away by the frame enclosing it.
+pub fn is_point_inside_bindable(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+) -> bool {
+    !is_point_clipped_by_enclosing_frame(element, point, elements_map)
+        && is_point_in_element(point, element, elements_map)
+}
+
+/// `getEnclosingBindableElements(point, elements, elementsMap)`
+/// (`collision.ts`): the bindable non-frame elements containing the point,
+/// front to back, including those behind an opaque one.
+fn get_enclosing_bindable_elements<'a>(
+    point: Point,
+    elements_map: ElementsMap<'a>,
+) -> Vec<&'a Element> {
+    let mut enclosing = Vec::new();
+    let mut occluding_frame_id: Option<&str> = None;
+    let elements: Vec<&'a Element> = elements_map.values().collect();
+    for &element in elements.iter().rev() {
+        if let Some(frame_id) = occluding_frame_id {
+            if element.frame_id.as_deref() != Some(frame_id) {
+                continue;
+            }
+        }
+        if !is_bindable_element(element, true) {
+            continue;
+        }
+        if is_frame_like_element(element) {
+            if is_opaque_for_binding(element) && is_point_in_element(point, element, elements_map) {
+                occluding_frame_id = Some(&element.id);
+            }
+            continue;
+        }
+        if !element.locked && is_point_inside_bindable(point, element, elements_map) {
+            enclosing.push(element);
+        }
+    }
+    enclosing
+}
+
+/// `getElbowDragEnclosingIds(point, draggedBinding, elements, elementsMap,
+/// zoom)` (`collision.ts`): the shapes enclosing an elbow arrow endpoint at
+/// the start of a creation or endpoint drag gesture, which stay eligible for
+/// inside-binding until the gesture finishes; `None` when no shape encloses
+/// it.
+///
+/// Only the shape the gesture starts in and the shapes enclosing it count:
+/// the endpoint's bound shape, or for an unbound endpoint the shape the
+/// binding hit test picks there. An orbiting end sits in its shape's binding
+/// gap, outside the shape, so that shape itself doesn't count.
+pub fn get_elbow_drag_enclosing_ids(
+    point: Point,
+    dragged_binding: Option<&Binding>,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+) -> Option<Vec<String>> {
+    let candidates = get_enclosing_bindable_elements(point, elements_map);
+    // PERF: Skip the hit test below when nothing encloses the point
+    if candidates.is_empty() {
+        return None;
+    }
+    let start_element = match dragged_binding {
+        Some(b) => elements_map.get(&b.element_id),
+        None => get_hovered_element_for_binding(point, elements_map, zoom),
+    }
+    .filter(|e| is_bindable_element(e, true))?;
+    let enclosing: Vec<String> = candidates
+        .into_iter()
+        .filter(|element| {
+            if element.id == start_element.id {
+                !dragged_binding.is_some_and(|b| b.mode == BindMode::Orbit)
+            } else {
+                is_bindable_element_inside_other_bindable(start_element, element, elements_map)
+            }
+        })
+        .map(|e| e.id.clone())
+        .collect();
+    (!enclosing.is_empty()).then_some(enclosing)
+}
+
+/// `getAllHoveredElementAtPoint(point, elements, elementsMap, zoom)`
+/// (`collision.ts`): every element an arrow endpoint at the point could bind
+/// to, front to back. Always includes [`get_hovered_element_for_binding`]'s.
+pub fn get_all_hovered_element_at_point<'a>(
+    point: Point,
+    elements_map: ElementsMap<'a>,
+    zoom: f64,
+) -> Vec<&'a Element> {
+    get_binding_candidates(point, elements_map, zoom)
+        .into_iter()
+        .map(|(e, _)| e)
+        .collect()
+}
+
+/// `getHoveredElementForBinding(point, elements, elementsMap, zoom)`
+/// (`collision.ts`): the element an arrow endpoint at the point binds to:
+/// the one whose outline is closest, unless the point is inside a smaller
+/// element overlapping it. The elements are `elements_map`'s, in order;
+/// `zoom` is `zoom.value`.
+pub fn get_hovered_element_for_binding<'a>(
+    point: Point,
+    elements_map: ElementsMap<'a>,
+    zoom: f64,
+) -> Option<&'a Element> {
+    let mut candidates = get_binding_candidates(point, elements_map, zoom);
+    match candidates.len() {
+        0 => return None,
+        1 => return Some(candidates[0].0),
+        _ => {}
+    }
+    // (a stable sort, as `Array.prototype.sort`)
+    candidates.sort_by(|a, b| {
+        (a.1.abs() - b.1.abs())
+            .partial_cmp(&0.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let (candidate, candidate_distance) = candidates[0];
+    let [cx1, cy1, cx2, cy2] = get_element_bounds(candidate, elements_map, false);
+    let candidate_area = jsmath::max(0.00001, (cx2 - cx1).abs() * (cy2 - cy1).abs());
+    // A smaller element overlapping the closest one takes precedence, but only
+    // when the point is inside it: otherwise the closest outline wins
+    let overlap = candidates.iter().find(|(element, distance)| {
+        if std::ptr::eq(*element, candidate) || *distance < 0.0 {
+            return false;
+        }
+        let [x1, y1, x2, y2] = get_element_bounds(element, elements_map, false);
+        let overlap_width = jsmath::max(0.0, jsmath::min(x2, cx2) - jsmath::max(x1, cx1));
+        let overlap_height = jsmath::max(0.0, jsmath::min(y2, cy2) - jsmath::max(y1, cy1));
+        let area = jsmath::max(0.00001, (x2 - x1).abs() * (y2 - y1).abs());
+        let overlap_percent = (overlap_height * overlap_width) / area;
+        let relative_area = area / candidate_area;
+        overlap_percent > 0.25 && relative_area < 0.75
+    });
+
+    match overlap {
+        Some((element, _)) if candidate_distance >= 0.0 => Some(element),
+        _ => Some(candidate),
+    }
+}
+
+/// `isBindableElementInsideOtherBindable(innerElement, outerElement,
+/// elementsMap)` (`collision.ts`): whether the inner element's corners (its
+/// extremes for diamonds and ellipses), pulled in by 5% of its size, are all
+/// inside the outer element.
+pub fn is_bindable_element_inside_other_bindable(
+    inner_element: &Element,
+    outer_element: &Element,
+    elements_map: ElementsMap<'_>,
+) -> bool {
+    let corner_points = |element: &Element, offset: f64| -> Vec<Point> {
+        let (x, y, width, height, angle) = (
+            element.x,
+            element.y,
+            element.width,
+            element.height,
+            element.angle,
+        );
+        let center = element_center_point(element, elements_map, 0.0, 0.0);
+        let corners: Vec<Point> = match element.data {
+            ElementData::Diamond => {
+                // Diamond has 4 corner points at the middle of each side
+                let [top_x, top_y, right_x, right_y, bottom_x, bottom_y, left_x, left_y] =
+                    get_diamond_points(element);
+                vec![
+                    [x + top_x, y + top_y - offset],
+                    [x + right_x + offset, y + right_y],
+                    [x + bottom_x, y + bottom_y + offset],
+                    [x + left_x - offset, y + left_y],
+                ]
+            }
+            ElementData::Ellipse => {
+                // the extremes (top, right, bottom, left)
+                let cx = x + width / 2.0;
+                let cy = y + height / 2.0;
+                let rx = width / 2.0;
+                let ry = height / 2.0;
+                vec![
+                    [cx, cy - ry - offset],
+                    [cx + rx + offset, cy],
+                    [cx, cy + ry + offset],
+                    [cx - rx - offset, cy],
+                ]
+            }
+            _ => vec![
+                [x - offset, y - offset],
+                [x + width + offset, y - offset],
+                [x + width + offset, y + height + offset],
+                [x - offset, y + height + offset],
+            ],
+        };
+        corners
+            .into_iter()
+            .map(|corner| point_rotate_rads(corner, center, angle))
+            .collect()
+    };
+
+    // 5% offset
+    let offset = -jsmath::max(inner_element.width, inner_element.height) / 20.0;
+    corner_points(inner_element, offset)
+        .into_iter()
+        .all(|corner| is_point_in_element(corner, outer_element, elements_map))
 }

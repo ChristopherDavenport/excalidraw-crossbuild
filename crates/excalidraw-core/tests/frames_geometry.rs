@@ -67,6 +67,7 @@ fn state(selected: &[&str], editing_group_id: Option<&str>, elements: &[Element]
         selected_element_ids: selected.iter().map(|s| (*s).to_owned()).collect(),
         selected_group_ids: Default::default(),
         editing_group_id: editing_group_id.map(str::to_owned),
+        selected_linear_element: None,
     };
     select_groups_for_selected_elements(&base, elements)
 }

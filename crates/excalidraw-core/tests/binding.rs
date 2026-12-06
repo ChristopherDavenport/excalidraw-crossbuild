@@ -1,4 +1,5 @@
-//! Ports of `packages/excalidraw/tests/element/dragElements.test.ts` and of
+//! Ports of `packages/excalidraw/tests/element/dragElements.test.ts`, of the
+//! binding hit tests of `packages/excalidraw/tests/element/collision.test.tsx`, and of
 //! the parts of `packages/excalidraw/tests/element/binding.test.tsx` that
 //! don't need the editor (pointer gestures, binding strategies), plus checks
 //! of `normalizeFixedPoint`, `getBindingGap`, `unbindBindingElement` and
@@ -505,4 +506,172 @@ fn orbit_binding_ends_outside_the_outline_by_the_binding_gap() {
     let binding = arrow.linear().unwrap().end_binding.as_ref();
     let p = update_bound_point(&arrow, StartOrEnd::End, binding, &rect, map, false).unwrap();
     assert_eq!(p, [225.0, 75.0 - 50.0]);
+}
+
+// Ported from `packages/excalidraw/tests/element/collision.test.tsx`
+// ("binding hit tests").
+mod binding_hit_tests {
+    use excalidraw_core::geometry::collision::{
+        get_all_hovered_element_at_point, get_hovered_element_for_binding,
+    };
+    use excalidraw_core::geometry::ElementsMap;
+    use excalidraw_core::Element;
+    use serde_json::{json, Value};
+
+    use super::create;
+
+    fn shape(kind: &str, id: &str, [x, y, width, height]: [f64; 4], extra: Value) -> Element {
+        let mut props = json!({"id": id, "x": x, "y": y, "width": width, "height": height});
+        for (k, v) in extra.as_object().unwrap() {
+            props[k.as_str()] = v.clone();
+        }
+        create(kind, props)
+    }
+
+    fn hit_test(elements: &[Element], point: [f64; 2], zoom: f64) -> (Option<String>, Vec<String>) {
+        let map = ElementsMap::new(elements);
+        (
+            get_hovered_element_for_binding(point, map, zoom).map(|e| e.id.clone()),
+            get_all_hovered_element_at_point(point, map, zoom)
+                .iter()
+                .map(|e| e.id.clone())
+                .collect(),
+        )
+    }
+
+    fn some(id: &str) -> Option<String> {
+        Some(id.to_owned())
+    }
+
+    #[test]
+    fn both_use_the_zoom_aware_binding_distance() {
+        let rect = shape("rectangle", "rect", [0.0, 0.0, 100.0, 100.0], json!({}));
+        // 20px outside the right edge
+        let point = [120.0, 50.0];
+        // 15px binding distance at zoom 1
+        assert_eq!(
+            hit_test(std::slice::from_ref(&rect), point, 1.0),
+            (None, vec![])
+        );
+        // 25px binding distance at zoom 0.4
+        assert_eq!(
+            hit_test(&[rect], point, 0.4),
+            (some("rect"), vec!["rect".to_owned()])
+        );
+    }
+
+    #[test]
+    fn both_skip_elements_hidden_behind_an_opaque_element() {
+        let hidden = shape("rectangle", "hidden", [30.0, 30.0, 40.0, 40.0], json!({}));
+        let cover = |bg: &str| {
+            shape(
+                "rectangle",
+                "cover",
+                [0.0, 0.0, 100.0, 100.0],
+                json!({ "backgroundColor": bg }),
+            )
+        };
+        let point = [50.0, 50.0];
+        assert_eq!(
+            hit_test(&[hidden.clone(), cover("#ffc9c9")], point, 1.0),
+            (some("cover"), vec!["cover".to_owned()])
+        );
+        assert_eq!(
+            hit_test(&[hidden, cover("transparent")], point, 1.0),
+            (
+                some("hidden"),
+                vec!["cover".to_owned(), "hidden".to_owned()]
+            )
+        );
+    }
+
+    #[test]
+    fn an_image_and_a_locked_opaque_element_hide_whats_behind_them() {
+        let hidden = shape("rectangle", "hidden", [30.0, 30.0, 40.0, 40.0], json!({}));
+        let point = [50.0, 50.0];
+        let image = shape(
+            "image",
+            "image",
+            [0.0, 0.0, 100.0, 100.0],
+            json!({"fileId": null, "status": "pending", "scale": [1, 1], "crop": null}),
+        );
+        assert_eq!(
+            hit_test(&[hidden.clone(), image], point, 1.0),
+            (some("image"), vec!["image".to_owned()])
+        );
+        let locked = |bg: &str| {
+            shape(
+                "rectangle",
+                "locked",
+                [0.0, 0.0, 100.0, 100.0],
+                json!({ "backgroundColor": bg, "locked": true }),
+            )
+        };
+        // can't bind to the locked element, nor through it
+        assert_eq!(
+            hit_test(&[hidden.clone(), locked("#ffc9c9")], point, 1.0),
+            (None, vec![])
+        );
+        // a transparent locked element hides nothing
+        assert_eq!(
+            hit_test(&[hidden, locked("transparent")], point, 1.0),
+            (some("hidden"), vec!["hidden".to_owned()])
+        );
+    }
+
+    #[test]
+    fn binds_to_the_containers_edge_next_to_a_nested_element() {
+        let container = shape(
+            "rectangle",
+            "container",
+            [0.0, 0.0, 200.0, 200.0],
+            json!({}),
+        );
+        // 18px inside the container's left edge
+        let child = shape("rectangle", "child", [18.0, 80.0, 60.0, 40.0], json!({}));
+        let elements = [container, child];
+        // 5px inside the container's edge, 13px outside the child
+        assert_eq!(hit_test(&elements, [5.0, 100.0], 1.0).0, some("container"));
+        // closer to the child's outline than to the container's
+        assert_eq!(hit_test(&elements, [10.0, 100.0], 1.0).0, some("child"));
+    }
+
+    #[test]
+    fn binds_to_a_smaller_element_straddling_the_containers_edge_when_inside_both() {
+        let container = shape(
+            "rectangle",
+            "container",
+            [0.0, 0.0, 200.0, 200.0],
+            json!({}),
+        );
+        let badge = shape("rectangle", "badge", [-30.0, 80.0, 60.0, 40.0], json!({}));
+        let elements = [container, badge];
+        // 3px inside the container's edge, inside the badge
+        assert_eq!(hit_test(&elements, [3.0, 92.0], 1.0).0, some("badge"));
+        // 5px outside the container's edge, inside the badge: the closer
+        // container outline wins
+        assert_eq!(hit_test(&elements, [-5.0, 108.0], 1.0).0, some("container"));
+    }
+
+    #[test]
+    fn binds_at_a_circles_exact_center_where_an_opaque_circle_still_occludes() {
+        let hidden = shape("rectangle", "hidden", [90.0, 90.0, 20.0, 20.0], json!({}));
+        let circle = |bg: &str| {
+            shape(
+                "ellipse",
+                "circle",
+                [0.0, 0.0, 200.0, 200.0],
+                json!({ "backgroundColor": bg }),
+            )
+        };
+        let center = [100.0, 100.0];
+        assert_eq!(
+            hit_test(&[circle("transparent")], center, 1.0).0,
+            some("circle")
+        );
+        assert_eq!(
+            hit_test(&[hidden, circle("#ffc9c9")], center, 1.0),
+            (some("circle"), vec!["circle".to_owned()])
+        );
+    }
 }

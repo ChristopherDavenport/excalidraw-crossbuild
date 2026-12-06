@@ -66,6 +66,8 @@ struct Editor {
     pointer_down: Option<SelectionPointerDown>,
     last: [f64; 2],
     moves: Vec<SelectionPointerMove>,
+    /// The selection element's draws.
+    env: DeterministicEnv,
 }
 
 impl Editor {
@@ -77,6 +79,7 @@ impl Editor {
             pointer_down: None,
             last: [0.0, 0.0],
             moves: Vec::new(),
+            env: DeterministicEnv::new(1),
         }
     }
 
@@ -98,6 +101,7 @@ impl Editor {
             [x, y],
             m,
             &Self::ctx(),
+            &mut self.env,
         ));
     }
 
@@ -112,6 +116,7 @@ impl Editor {
             m,
             self.mode,
             &Self::ctx(),
+            &mut self.env,
         );
         self.moves.push(outcome);
         outcome
@@ -126,6 +131,7 @@ impl Editor {
     fn up(&mut self, m: SelectionModifiers) -> bool {
         let pd = self.pointer_down.take().expect("pointer down");
         handle_selection_on_pointer_up(&self.elements, &mut self.state, &pd, m, &Self::ctx())
+            .capture
     }
 
     fn click_at(&mut self, x: f64, y: f64, m: SelectionModifiers) -> bool {

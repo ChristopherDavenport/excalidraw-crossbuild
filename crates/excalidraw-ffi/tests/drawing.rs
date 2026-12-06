@@ -288,3 +288,56 @@ fn a_cancelled_pointer_ends_the_drawing_and_keeps_the_tool() {
     assert_eq!(doc.drawing_element(), None);
     assert_eq!(doc.active_tool().tool, Tool::Rectangle);
 }
+
+#[test]
+fn an_arrow_dragged_from_one_rectangle_into_another_binds_both_ends() {
+    let doc = doc();
+    doc.set_active_tool(Tool::Rectangle, true);
+    let a = drag(&doc, PointerKind::Mouse, (100.0, 100.0), &[(200.0, 200.0)]);
+    let b = drag(&doc, PointerKind::Mouse, (400.0, 100.0), &[(500.0, 200.0)]);
+    assert!(a.selection.element_ids.is_empty() && b.selection.element_ids.is_empty());
+    let ids: Vec<String> = elements(&doc)
+        .iter()
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .collect();
+    let (a, b) = (&ids[0], &ids[1]);
+
+    assert!(doc.binding_preference());
+    doc.set_active_tool(Tool::Arrow, false);
+    doc.pointer_down(150.0, 150.0, PointerKind::Mouse, NONE, 0.5);
+    assert_eq!(doc.suggested_binding().as_deref(), Some(a.as_str()));
+    doc.pointer_move(300.0, 150.0, NONE, 0.5).unwrap();
+    doc.pointer_move(450.0, 150.0, NONE, 0.5).unwrap();
+    assert_eq!(doc.suggested_binding().as_deref(), Some(b.as_str()));
+    let up = doc.pointer_up(450.0, 150.0, NONE).unwrap();
+    let arrow_id = up.selection.element_ids[0].clone();
+
+    let arrow = el(&doc, &arrow_id);
+    assert_eq!(arrow["startBinding"]["elementId"], a.as_str());
+    assert_eq!(arrow["startBinding"]["mode"], "inside");
+    assert_eq!(arrow["endBinding"]["elementId"], b.as_str());
+    assert_eq!(arrow["endBinding"]["mode"], "inside");
+    for id in [a, b] {
+        assert_eq!(el(&doc, id)["boundElements"][0]["id"], arrow_id.as_str());
+    }
+
+    // with Ctrl held, the arrow binds nowhere
+    let ctrl = PointerModifiers {
+        ctrl_or_cmd: true,
+        ..NONE
+    };
+    doc.set_active_tool(Tool::Arrow, false);
+    doc.pointer_down(150.0, 180.0, PointerKind::Mouse, ctrl, 0.5);
+    doc.pointer_move(450.0, 180.0, ctrl, 0.5).unwrap();
+    let up = doc.pointer_up(450.0, 180.0, ctrl).unwrap();
+    let unbound = el(&doc, &up.selection.element_ids[0]);
+    assert!(unbound["startBinding"].is_null() && unbound["endBinding"].is_null());
+
+    // and so it does with the preference off
+    doc.set_binding_preference(false);
+    assert!(!doc.binding_preference());
+    doc.set_active_tool(Tool::Arrow, false);
+    let up = drag(&doc, PointerKind::Mouse, (150.0, 120.0), &[(450.0, 120.0)]);
+    let unbound = el(&doc, &up.selection.element_ids[0]);
+    assert!(unbound["startBinding"].is_null() && unbound["endBinding"].is_null());
+}

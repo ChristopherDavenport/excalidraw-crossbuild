@@ -290,6 +290,13 @@ state:
   (`scheduleMicroAction`, which `updateScene` with `captureUpdate` uses, for
   example when an invisibly small new element is removed).
 
+A case with `"recordLinearEditor": true` records the drawing state too, but
+`selectedLinearElement` in full: `{elementId, isEditing,
+selectedPointsIndices, lastClickedPoint (initialState's), isDragging,
+hoverPointIndex, segmentMidPointHoveredCoords}` or `null`, and
+`suggestedBinding`: the id of the element an arrow end being dragged would
+bind to, or `null`.
+
 | Op | Fields | Upstream call |
 |---|---|---|
 | `appPointerDown`, `appPointerMove`, `appPointerUp` | `x`, `y`, `shift?`, `ctrl?`, `alt?`, `pointerType?`, `pointerId?`, `pressure?` | `downAt` / `moveTo` / `upAt` on the `Pointer` of that type and id (`"mouse"` and 1 by default), with those modifiers. A move with that pointer not down is a hover (`handleCanvasPointerMove`). A move that would drag the selection is an error in Rust (dragging isn't ported). |
@@ -299,6 +306,7 @@ state:
 | `appSelectAll` | | `actionManager.executeAction(actionSelectAll)`. |
 | `appSetState` | any of `boxSelectionMode`, `gridModeEnabled`, `gridSize`, `gridStep`, `width`, `height`, `currentItem*` | `h.setState` with exactly the keys given; other keys are an error. `width`/`height` are the viewport, 0 × 0 in jsdom (a touch tap with the line or arrow tool reads `width`). |
 | `appSetTool` | `tool`, `locked?` | `h.app.setActiveTool({type: tool, locked: !!locked})`, as the toolbar does. A drawing tool clears the selection; `freedraw` schedules a capture. |
+| `appKey` | `key`, `shift?`, `ctrl?`, `alt?` | `Keyboard.keyPress(key)` with those modifiers: `"Enter"`, `"Escape"`, `"Delete"`, or a character (`"d"` with `ctrl` duplicates). |
 | `appFinalize` | `key?` (`"Enter"`, the default, or `"Escape"`) | `Keyboard.keyPress`: finalizes a multi-point line or arrow (`actionFinalize`). |
 | `appExitTextEditor` | | `Keyboard.exitTextEditor` on the open text editor (Escape in it), for example the one a new sticky note opens. An error if none is open. |
 

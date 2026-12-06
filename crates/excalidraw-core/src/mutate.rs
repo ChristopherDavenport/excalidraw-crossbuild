@@ -8,7 +8,9 @@
 use serde_json::Value;
 
 use crate::env::Env;
-use crate::geometry::elbow_arrow::{update_elbow_arrow_points, ElbowArrowPointsUpdates};
+use crate::geometry::elbow_arrow::{
+    update_elbow_arrow_points_with_options, ElbowArrowOptions, ElbowArrowPointsUpdates,
+};
 use crate::geometry::ElementsMap;
 use crate::json::number;
 use crate::model::{
@@ -107,13 +109,32 @@ pub fn mutate_element_json(
 ///
 /// The routing sets `angle: 0`, `x`, `y`, `width`, `height`, `points`,
 /// `fixedSegments` and `startIsSpecial`/`endIsSpecial` as upstream does.
-/// DEVIATION: `mutateElement`'s interactive options (`isDragging`, ...) are
-/// not supported (see [`crate::geometry::elbow_arrow`]).
+/// [`mutate_element_json_with_map_options`] passes `mutateElement`'s
+/// interactive options (an elbow arrow end being dragged) on to the routing.
 pub fn mutate_element_json_with_map(
     element: &mut Element,
     elements_map: ElementsMap<'_>,
     env: &mut dyn Env,
     updates: &JsonMap,
+) -> Result<bool, DecodeError> {
+    mutate_element_json_with_map_options(
+        element,
+        elements_map,
+        env,
+        updates,
+        &ElbowArrowOptions::default(),
+    )
+}
+
+/// `mutateElement(element, elementsMap, updates, options)`:
+/// [`mutate_element_json_with_map`] with the options the elbow arrow
+/// routing reads while an end is dragged.
+pub fn mutate_element_json_with_map_options(
+    element: &mut Element,
+    elements_map: ElementsMap<'_>,
+    env: &mut dyn Env,
+    updates: &JsonMap,
+    options: &ElbowArrowOptions,
 ) -> Result<bool, DecodeError> {
     let Value::Object(mut current) = element.to_json() else {
         unreachable!("elements encode to objects")
@@ -125,7 +146,7 @@ pub fn mutate_element_json_with_map(
             || updates.contains_key("points") // repositioning
             || updates.contains_key("fixedSegments")); // segment fixing
     if routes {
-        let routed = update_elbow_arrow_points(
+        let routed = update_elbow_arrow_points_with_options(
             &{
                 let mut arrow = element.clone();
                 // `x: updates.x ?? element.x`
@@ -139,6 +160,7 @@ pub fn mutate_element_json_with_map(
             },
             elements_map,
             &elbow_arrow_points_updates(updates),
+            options,
         );
         effective = updates.clone();
         effective.insert("angle".into(), number(0.0));
@@ -205,12 +227,25 @@ pub fn scene_mutate_element(
     env: &mut dyn Env,
     updates: &JsonMap,
 ) -> Result<bool, DecodeError> {
+    scene_mutate_element_with_options(elements, index, env, updates, &ElbowArrowOptions::default())
+}
+
+/// [`scene_mutate_element`] with `mutateElement`'s options (see
+/// [`mutate_element_json_with_map_options`]).
+pub fn scene_mutate_element_with_options(
+    elements: &mut [Element],
+    index: usize,
+    env: &mut dyn Env,
+    updates: &JsonMap,
+    options: &ElbowArrowOptions,
+) -> Result<bool, DecodeError> {
     let mut element = elements[index].clone();
-    let changed = mutate_element_json_with_map(
+    let changed = mutate_element_json_with_map_options(
         &mut element,
         ElementsMap::non_deleted(elements),
         env,
         updates,
+        options,
     )?;
     elements[index] = element;
     Ok(changed)

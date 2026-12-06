@@ -1,0 +1,2030 @@
+{
+  "description": "editing a line's points in the line editor: a click selects the line (an editor that isn't editing), a double click enters the editor, a click selects a point, dragging moves it, Shift+click adds a point to the selection, dragging moves both, dragging a segment's midpoint adds a point, Delete deletes the selected points, Alt+click adds a point at the end, Escape leaves the editor, a click on nothing deselects",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "restore",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ]
+    },
+    {
+      "op": "syncInvalidIndices",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ]
+    },
+    {
+      "op": "appClick",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": false,
+          "selectedPointsIndices": null,
+          "lastClickedPoint": -1,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appDoubleClick",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": null,
+          "lastClickedPoint": -1,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appClick",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 1,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": [
+            150,
+            100
+          ]
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 2,
+          "versionNonce": 48271,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {
+          "L": true
+        },
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 1,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": [
+            150,
+            100
+          ]
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              120,
+              -20
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 3,
+          "versionNonce": 773027713,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 1,
+          "isDragging": true,
+          "hoverPointIndex": 1,
+          "segmentMidPointHoveredCoords": [
+            200,
+            100
+          ]
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 140,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 4,
+          "versionNonce": 647683937,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 1,
+          "isDragging": true,
+          "hoverPointIndex": 1,
+          "segmentMidPointHoveredCoords": [
+            200,
+            100
+          ]
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 140,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 4,
+          "versionNonce": 647683937,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 1,
+          "isDragging": false,
+          "hoverPointIndex": 1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appClick",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 140,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 4,
+          "versionNonce": 647683937,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            0,
+            1
+          ],
+          "lastClickedPoint": 0,
+          "isDragging": false,
+          "hoverPointIndex": 1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 140,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              200,
+              100
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 4,
+          "versionNonce": 647683937,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {
+          "L": true
+        },
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            0,
+            1
+          ],
+          "lastClickedPoint": 0,
+          "isDragging": false,
+          "hoverPointIndex": 1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 95,
+          "y": 110,
+          "width": 205,
+          "height": 130,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              205,
+              90
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 5,
+          "versionNonce": 1357852417,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            0,
+            1
+          ],
+          "lastClickedPoint": 0,
+          "isDragging": true,
+          "hoverPointIndex": 0,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 6,
+          "versionNonce": 1947444961,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            0,
+            1
+          ],
+          "lastClickedPoint": 0,
+          "isDragging": true,
+          "hoverPointIndex": 0,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 6,
+          "versionNonce": 1947444961,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            0,
+            1
+          ],
+          "lastClickedPoint": 0,
+          "isDragging": false,
+          "hoverPointIndex": 0,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 6,
+          "versionNonce": 1947444961,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            0,
+            1
+          ],
+          "lastClickedPoint": 0,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 6,
+          "versionNonce": 1947444961,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {
+          "L": true
+        },
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": null,
+          "lastClickedPoint": -1,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              180,
+              18
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 7,
+          "versionNonce": 1882071713,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            2
+          ],
+          "lastClickedPoint": 2,
+          "isDragging": true,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              195,
+              10
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 8,
+          "versionNonce": 577971841,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            2
+          ],
+          "lastClickedPoint": 2,
+          "isDragging": true,
+          "hoverPointIndex": 2,
+          "segmentMidPointHoveredCoords": [
+            270,
+            138
+          ]
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              0
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 9,
+          "versionNonce": 1898753633,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            2
+          ],
+          "lastClickedPoint": 2,
+          "isDragging": true,
+          "hoverPointIndex": 2,
+          "segmentMidPointHoveredCoords": [
+            270,
+            138
+          ]
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              0
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 9,
+          "versionNonce": 1898753633,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            2
+          ],
+          "lastClickedPoint": 2,
+          "isDragging": false,
+          "hoverPointIndex": 2,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appKey",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 120,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 10,
+          "versionNonce": 1734231631,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 2,
+          "isDragging": false,
+          "hoverPointIndex": 2,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 170,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ],
+            [
+              60,
+              130
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 11,
+          "versionNonce": 1820286465,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            1
+          ],
+          "lastClickedPoint": 2,
+          "isDragging": false,
+          "hoverPointIndex": 3,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appClick",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 170,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ],
+            [
+              60,
+              130
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 11,
+          "versionNonce": 1820286465,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": true,
+          "selectedPointsIndices": [
+            3
+          ],
+          "lastClickedPoint": -1,
+          "isDragging": false,
+          "hoverPointIndex": 3,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appKey",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 170,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ],
+            [
+              60,
+              130
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 11,
+          "versionNonce": 1820286465,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {
+          "L": true
+        },
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": {
+          "elementId": "L",
+          "isEditing": false,
+          "selectedPointsIndices": null,
+          "lastClickedPoint": -1,
+          "isDragging": false,
+          "hoverPointIndex": -1,
+          "segmentMidPointHoveredCoords": null
+        },
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    },
+    {
+      "op": "appClick",
+      "elements": [
+        {
+          "id": "L",
+          "type": "line",
+          "x": 90,
+          "y": 120,
+          "width": 210,
+          "height": 170,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              -40
+            ],
+            [
+              210,
+              80
+            ],
+            [
+              60,
+              130
+            ]
+          ],
+          "roundness": null,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "groupIds": [],
+          "frameId": null,
+          "locked": false,
+          "roughness": 1,
+          "opacity": 100,
+          "strokeStyle": "solid",
+          "version": 11,
+          "versionNonce": 1820286465,
+          "index": "a0",
+          "isDeleted": false,
+          "angle": 0,
+          "seed": 1,
+          "boundElements": [],
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "startBinding": null,
+          "endBinding": null,
+          "startArrowhead": null,
+          "endArrowhead": null,
+          "polygon": false
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": true,
+        "activeTool": "selection",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": [],
+        "suggestedBinding": null
+      }
+    }
+  ]
+}

@@ -55,6 +55,9 @@ type GoldenCase = {
   ops: Op[];
   /** also record the drawing state (tool, new element, store actions) */
   recordDrawing?: boolean;
+  /** also record the drawing state and the line editor's
+   * (`selectedLinearElement` in full, `suggestedBinding`) */
+  recordLinearEditor?: boolean;
 };
 
 type Step = {
@@ -109,6 +112,26 @@ const drawingState = () => ({
   // set by the first touch or pen pointer down, and kept
   isTouchScreen: (h.app as any).editorInterface.isTouchScreen,
 });
+
+/** the line editor's state (`selectedLinearElement`) and the binding
+ * suggested while an arrow end is dragged */
+const linearEditorState = () => {
+  const editor = h.state.selectedLinearElement;
+  return {
+    selectedLinearElement: editor
+      ? {
+          elementId: editor.elementId,
+          isEditing: editor.isEditing,
+          selectedPointsIndices: editor.selectedPointsIndices,
+          lastClickedPoint: editor.initialState.lastClickedPoint,
+          isDragging: editor.isDragging,
+          hoverPointIndex: editor.hoverPointIndex,
+          segmentMidPointHoveredCoords: editor.segmentMidPointHoveredCoords,
+        }
+      : null,
+    suggestedBinding: h.state.suggestedBinding?.element?.id ?? null,
+  };
+};
 
 /** `Store.getScheduledMacroAction`'s precedence */
 const strongestAction = (actions: Set<string>) =>
@@ -263,6 +286,12 @@ const runAppCase = async (goldenCase: GoldenCase) => {
             h.app.setActiveTool({ type: op.tool, locked: !!op.locked }),
           );
           break;
+        case "appKey":
+          // a key press (`KEYS` names or a character), with modifiers
+          Keyboard.withModifierKeys(modifiersOf(op), () =>
+            Keyboard.keyPress(op.key),
+          );
+          break;
         case "appFinalize":
           // Enter or Escape while drawing a multi-point line (`actionFinalize`)
           Keyboard.keyPress(op.key === "Escape" ? KEYS.ESCAPE : KEYS.ENTER);
@@ -321,11 +350,14 @@ const runAppCase = async (goldenCase: GoldenCase) => {
         default:
           throw new Error(`unknown op "${op.op}"`);
       }
-      if (goldenCase.recordDrawing) {
+      if (goldenCase.recordDrawing || goldenCase.recordLinearEditor) {
         Object.assign(extra, drawingState(), {
           storeAction: strongestAction(macroActions),
           storeMicroActions: microActions,
         });
+      }
+      if (goldenCase.recordLinearEditor) {
+        Object.assign(extra, linearEditorState());
       }
       steps.push({
         op: op.op,

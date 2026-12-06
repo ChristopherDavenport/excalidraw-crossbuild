@@ -5,8 +5,12 @@
 //! `renderSelectionBorder` and `renderTransformHandles`, as data a native
 //! renderer draws on top of the display list.
 //!
-//! Not ported: remote collaborators' selections, the line editor's point
-//! handles, crop handles, the active-embeddable border, binding and frame
+//! [`get_line_editor_overlay`] ports `renderLinearPointHandles` and the
+//! point highlights (`renderLinearElementPointHighlight`,
+//! `renderElbowArrowMidPointHighlight`).
+//!
+//! Not ported: remote collaborators' selections, the focus point
+//! indicators of bound arrows, crop handles, the active-embeddable border, binding and frame
 //! highlights, snapping guides and the selection box (the app draws the
 //! box from the gesture).
 
@@ -20,15 +24,21 @@ use crate::actions::ElementsState;
 use crate::geometry::bounds::{
     get_common_bounds, get_common_bounds_of, get_element_absolute_coords,
 };
+use crate::geometry::linear_element_editor::{
+    get_editor_mid_points, get_point_at_index_global_coordinates, get_points_global_coordinates,
+    is_segment_too_short, POINT_HANDLE_SIZE,
+};
+use crate::geometry::math::point::points_equal;
 use crate::geometry::transform_handles::{
     get_omit_sides_for_editor_interface, get_transform_handles, get_transform_handles_from_coords,
-    has_bounding_box, EditorInterface, PointerType, TransformHandle, TransformHandles,
-    DEFAULT_TRANSFORM_HANDLE_SPACING,
+    has_bounding_box, EditorInterface, PointerType, SelectedLinearElement, TransformHandle,
+    TransformHandles, DEFAULT_TRANSFORM_HANDLE_SPACING,
 };
 use crate::geometry::type_checks::{
-    is_elbow_arrow, is_frame_like_element, is_image_element, is_linear_element, ElementsMap,
+    is_elbow_arrow, is_frame_like_element, is_image_element, is_line_element, is_linear_element,
+    ElementsMap,
 };
-use crate::model::Element;
+use crate::model::{Element, ElementData, Point};
 use crate::transform::TransformHandleType;
 
 /// The state the overlay depends on beyond the selection.
@@ -144,9 +154,24 @@ pub fn get_selection_overlay(
     .collect();
     let zoom = config.zoom;
 
-    // DEVIATION: the line editor isn't modeled, so `multiElement`,
-    // `newElement` and `selectedLinearElement.isEditing` are never set
-    let show_bounding_box = has_bounding_box(&selected, None, &config.editor_interface);
+    // DEVIATION: `multiElement` and `newElement` are not part of the
+    // state: the app draws the element being drawn without an overlay
+    if state
+        .selected_linear_element
+        .as_ref()
+        .is_some_and(|l| l.is_editing)
+    {
+        return overlay;
+    }
+    let linear = state
+        .selected_linear_element
+        .as_ref()
+        .map(|l| SelectedLinearElement {
+            is_editing: l.is_editing,
+            is_dragging: l.is_dragging,
+            hover_point_index: l.hover_point_index as i64,
+        });
+    let show_bounding_box = has_bounding_box(&selected, linear.as_ref(), &config.editor_interface);
     let is_single_linear_element_selected = selected.len() == 1 && is_linear_element(selected[0]);
 
     if show_bounding_box {
@@ -265,6 +290,217 @@ pub fn get_selection_overlay(
 
 fn collect(handles: &TransformHandles) -> Vec<(TransformHandleType, TransformHandle)> {
     handles.iter().collect()
+}
+
+/// A point handle of the line editor, in scene coordinates
+/// (`renderSingleLinearPoint`). Upstream strokes it `1 / zoom` wide in
+/// `#5e5ad8` and fills it `rgba(255, 255, 255, 0.9)`, or
+/// `rgba(134, 131, 226, 0.9)` when selected, or
+/// `rgba(177, 151, 252, 0.7)` (and does not stroke it) for a midpoint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinePointHandle {
+    pub x: f64,
+    pub y: f64,
+    /// Already divided by the zoom.
+    pub radius: f64,
+    pub selected: bool,
+    /// A segment's midpoint (`isPhantomPoint`), which a drag turns into a
+    /// point (or, on an elbow arrow, moves the segment).
+    pub midpoint: bool,
+    /// The point lies on the one before it (`isOverlappingPoint`): drawn
+    /// larger, and filled only when selected.
+    pub overlapping: bool,
+}
+
+/// What the interactive canvas draws for the line editor
+/// (`appState.selectedLinearElement`), in scene coordinates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineEditorOverlay {
+    pub element_id: String,
+    /// In paint order; empty when the handles are not drawn (a locked
+    /// line, or one selected with other elements).
+    pub handles: Vec<LinePointHandle>,
+    /// The hovered point or elbow arrow segment, highlighted with a disc
+    /// of radius [`POINT_HANDLE_SIZE`]` / zoom` in
+    /// `rgba(105, 101, 219, 0.4)` (`highlightPoint`).
+    pub highlight: Option<Point>,
+}
+
+/// The line editor's part of `renderInteractiveScene`: the point handles
+/// (`renderLinearPointHandles`) of the edited line, or of a lone selected
+/// line or arrow outside the editor, and the hover highlight.
+pub fn get_line_editor_overlay(
+    elements: &[Element],
+    state: &ElementsState,
+    zoom: f64,
+) -> Option<LineEditorOverlay> {
+    let linear = state.selected_linear_element.as_ref()?;
+    let elements_map = ElementsMap::non_deleted(elements);
+    let element = elements_map.get(linear.element_id.as_str())?;
+    let selected = get_selected_elements(
+        elements,
+        &state.selected_element_ids,
+        SelectedElementsOpts::default(),
+    );
+    let draws_handles = if linear.is_editing {
+        true
+    } else {
+        // "render selected linear element points"
+        matches!(selected[..], [only] if elements[only].id == element.id)
+            && is_linear_element(element)
+            && !element.locked
+    };
+    let handles = if draws_handles {
+        linear_point_handles(element, linear, elements_map, zoom)
+    } else {
+        Vec::new()
+    };
+
+    // Arrows have a different highlight behavior when they are the only
+    // selected element
+    let mut highlight = None;
+    if !linear.is_dragging {
+        if let Some(coords) = linear.segment_mid_point_hovered_coords {
+            highlight = Some(coords);
+        } else {
+            let last = element.points().map_or(0, <[Point]>::len) as isize - 1;
+            let hovered = linear.hover_point_index;
+            let highlighted = if is_elbow_arrow(element) {
+                hovered == 0 || hovered == last
+            } else {
+                hovered >= 0
+            };
+            let selected_hovered = linear.is_editing
+                && usize::try_from(hovered).is_ok_and(|h| {
+                    linear
+                        .selected_points_indices
+                        .as_ref()
+                        .is_some_and(|s| s.contains(&h))
+                });
+            if highlighted && !selected_hovered {
+                highlight = Some(get_point_at_index_global_coordinates(
+                    element,
+                    hovered,
+                    elements_map,
+                ));
+            }
+        }
+    }
+    Some(LineEditorOverlay {
+        element_id: element.id.clone(),
+        handles,
+        highlight,
+    })
+}
+
+/// `renderLinearPointHandles(context, appState, element, elementsMap)`.
+fn linear_point_handles(
+    element: &Element,
+    linear: &crate::geometry::linear_element_editor::LinearElementEditor,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+) -> Vec<LinePointHandle> {
+    let points = get_points_global_coordinates(element, elements_map);
+    let radius = if linear.is_editing {
+        POINT_HANDLE_SIZE
+    } else {
+        POINT_HANDLE_SIZE / 2.0
+    };
+    let elbow = is_elbow_arrow(element);
+    let line = is_line_element(element);
+    let polygon = matches!(element.data, ElementData::Line { polygon: true, .. });
+    let is_selected = |i: usize| {
+        linear.is_editing
+            && linear
+                .selected_points_indices
+                .as_ref()
+                .is_some_and(|s| s.contains(&i))
+    };
+    let single = |point: Point, radius: f64, selected: bool, midpoint: bool, overlapping: bool| {
+        let scale = if overlapping {
+            if linear.is_editing {
+                1.5
+            } else {
+                2.0
+            }
+        } else {
+            1.0
+        };
+        LinePointHandle {
+            x: point[0],
+            y: point[1],
+            radius: radius * scale / zoom,
+            selected,
+            midpoint,
+            overlapping,
+        }
+    };
+
+    let mut handles = Vec::new();
+    let last = points.len().saturating_sub(1);
+    for (idx, &point) in points.iter().enumerate() {
+        if elbow && idx != 0 && idx != last {
+            continue;
+        }
+        let overlapping = idx > 0
+            && (idx != last || !line || !polygon)
+            && points_equal(
+                point,
+                if idx == last {
+                    points[0]
+                } else {
+                    points[idx - 1]
+                },
+                2.0 / zoom,
+            );
+        // a polygon's last point lies on its first: highlight both
+        let selected = is_selected(idx) || (line && polygon && idx == last && is_selected(0));
+        handles.push(single(point, radius, selected, false, overlapping));
+    }
+
+    // segment midpoints
+    if elbow {
+        let fixed: Vec<i64> = element
+            .arrow()
+            .and_then(|a| a.fixed_segments.as_option())
+            .map(|segs| segs.iter().map(|s| s.index).collect())
+            .unwrap_or_default();
+        for idx in 0..last {
+            if !is_segment_too_short(
+                element,
+                points[idx + 1],
+                points[idx],
+                idx,
+                zoom,
+                elements_map,
+            ) {
+                let p = points[idx];
+                let q = points[idx + 1];
+                let midpoint = !fixed.contains(&(idx as i64 + 1));
+                handles.push(single(
+                    [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0],
+                    POINT_HANDLE_SIZE / 2.0,
+                    false,
+                    midpoint,
+                    false,
+                ));
+            }
+        }
+    } else if linear.is_editing || points.len() == 2 {
+        for midpoint in get_editor_mid_points(element, elements_map, linear.is_editing, zoom)
+            .into_iter()
+            .flatten()
+        {
+            handles.push(single(
+                midpoint,
+                POINT_HANDLE_SIZE / 2.0,
+                false,
+                true,
+                false,
+            ));
+        }
+    }
+    handles
 }
 
 #[cfg(test)]

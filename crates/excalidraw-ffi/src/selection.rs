@@ -12,13 +12,13 @@
 use excalidraw_core::actions::app_selection::{self, SelectOptions};
 use excalidraw_core::actions::frame::update_frame_membership_after_drag;
 use excalidraw_core::actions::groups::get_selected_group_ids;
+use excalidraw_core::actions::line_editor::{self, LineEditorPointerDown, LineEditorPointerMove};
 use excalidraw_core::actions::selection::{
     get_selected_elements, BoxSelectionMode, SelectedElementsOpts,
 };
 use excalidraw_core::actions::selection_tool::{
-    action_select_all, handle_double_click_on_group, handle_selection_on_pointer_down,
-    handle_selection_on_pointer_move, handle_selection_on_pointer_up, SelectionModifiers,
-    SelectionPointerDown, SelectionPointerMove,
+    action_select_all, handle_double_click_on_group, SelectionModifiers, SelectionPointerDown,
+    SelectionPointerMove,
 };
 use excalidraw_core::geometry::bounds::{get_common_bounds_of, get_element_absolute_coords};
 use excalidraw_core::geometry::drag_elements::{
@@ -29,7 +29,7 @@ use excalidraw_core::geometry::frame::{
 };
 use excalidraw_core::geometry::resize_test::{get_transform_handle_at, TransformHandleAtState};
 use excalidraw_core::geometry::transform_handles::{
-    EditorInterface, FormFactor as CoreFormFactor, PointerType,
+    EditorInterface, FormFactor as CoreFormFactor, PointerType, SelectedLinearElement,
 };
 use excalidraw_core::geometry::type_checks::{is_image_element, ElementsMap};
 use excalidraw_core::history::CaptureUpdateAction;
@@ -41,7 +41,8 @@ use excalidraw_core::transform::resize::get_resize_offset_xy;
 use excalidraw_core::transform::{transform_elements, TransformHandleType, TransformOptions};
 use serde_json::Value;
 
-use crate::drawing::{self, PointerUp};
+use crate::drawing::{self, drawing_pointer, PointerUp};
+use crate::line_editor::{apply_line_outcome, refresh_hover};
 use crate::{
     failed, frame_rendering, Capture, EditGuard, ExcalidrawDocument, ExcalidrawError, Gesture,
     Inner,
@@ -120,6 +121,9 @@ pub enum PointerAction {
     Transform { handle: String },
     /// Moving the selection.
     Drag,
+    /// Moving the line editor's points, or an elbow arrow's segment (see
+    /// [`ExcalidrawDocument::line_editor`]).
+    EditPoints,
     /// Selecting with a rubber band; see
     /// [`ExcalidrawDocument::selection_box`].
     BoxSelect,
@@ -300,7 +304,13 @@ impl Inner {
             selected_element_ids: &self.selection.selected_element_ids,
             zoom: self.zoom,
             element_link_selector_open: false,
-            selected_linear_element: None,
+            selected_linear_element: self.selection.selected_linear_element.as_ref().map(|l| {
+                SelectedLinearElement {
+                    is_editing: l.is_editing,
+                    is_dragging: l.is_dragging,
+                    hover_point_index: l.hover_point_index as i64,
+                }
+            }),
             editing_text_element_id: None,
             cropping_element_id: None,
         };
@@ -675,27 +685,31 @@ fn selection_pointer_down(
                 handle: handle.as_str().to_owned(),
             };
         }
-        let ctx = guard.hit_test_context();
-        let Inner {
-            scene, selection, ..
-        } = &mut **guard;
-        let down = handle_selection_on_pointer_down(
-            &scene.elements,
-            selection,
-            [x, y],
-            modifiers.into(),
-            &ctx,
-        );
-        let originals = scene
+        let (down, outcome) = guard.with_line_editor(|elements, selection, _, ctx, env| {
+            line_editor::selection_pointer_down(
+                elements,
+                selection,
+                [x, y],
+                modifiers.into(),
+                ctx,
+                env,
+            )
+        });
+        apply_line_outcome(guard, &outcome);
+        let down = match down {
+            // an Alt-click in the editor added a point: that ends the
+            // gesture
+            LineEditorPointerDown::AddedPoint => return PointerAction::EditPoints,
+            LineEditorPointerDown::Gesture(down) => down,
+        };
+        let originals = guard
+            .scene
             .elements
             .iter()
             .filter(|e| !e.is_deleted)
             .cloned()
             .collect();
-        guard.pointer = Some(PointerGesture::Select {
-            down: Box::new(down),
-            originals,
-        });
+        guard.pointer = Some(PointerGesture::Select { down, originals });
         PointerAction::None
     }
 }
@@ -724,7 +738,13 @@ impl ExcalidrawDocument {
             return Ok(drawing::pointer_move(&mut guard, x, y, modifiers, pressure));
         }
         match &guard.pointer {
-            None => return Ok(PointerAction::None),
+            None => {
+                // a mouse or pen hovering: the line editor's hovered point
+                let event = drawing_pointer(x, y, PointerKind::Mouse, modifiers, pressure);
+                let outcome = guard.line_editor_hover(&event);
+                apply_line_outcome(&mut guard, &outcome);
+                return Ok(PointerAction::None);
+            }
             Some(PointerGesture::Transform { handle, .. }) => {
                 let handle = handle.as_str().to_owned();
                 guard.move_transform(x, y, modifiers, &self.measurer)?;
@@ -732,8 +752,28 @@ impl ExcalidrawDocument {
             }
             Some(PointerGesture::Select { .. }) => {}
         }
-        let ctx = guard.hit_test_context();
+        guard.last_move = Some([x, y]);
         let mode = guard.box_selection_mode();
+        let event = drawing_pointer(x, y, PointerKind::Mouse, modifiers, pressure);
+        let Some(PointerGesture::Select {
+            mut down,
+            originals,
+        }) = guard.pointer.take()
+        else {
+            unreachable!("checked above");
+        };
+        let (moved, outcome) =
+            guard.with_line_editor(|elements, selection, suggested, ctx, env| {
+                line_editor::selection_pointer_move(
+                    elements, selection, suggested, &mut down, &event, mode, ctx, env,
+                )
+            });
+        apply_line_outcome(&mut guard, &outcome);
+        guard.pointer = Some(PointerGesture::Select { down, originals });
+        let action = match moved {
+            LineEditorPointerMove::Editor => return Ok(PointerAction::EditPoints),
+            LineEditorPointerMove::Selection(action) => action,
+        };
         let Inner {
             scene,
             env,
@@ -742,17 +782,8 @@ impl ExcalidrawDocument {
             ..
         } = &mut *guard;
         let Some(PointerGesture::Select { down, originals }) = pointer else {
-            unreachable!("checked above");
+            unreachable!("set above");
         };
-        let action = handle_selection_on_pointer_move(
-            &scene.elements,
-            selection,
-            down,
-            [x, y],
-            modifiers.into(),
-            mode,
-            &ctx,
-        );
         Ok(match action {
             SelectionPointerMove::DragSelection => {
                 let selected_ids: Vec<String> =
@@ -870,18 +901,19 @@ fn selection_pointer_up(
                         selection.editing_group_id = None;
                     }
                 }
-                let ctx = guard.hit_test_context();
-                let Inner {
-                    scene, selection, ..
-                } = &mut **guard;
-                if handle_selection_on_pointer_up(
-                    &scene.elements,
-                    selection,
-                    &down,
-                    modifiers.into(),
-                    &ctx,
-                ) {
+                let event = drawing_pointer(x, y, PointerKind::Mouse, modifiers, 0.0);
+                let (up, outcome) =
+                    guard.with_line_editor(|elements, selection, suggested, ctx, env| {
+                        line_editor::selection_pointer_up(
+                            elements, selection, suggested, &down, &event, ctx, env,
+                        )
+                    });
+                if up.capture {
                     guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
+                }
+                apply_line_outcome(guard, &outcome);
+                if outcome.refresh_hover {
+                    refresh_hover(guard, x, y, modifiers);
                 }
             }
         }
@@ -892,13 +924,26 @@ fn selection_pointer_up(
 #[uniffi::export]
 impl ExcalidrawDocument {
     /// A double tap at scene point (x, y), after its two taps' pointer
-    /// events: on an element of a selected group, enters that group (later
-    /// taps select inside it). Returns the group entered.
+    /// events: on a lone selected line (an arrow with Ctrl/Cmd), opens its
+    /// line editor (see [`Self::line_editor`]); on a fixed segment of an
+    /// elbow arrow, releases it; on an element of a selected group, enters
+    /// that group (later taps select inside it). Returns the group entered.
     ///
     /// Not handled here: editing text (the app opens its editor for the
-    /// tapped text or container) and the line editor.
+    /// tapped text or container).
     pub fn double_tap(&self, x: f64, y: f64, modifiers: PointerModifiers) -> Option<String> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        // the pointer moves there first
+        let event = drawing_pointer(x, y, PointerKind::Mouse, modifiers, 0.5);
+        let hovered = guard.line_editor_hover(&event);
+        apply_line_outcome(&mut guard, &hovered);
+        let outcome = guard.with_line_editor(|elements, selection, _, ctx, env| {
+            line_editor::double_click(elements, selection, &event, ctx, env)
+        });
+        apply_line_outcome(&mut guard, &outcome);
+        if outcome.handled {
+            return None;
+        }
         let ctx = guard.hit_test_context();
         let Inner {
             scene, selection, ..

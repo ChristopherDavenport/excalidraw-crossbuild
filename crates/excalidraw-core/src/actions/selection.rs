@@ -162,7 +162,8 @@ pub fn get_selected_elements_for(
 ///
 /// `elements` may include deleted elements; they are ignored (upstream is
 /// passed `getNonDeletedElements(...)`). The memoization upstream does is
-/// not needed here.
+/// not needed here. The line editor is `state`'s: upstream's callers spread
+/// the result over the previous state.
 pub fn select_groups_for_selected_elements(
     state: &ElementsState,
     elements: &[Element],
@@ -179,6 +180,7 @@ pub fn select_groups_for_selected_elements(
             selected_group_ids: BTreeMap::new(),
             editing_group_id: None,
             selected_element_ids: state.selected_element_ids.clone(),
+            selected_linear_element: state.selected_linear_element.clone(),
         };
     }
 
@@ -224,5 +226,6 @@ pub fn select_groups_for_selected_elements(
         editing_group_id: state.editing_group_id.clone(),
         selected_group_ids,
         selected_element_ids,
+        selected_linear_element: state.selected_linear_element.clone(),
     }
 }

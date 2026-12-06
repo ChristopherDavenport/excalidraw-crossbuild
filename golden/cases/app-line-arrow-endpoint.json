@@ -1,0 +1,211 @@
+{
+  "description": "dragging the ends of a selected arrow without entering the line editor: the end dragged into a rectangle binds to it, the start dragged away stays free, Shift locks the angle; a line's end dragged the same way",
+  "seed": 1,
+  "recordLinearEditor": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A1",
+        "type": "arrow",
+        "x": 100,
+        "y": 300,
+        "width": 200,
+        "height": 0,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            200,
+            0
+          ]
+        ],
+        "roundness": null,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false,
+        "roughness": 1,
+        "opacity": 100,
+        "strokeStyle": "solid",
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "startBinding": null,
+        "endBinding": null,
+        "elbowed": false
+      },
+      {
+        "id": "R",
+        "type": "rectangle",
+        "x": 400,
+        "y": 250,
+        "width": 100,
+        "height": 100,
+        "roundness": null,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false,
+        "roughness": 1,
+        "opacity": 100,
+        "strokeStyle": "solid"
+      },
+      {
+        "id": "L",
+        "type": "line",
+        "x": 100,
+        "y": 500,
+        "width": 150,
+        "height": 50,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            50
+          ]
+        ],
+        "roundness": null,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false,
+        "roughness": 1,
+        "opacity": 100,
+        "strokeStyle": "solid"
+      }
+    ]
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 300
+    },
+    {
+      "op": "appPointerDown",
+      "x": 300,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 350,
+      "y": 305
+    },
+    {
+      "op": "appPointerMove",
+      "x": 420,
+      "y": 310
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 310
+    },
+    {
+      "op": "appPointerUp",
+      "x": 450,
+      "y": 310
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 80,
+      "y": 330
+    },
+    {
+      "op": "appPointerMove",
+      "x": 50,
+      "y": 360
+    },
+    {
+      "op": "appPointerUp",
+      "x": 50,
+      "y": 360
+    },
+    {
+      "op": "appPointerDown",
+      "x": 50,
+      "y": 360,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 30,
+      "y": 330,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 0,
+      "y": 300,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 0,
+      "y": 300,
+      "shift": true
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 700
+    },
+    {
+      "op": "appClick",
+      "x": 175,
+      "y": 525
+    },
+    {
+      "op": "appPointerDown",
+      "x": 250,
+      "y": 550
+    },
+    {
+      "op": "appPointerMove",
+      "x": 270,
+      "y": 555
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 560
+    },
+    {
+      "op": "appPointerUp",
+      "x": 300,
+      "y": 560
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 700
+    }
+  ]
+}

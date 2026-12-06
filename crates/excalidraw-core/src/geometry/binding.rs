@@ -15,23 +15,32 @@
 //! change goes through [`mutate_element`] (or [`bump_version`] where
 //! upstream passes an object value, which always counts as a change).
 //!
-//! Not ported: creating bindings interactively (binding strategies,
-//! `bindBindingElement`, `bindOrUnbindBindingElements`, `updateBindings`,
-//! `reanchorBindingsToOutline`), duplication and deletion fix-ups. Elbow
+//! The binding strategies ([`get_binding_strategy_for_dragging_binding_element_endpoints`])
+//! decide, from the pointer and the shapes under it, whether and where a
+//! dragged arrow end binds; [`crate::transform::bind_or_unbind_binding_element`]
+//! applies them.
+//!
+//! Not ported: `bindOrUnbindBindingElements`, `updateBindings`,
+//! `reanchorBindingsToOutline`, duplication and deletion fix-ups. Elbow
 //! arrows are routed by [`super::elbow_arrow`] as their points are updated.
 
 use std::collections::HashSet;
 
-use super::bounds::{aabb_for_element, element_center_point, get_center_for_bounds, Bounds};
-use super::collision::{hit_element_itself, intersect_element_with_line_segment, HitTestArgs};
+use super::bounds::{
+    aabb_for_element, element_center_point, get_center_for_bounds, get_grid_point, Bounds,
+};
+use super::collision::{
+    get_hovered_element_for_binding, hit_element_itself, intersect_element_with_line_segment,
+    is_point_in_element, is_point_inside_bindable, HitTestArgs,
+};
 use super::distance::distance_to_element;
 use super::elbow_arrow::fixed_segments_json;
 use super::heading::{
     heading_for_point_from_element, heading_is_horizontal, vector_to_heading, Heading,
 };
 use super::linear_element_editor::{
-    create_point_at, get_point_at_index_global_coordinates, move_points,
-    point_from_absolute_coords, MovePointsOptions, PointUpdate, PointsPositionUpdates,
+    create_point_at, get_point_at_index_global_coordinates, get_point_global_coordinates,
+    move_points, point_from_absolute_coords, MovePointsOptions, PointUpdate, PointsPositionUpdates,
 };
 use super::math::{
     clamp, line_segment, point_distance, point_distance_sq, point_from_vector, point_rotate_rads,
@@ -42,12 +51,13 @@ use super::type_checks::{
     get_bound_text_element, is_arrow_element, is_bindable_element, is_elbow_arrow,
     is_rectanguloid_element, ElementsMap,
 };
-use super::utils::get_elbow_arrow_snap_mid_point;
+use super::utils::{get_elbow_arrow_snap_mid_point, project_fixed_point_onto_diagonal};
 use crate::env::Env;
 use crate::json::number;
-use crate::model::{points_json, BindMode, Binding, Element, Field, JsonMap};
+use crate::model::{points_json, BindMode, Binding, Element, ElementData, Field, JsonMap};
 use crate::mutate::{bump_version, mutate_element, scene_mutate_element, size_from_points};
 use crate::rough::jsmath;
+use crate::scene::trigger_update;
 use crate::text::{handle_bind_text_resize, TextMeasurer};
 use serde_json::Value;
 
@@ -117,6 +127,18 @@ pub fn unbind_binding_element(
     start_or_end: StartOrEnd,
     env: &mut dyn Env,
 ) -> Option<String> {
+    unbind_binding_element_in_scene(elements, arrow_id, start_or_end, false, env)
+}
+
+/// [`unbind_binding_element`]; with `inform_mutation`, each element changed
+/// updates the scene ([`trigger_update`]), as `scene.mutateElement` does.
+pub(crate) fn unbind_binding_element_in_scene(
+    elements: &mut [Element],
+    arrow_id: &str,
+    start_or_end: StartOrEnd,
+    inform_mutation: bool,
+    env: &mut dyn Env,
+) -> Option<String> {
     let ai = ElementsMap::non_deleted(elements).index_of(arrow_id)?;
     let arrow = &elements[ai];
     let binding = binding_of(arrow, start_or_end)?.clone();
@@ -139,11 +161,14 @@ pub fn unbind_binding_element(
                 if !changed {
                     bump_version(bound, env, None);
                 }
+                if inform_mutation {
+                    trigger_update(env);
+                }
             }
         }
     }
 
-    mutate_element(&mut elements[ai], env, |e| {
+    let changed = mutate_element(&mut elements[ai], env, |e| {
         if let Some(l) = e.linear_mut() {
             match start_or_end {
                 StartOrEnd::Start => l.start_binding = None,
@@ -151,6 +176,9 @@ pub fn unbind_binding_element(
             }
         }
     });
+    if changed && inform_mutation {
+        trigger_update(env);
+    }
 
     Some(binding.element_id)
 }
@@ -189,6 +217,7 @@ pub fn update_bound_arrow(
         None,
         MovePointsOptions {
             move_mid_points_with_element,
+            ..Default::default()
         },
         env,
     );
@@ -1376,5 +1405,545 @@ pub fn bindable_element_rebind_affected(
             let updates = set_bound_elements(new_bound_elements(&held, &[&bound.id], &[]));
             scene.update(&held, updates);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Binding strategies: whether and where a dragged arrow end binds.
+
+/// `BindingStrategy` (`binding.ts`): what to do with one end's binding.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BindingStrategy {
+    /// `{mode: undefined}`: keep the existing binding.
+    Keep,
+    /// `{mode: null}`: break the binding.
+    Unbind,
+    /// Bind to the element in this mode, at the focus point.
+    Bind {
+        mode: BindMode,
+        element_id: String,
+        focus_point: Point,
+    },
+}
+
+impl BindingStrategy {
+    fn bind(mode: BindMode, element: &Element, focus_point: Point) -> Self {
+        Self::Bind {
+            mode,
+            element_id: element.id.clone(),
+            focus_point,
+        }
+    }
+
+    /// `strategy.element?.id`.
+    pub fn element_id(&self) -> Option<&str> {
+        match self {
+            Self::Bind { element_id, .. } => Some(element_id),
+            _ => None,
+        }
+    }
+
+    /// `strategy.focusPoint`.
+    pub fn focus_point(&self) -> Option<Point> {
+        match self {
+            Self::Bind { focus_point, .. } => Some(*focus_point),
+            _ => None,
+        }
+    }
+
+    /// `strategy.mode`, when binding.
+    pub fn mode(&self) -> Option<&BindMode> {
+        match self {
+            Self::Bind { mode, .. } => Some(mode),
+            _ => None,
+        }
+    }
+}
+
+/// The parts of the line editor's `initialState` (`LinearElementEditor`)
+/// the binding strategies read: the state as the drag (or the drawing)
+/// started.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BindingInitialState {
+    /// `origin`: where a new arrow was started.
+    pub origin: Option<Point>,
+    /// `arrowStartIsInside`: a new arrow was started with Alt held.
+    pub arrow_start_is_inside: bool,
+    /// `altFocusPoint`: where the other end binds once the dragged end
+    /// leaves its element.
+    pub alt_focus_point: Option<Point>,
+    /// `arrowOtherEndpointInitialBinding`.
+    pub arrow_other_endpoint_initial_binding: Option<Binding>,
+    /// `elbowDragEnclosingIds` ([`super::collision::get_elbow_drag_enclosing_ids`]).
+    pub elbow_drag_enclosing_ids: Option<Vec<String>>,
+}
+
+/// The editor state the binding strategies read (upstream's `appState`).
+#[derive(Clone, Copy, Debug)]
+pub struct BindingState<'a> {
+    /// `isBindingEnabled`: the binding preference, flipped while Ctrl is
+    /// held.
+    pub is_binding_enabled: bool,
+    /// `isMidpointSnappingEnabled`.
+    pub is_midpoint_snapping_enabled: bool,
+    /// `gridModeEnabled`.
+    pub grid_mode_enabled: bool,
+    /// `gridSize`.
+    pub grid_size: f64,
+    /// `zoom.value`.
+    pub zoom: f64,
+    /// `selectedLinearElement?.initialState`.
+    pub initial_state: Option<&'a BindingInitialState>,
+}
+
+/// The `opts` of the binding strategies.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BindingStrategyOpts {
+    /// The arrow is being drawn (`!!appState.newElement`).
+    pub new_arrow: bool,
+    /// Shift locks the dragged segment's angle.
+    pub angle_locked: bool,
+    pub alt_key: bool,
+    pub finalize: bool,
+    /// The binding of a new arrow's start, as it is drawn.
+    pub initial_binding: bool,
+    /// `app.getEffectiveGridSize()`.
+    pub grid_size: Option<f64>,
+}
+
+/// `isBindingEnabled(appState)` (`binding.ts`).
+pub fn is_binding_enabled(state: &BindingState<'_>) -> bool {
+    state.is_binding_enabled
+}
+
+/// `getBindingStrategyForDraggingBindingElementEndpoints(arrow,
+/// draggingPoints, scenePointerX, scenePointerY, elementsMap, elements,
+/// appState, opts)` (`binding.ts`): how the arrow's ends bind (`(start,
+/// end)`) with the points in `dragging_points` moved there. The elements
+/// are `elements_map`'s, in order.
+///
+/// DEVIATION: only the default strategy (`_simple`) is ported; the
+/// `COMPLEX_BINDINGS` feature flag's strategy (`_complex`, with the bind
+/// mode switched by hovering, `handleDelayedBindModeChange`) is not.
+pub fn get_binding_strategy_for_dragging_binding_element_endpoints(
+    arrow: &Element,
+    dragging_points: &PointsPositionUpdates,
+    scene_pointer_x: f64,
+    scene_pointer_y: f64,
+    elements_map: ElementsMap<'_>,
+    state: &BindingState<'_>,
+    opts: &BindingStrategyOpts,
+) -> (BindingStrategy, BindingStrategy) {
+    get_binding_strategy_for_dragging_binding_element_endpoints_simple(
+        arrow,
+        dragging_points,
+        scene_pointer_x,
+        scene_pointer_y,
+        elements_map,
+        state,
+        opts,
+    )
+}
+
+/// `getBindingStrategyForDraggingBindingElementEndpoints_simple`
+/// (`binding.ts`).
+fn get_binding_strategy_for_dragging_binding_element_endpoints_simple(
+    arrow: &Element,
+    dragging_points: &PointsPositionUpdates,
+    scene_pointer_x: f64,
+    scene_pointer_y: f64,
+    elements_map: ElementsMap<'_>,
+    state: &BindingState<'_>,
+    opts: &BindingStrategyOpts,
+) -> (BindingStrategy, BindingStrategy) {
+    use BindingStrategy::{Keep, Unbind};
+
+    let points = arrow.points().unwrap_or(&[]);
+    // a single point can't be bound
+    if points.len() < 2 {
+        return (Keep, Keep);
+    }
+    let start_idx = 0;
+    let end_idx = points.len() - 1;
+    let start_dragged = dragging_points.contains_key(&start_idx);
+    let end_dragged = dragging_points.contains_key(&end_idx);
+
+    // If none of the ends are dragged, we don't change anything
+    if !start_dragged && !end_dragged {
+        return (Keep, Keep);
+    }
+    // If both ends are dragged, we don't bind to anything and break existing
+    // bindings
+    if start_dragged && end_dragged {
+        return (Unbind, Unbind);
+    }
+
+    // Handle simpler elbow arrow binding (before the !isBindingEnabled early
+    // return so Ctrl only disables the dragged end without losing a new arrow's
+    // start orbit reversion when the end is outside its start shape)
+    if is_elbow_arrow(arrow) {
+        return binding_strategy_for_elbow_arrow_endpoint_dragging(
+            arrow,
+            dragging_points,
+            elements_map,
+            state,
+            opts,
+        );
+    }
+
+    // If binding is disabled and an endpoint is dragged, we actively break the
+    // end binding
+    if !is_binding_enabled(state) {
+        return (
+            if start_dragged { Unbind } else { Keep },
+            if end_dragged { Unbind } else { Keep },
+        );
+    }
+
+    let other_binding = binding_of(
+        arrow,
+        if start_dragged {
+            StartOrEnd::End
+        } else {
+            StartOrEnd::Start
+        },
+    );
+    let local_point = dragging_points[&if start_dragged { start_idx } else { end_idx }].point;
+    let global_point = get_point_global_coordinates(arrow, local_point, elements_map);
+    let scene_pointer = [scene_pointer_x, scene_pointer_y];
+    let hit = get_hovered_element_for_binding(
+        if opts.angle_locked || state.grid_mode_enabled {
+            scene_pointer
+        } else {
+            global_point
+        },
+        elements_map,
+        state.zoom,
+    );
+    let point_in_element = hit.is_some_and(|hit| {
+        is_point_in_element(
+            if opts.angle_locked {
+                scene_pointer
+            } else {
+                global_point
+            },
+            hit,
+            elements_map,
+        )
+    });
+    let other_bindable_element = other_binding.and_then(|b| elements_map.get(&b.element_id));
+    let other_focus_point = other_binding
+        .zip(other_bindable_element)
+        .map(|(b, e)| get_global_fixed_point_for_bindable_element(b.fixed_point, e, elements_map));
+    let other_focus_point_is_in_element = other_bindable_element
+        .zip(other_focus_point)
+        .is_some_and(|(element, point)| {
+            hit_element_itself(HitTestArgs {
+                point,
+                element,
+                threshold: 0.0,
+                elements_map,
+                frame_name_bound: None,
+                override_should_test_inside: true,
+            })
+        });
+    let initial_state = state.initial_state;
+    let other_endpoint_initial_binding =
+        initial_state.and_then(|s| s.arrow_other_endpoint_initial_binding.as_ref());
+
+    // Handle outside-outside binding to the same element
+    if let (Some(other_binding), Some(hit)) = (other_binding, hit) {
+        let origin = initial_state.and_then(|s| s.origin);
+        if other_binding.element_id == hit.id && (!opts.new_arrow || origin.is_some()) {
+            let other_fixed_point = |index: isize| match other_bindable_element {
+                Some(e) => get_global_fixed_point_for_bindable_element(
+                    other_binding.fixed_point,
+                    e,
+                    elements_map,
+                ),
+                None => get_point_at_index_global_coordinates(arrow, index, elements_map),
+            };
+            let start_focus = if start_dragged {
+                global_point
+            } else if opts.new_arrow {
+                // Can only affect the start point because new arrows always
+                // drag the end point
+                let [ox, oy] = origin.unwrap_or_default();
+                get_grid_point(ox, oy, opts.grid_size)
+            } else {
+                other_fixed_point(0)
+            };
+            let end_focus = if end_dragged {
+                global_point
+            } else {
+                other_fixed_point(-1)
+            };
+            return (
+                BindingStrategy::bind(BindMode::Inside, hit, start_focus),
+                BindingStrategy::bind(BindMode::Inside, hit, end_focus),
+            );
+        }
+    }
+
+    // Handle special alt key case to inside bind no matter what
+    if opts.alt_key {
+        let dragged = || match hit {
+            Some(hit) => BindingStrategy::bind(BindMode::Inside, hit, global_point),
+            None => Unbind,
+        };
+        return (
+            if start_dragged { dragged() } else { Keep },
+            if end_dragged { dragged() } else { Keep },
+        );
+    }
+
+    let dragged_end = if start_dragged {
+        StartOrEnd::Start
+    } else {
+        StartOrEnd::End
+    };
+
+    // Handle normal cases
+    let current = match hit {
+        Some(hit) if point_in_element => BindingStrategy::bind(BindMode::Inside, hit, global_point),
+        Some(hit) => {
+            let point = if opts.angle_locked {
+                global_point
+            } else if state.grid_mode_enabled {
+                snap_bound_point_to_grid(
+                    scene_pointer,
+                    hit,
+                    elements_map,
+                    Some(state.grid_size),
+                    Some(get_point_at_index_global_coordinates(
+                        arrow,
+                        if start_dragged { 1 } else { -2 },
+                        elements_map,
+                    )),
+                )
+            } else {
+                global_point
+            };
+            let focus_point = project_fixed_point_onto_diagonal(
+                arrow,
+                point,
+                hit,
+                dragged_end,
+                elements_map,
+                state.zoom,
+                state.is_midpoint_snapping_enabled
+                    && !opts.angle_locked
+                    && !state.grid_mode_enabled,
+            )
+            .unwrap_or(global_point);
+            BindingStrategy::bind(BindMode::Orbit, hit, focus_point)
+        }
+        None => Unbind,
+    };
+
+    let other_endpoint = get_point_at_index_global_coordinates(
+        arrow,
+        if start_dragged { -1 } else { 0 },
+        elements_map,
+    );
+    let point_is_close_to_other_element = other_focus_point.is_some()
+        && other_bindable_element.is_some_and(|element| {
+            hit_element_itself(HitTestArgs {
+                point: global_point,
+                element,
+                threshold: max_binding_distance_simple(Some(state.zoom)),
+                elements_map,
+                frame_name_bound: None,
+                override_should_test_inside: true,
+            })
+        });
+    let other_point_was_inside_at_start =
+        other_endpoint_initial_binding.is_some_and(|b| b.mode == BindMode::Inside);
+    let other_is_inside = other_binding.is_some_and(|b| b.mode == BindMode::Inside);
+    let other_never_override = if opts.new_arrow {
+        initial_state.is_some_and(|s| s.arrow_start_is_inside)
+    } else {
+        other_is_inside && other_point_was_inside_at_start
+    };
+
+    let mut other = Keep;
+    if !other_never_override {
+        let alt_focus_point = initial_state.and_then(|s| s.alt_focus_point);
+        if let Some(other_element) = other_bindable_element {
+            if other_is_inside && !other_point_was_inside_at_start && !opts.new_arrow {
+                other = BindingStrategy::bind(
+                    BindMode::Orbit,
+                    other_element,
+                    other_focus_point.unwrap_or(other_endpoint),
+                );
+            } else if let Some(alt_focus_point) = alt_focus_point
+                .filter(|_| !other_focus_point_is_in_element && !point_is_close_to_other_element)
+            {
+                other = BindingStrategy::bind(BindMode::Orbit, other_element, alt_focus_point);
+            } else if opts.angle_locked {
+                let focus_point = project_fixed_point_onto_diagonal(
+                    arrow,
+                    other_endpoint,
+                    other_element,
+                    dragged_end.other(),
+                    elements_map,
+                    state.zoom,
+                    state.is_midpoint_snapping_enabled,
+                )
+                .unwrap_or(other_endpoint);
+                other = BindingStrategy::bind(BindMode::Orbit, other_element, focus_point);
+            }
+        }
+    }
+
+    if start_dragged {
+        (current, other)
+    } else {
+        (other, current)
+    }
+}
+
+/// `bindingStrategyForElbowArrowEndpointDragging(arrow, draggingPoints,
+/// elementsMap, elements, appState, opts)` (`binding.ts`): an elbow arrow's
+/// dragged end binds inside a shape only with Alt, as a new arrow's start,
+/// or in a shape that enclosed it as the gesture started; otherwise it
+/// orbits. A new arrow's start bound inside its shape orbits it while the
+/// end is outside the shape.
+fn binding_strategy_for_elbow_arrow_endpoint_dragging(
+    arrow: &Element,
+    dragging_points: &PointsPositionUpdates,
+    elements_map: ElementsMap<'_>,
+    state: &BindingState<'_>,
+    opts: &BindingStrategyOpts,
+) -> (BindingStrategy, BindingStrategy) {
+    // DEVIATION: upstream asserts exactly one dragged point; we use the first
+    let Some((&point_idx, update)) = dragging_points.iter().next() else {
+        return (BindingStrategy::Keep, BindingStrategy::Keep);
+    };
+    let global_point = get_point_global_coordinates(arrow, update.point, elements_map);
+    let hit = if is_binding_enabled(state) {
+        get_hovered_element_for_binding(global_point, elements_map, state.zoom)
+    } else {
+        None
+    };
+
+    // Shapes that enclosed the start of this creation or endpoint drag gesture
+    // stay eligible for inside-binding until the gesture finishes (pointer up).
+    let enclosing_ids = state
+        .initial_state
+        .and_then(|s| s.elbow_drag_enclosing_ids.as_ref());
+    let bind_inside = hit.is_some_and(|hit| {
+        (opts.alt_key
+            || (opts.new_arrow && opts.initial_binding)
+            || enclosing_ids.is_some_and(|ids| ids.contains(&hit.id)))
+            && is_point_in_element(global_point, hit, elements_map)
+    });
+
+    let current = match hit {
+        Some(hit) if bind_inside => BindingStrategy::bind(BindMode::Inside, hit, global_point),
+        Some(hit) => BindingStrategy::bind(
+            BindMode::Orbit,
+            hit,
+            get_point_at_index_global_coordinates(arrow, point_idx as isize, elements_map),
+        ),
+        None => BindingStrategy::Unbind,
+    };
+
+    // A new elbow arrow started inside a shape without Alt begins inside-bound
+    // and switches to orbiting its start shape whenever the end is outside it.
+    let mut other = BindingStrategy::Keep;
+    let start_binding = binding_of(arrow, StartOrEnd::Start);
+    if opts.new_arrow
+        && point_idx != 0
+        && start_binding.is_some_and(|b| b.mode == BindMode::Inside)
+        && !state.initial_state.is_some_and(|s| s.arrow_start_is_inside)
+    {
+        if let Some(start_element) = start_binding
+            .and_then(|b| elements_map.get(&b.element_id))
+            .filter(|e| is_bindable_element(e, true))
+        {
+            if !is_point_inside_bindable(global_point, start_element, elements_map) {
+                other = BindingStrategy::bind(
+                    BindMode::Orbit,
+                    start_element,
+                    get_point_at_index_global_coordinates(arrow, 0, elements_map),
+                );
+            }
+        }
+    }
+
+    if point_idx == 0 {
+        (current, other)
+    } else {
+        (other, current)
+    }
+}
+
+/// `snapBoundPointToGrid(outlinePoint, bindableElement, elementsMap,
+/// gridSize, arrowElement, adjacentPoint)` (`binding.ts`): the point on
+/// the element's outline (grown by the binding gap) nearest `outline_point`
+/// along the grid line through it, across the side it is on.
+fn snap_bound_point_to_grid(
+    outline_point: Point,
+    bindable_element: &Element,
+    elements_map: ElementsMap<'_>,
+    grid_size: Option<f64>,
+    adjacent_point: Option<Point>,
+) -> Point {
+    let Some(grid_size) = grid_size.filter(|g| *g != 0.0) else {
+        return outline_point;
+    };
+    let aabb = aabb_for_element(bindable_element, elements_map, None);
+    // For ellipses and diamonds use the arrow's incoming direction instead of
+    // the position-based heading, which can give the wrong axis when the
+    // outline point is near a cardinal zone or an angled diamond face.
+    let heading = match adjacent_point {
+        Some(adjacent)
+            if matches!(
+                bindable_element.data,
+                ElementData::Ellipse | ElementData::Diamond
+            ) =>
+        {
+            vector_to_heading(vector_from_point(adjacent, outline_point))
+        }
+        _ => heading_for_point_from_element(bindable_element, aabb, outline_point),
+    };
+
+    let binding_gap = get_binding_gap(bindable_element);
+    let extent = jsmath::max(bindable_element.width, bindable_element.height) + binding_gap * 2.0;
+    let center = get_center_for_bounds(aabb);
+    let [snapped_x, snapped_y] =
+        get_grid_point(outline_point[0], outline_point[1], Some(grid_size));
+    let nearest = |intersector: LineSegment| {
+        let mut intersections = intersect_element_with_line_segment(
+            bindable_element,
+            elements_map,
+            intersector,
+            binding_gap,
+            false,
+        );
+        intersections.sort_by(|a, b| {
+            (point_distance_sq(*a, outline_point) - point_distance_sq(*b, outline_point))
+                .partial_cmp(&0.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        intersections.first().copied()
+    };
+
+    // Both heading strategies above return global-axis directions.
+    if heading[0].abs() >= heading[1].abs() {
+        // Global X is closest to the perpendicular so snap Y, intersect horizontal line
+        nearest(line_segment(
+            [center[0] - extent, snapped_y],
+            [center[0] + extent, snapped_y],
+        ))
+        .unwrap_or([outline_point[0], snapped_y])
+    } else {
+        // Global Y is closest to the perpendicular so snap X, intersect vertical line
+        nearest(line_segment(
+            [snapped_x, center[1] - extent],
+            [snapped_x, center[1] + extent],
+        ))
+        .unwrap_or([snapped_x, outline_point[1]])
     }
 }

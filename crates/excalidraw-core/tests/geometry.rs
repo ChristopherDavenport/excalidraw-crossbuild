@@ -444,3 +444,140 @@ fn label_centers_on_middle_point_or_middle_segment() {
         Some(250.0 / 300.0)
     );
 }
+
+// Pure tests of `linearElementEditor.test.tsx`. The three-point fixture is
+// `createThreePointerLinearElement`: from (20, 20) through (70, 50) to
+// (40, 0), local.
+
+fn three_pointer_arrow() -> Element {
+    element(
+        "arrow",
+        json!({"id": "arrow", "x": 20, "y": 20, "width": 20, "height": 0, "roundness": null,
+               "points": [[0, 0], [70, 50], [40, 0]]}),
+    )
+}
+
+fn label(container: &str) -> Element {
+    element(
+        "text",
+        json!({"id": "label", "x": 0, "y": 0, "width": 30, "height": 20, "containerId": container,
+               "text": "Online", "originalText": "Online", "roundness": null}),
+    )
+}
+
+#[test]
+fn bound_text_element_position_of_a_two_point_arrow() {
+    let arrow = element(
+        "arrow",
+        json!({"id": "arrow", "x": 20, "y": 20, "width": 40, "height": 0, "roundness": null,
+               "points": [[0, 0], [40, 0]],
+               "boundElements": [{"type": "text", "id": "label"}]}),
+    );
+    let text = label("arrow");
+    let els = [arrow.clone(), text.clone()];
+    assert_eq!(
+        lee::get_bound_text_element_position(&arrow, &text, ElementsMap::new(&els)),
+        [25.0, 10.0]
+    );
+}
+
+#[test]
+fn bound_text_element_position_of_an_arrow_with_odd_points() {
+    let arrow = element(
+        "arrow",
+        json!({"id": "arrow", "x": 20, "y": 20, "width": 20, "height": 0,
+               "roundness": {"type": 2}, "points": [[0, 0], [70, 50], [40, 0]],
+               "boundElements": [{"type": "text", "id": "label"}]}),
+    );
+    let text = label("arrow");
+    let els = [arrow.clone(), text.clone()];
+    assert_eq!(
+        lee::get_bound_text_element_position(&arrow, &text, ElementsMap::new(&els)),
+        [75.0, 60.0]
+    );
+}
+
+#[test]
+fn point_at_path_parameter_survives_midpoint_insertion() {
+    let before = element(
+        "arrow",
+        json!({"x": 0, "y": 0, "width": 100, "height": 0, "roundness": null,
+               "points": [[0, 0], [100, 0]]}),
+    );
+    let els = [before.clone()];
+    let p = lee::get_point_at_path_parameter(&before, 0.25, ElementsMap::new(&els)).unwrap();
+    assert!((p[0] - 25.0).abs() < 1e-9 && p[1].abs() < 1e-9);
+
+    let after = element(
+        "arrow",
+        json!({"x": 0, "y": 0, "width": 100, "height": 0, "roundness": null,
+               "points": [[0, 0], [50, 0], [100, 0]]}),
+    );
+    let els = [after.clone()];
+    let q = lee::get_point_at_path_parameter(&after, 0.25, ElementsMap::new(&els)).unwrap();
+    assert!((q[0] - p[0]).abs() < 1e-9 && (q[1] - p[1]).abs() < 1e-9);
+}
+
+#[test]
+fn point_at_path_parameter_uses_the_unrounded_path_of_elbow_arrows() {
+    let arrow = element(
+        "arrow",
+        json!({"x": 0, "y": 0, "width": 100, "height": 100, "elbowed": true,
+               "points": [[0, 0], [100, 0], [100, 100]]}),
+    );
+    let els = [arrow.clone()];
+    let map = ElementsMap::new(&els);
+    assert_eq!(
+        excalidraw_core::geometry::utils::get_linear_element_path_segments(&arrow, map).len(),
+        2
+    );
+    let expected = [
+        [0.0, 0.0],
+        [50.0, 0.0],
+        [100.0, 0.0],
+        [100.0, 50.0],
+        [100.0, 100.0],
+    ];
+    for (parameter, want) in [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().zip(expected) {
+        assert_eq!(
+            lee::get_point_at_path_parameter(&arrow, parameter, map),
+            Some(want)
+        );
+    }
+}
+
+#[test]
+fn move_points_moves_the_end_back_when_the_start_moves_forward() {
+    let mut els = vec![three_pointer_arrow()];
+    let mut env = excalidraw_core::DeterministicEnv::new(7);
+    let updates = [(0, [10.0, 10.0]), (2, [30.0, -10.0])]
+        .into_iter()
+        .map(|(i, p)| (i, lee::PointUpdate::new(p)))
+        .collect();
+    lee::move_points(&mut els, 0, updates, None, Default::default(), &mut env);
+    assert_eq!((els[0].x, els[0].y), (30.0, 30.0));
+    assert_eq!(els[0].points().unwrap()[2], [20.0, -20.0]);
+}
+
+#[test]
+fn move_points_can_move_the_midpoints_with_the_element() {
+    let mut els = vec![three_pointer_arrow()];
+    let mut env = excalidraw_core::DeterministicEnv::new(7);
+    let updates = [(0, [10.0, 10.0]), (2, [50.0, 10.0])]
+        .into_iter()
+        .map(|(i, p)| (i, lee::PointUpdate::new(p)))
+        .collect();
+    let options = lee::MovePointsOptions {
+        move_mid_points_with_element: true,
+        ..Default::default()
+    };
+    lee::move_points(&mut els, 0, updates, None, options, &mut env);
+    assert_eq!((els[0].x, els[0].y), (30.0, 30.0));
+    // local coordinates unchanged: the midpoint moved with the element
+    assert_eq!(els[0].points().unwrap()[1], [70.0, 50.0]);
+    assert_eq!(els[0].points().unwrap()[2], [40.0, 0.0]);
+    assert!(!els[0]
+        .to_json()
+        .to_string()
+        .contains("moveMidPointsWithElement"));
+}
