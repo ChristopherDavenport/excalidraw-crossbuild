@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, after item 7 (display-list caching), on top of `40eaf67`.
+Last updated: 2026-12-06, at commit `57b3101`.
 
 ## Where things stand
 
@@ -20,7 +20,7 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `2417670` | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
 | `b3a4662` | App state and files from the FFI, PNG export with the scene embedded |
 | `41664a5` | Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`) |
-| (item 7) | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
+| `57b3101` | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
