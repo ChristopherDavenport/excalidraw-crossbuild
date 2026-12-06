@@ -50,7 +50,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Undo/redo:**
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
 - **Libraries:** item thumbnails (draw `itemElementsJson`), installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
-- **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). iOS is untested: `scripts/build-ios.sh` needs a Mac.
+- **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift: the API scenarios pass on Linux against the host library (`ios/`); the iOS build and the simulator run only in CI (`.github/workflows/swift.yml`), which hasn't run yet, as the repository has no remote. There is no iOS renderer or sample app yet.
 - **Web:**
   - not published to npm yet; `package.json` has a placeholder `repository`;
   - the Lit editor has no text editing and no two-finger gestures.
@@ -117,7 +117,7 @@ Other operations:
 
 Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`. To build for devices:
 - `scripts/build-android.sh`: `.so` files for each ABI plus Kotlin, using cargo-ndk;
-- `scripts/build-ios.sh`: an XCFramework plus a Swift package, on macOS;
+- `scripts/build-ios.sh`: the XCFramework and bindings of the Swift package in `ios/`, on macOS; see [ios/README.md](ios/README.md);
 - `scripts/build-web.sh`: the WebAssembly npm package (`web/packages/excalidraw-mobile`) and the Lit components (`web/packages/excalidraw-mobile-lit`); see [web/README.md](web/README.md).
 
 ## Using it from TypeScript
@@ -158,6 +158,7 @@ The web package is checked the same way through WebAssembly (see [web/README.md]
 ```sh
 (cd web/packages/excalidraw-mobile && pnpm test)   # Node.js
 (cd web/apps/demo && pnpm test)                    # Chromium, Firefox, WebKit
+ios/test.sh                                        # Swift: the API scenarios against the host library (Linux or macOS)
 ```
 
 ## Layout
@@ -165,6 +166,7 @@ The web package is checked the same way through WebAssembly (see [web/README.md]
 - `crates/excalidraw-core`: the library. Module overview in `src/lib.rs`.
 - `crates/excalidraw-fonts`: the Excalidraw fonts and a browser-compatible text measurer.
 - `crates/excalidraw-ffi`: UniFFI bindings (Kotlin, Swift, and TypeScript over WebAssembly).
+- `ios/`: the Swift package (bindings and tests); `.github/workflows/swift.yml` runs it on Linux, macOS and an iOS Simulator.
 - `web/`: the npm packages (`excalidraw-mobile`, `excalidraw-mobile-lit`) and the demo, conformance and test pages.
 - `golden/`: harness that runs upstream code, with its cases and expected outputs.
 - `docs/`: [format and semantics spec](docs/format-spec.md) and [prior-art evaluation](docs/prior-art.md).

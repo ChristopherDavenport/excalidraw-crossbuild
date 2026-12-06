@@ -9,3 +9,8 @@ node_modules/
 /android/build/
 /android/*/build/
 /android/local.properties
+/ios/.build/
+/ios/Sources/ExcalidrawMobile/excalidraw_ffi.swift
+/ios/Sources/excalidraw_ffiFFI/
+/ios/ExcalidrawFFI.xcframework/
+/ios/*.resolved

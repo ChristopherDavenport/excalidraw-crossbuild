@@ -1,0 +1,51 @@
+# The Swift package (ios/): the generated bindings and their tests.
+# - linux: the host library, as ios/test.sh runs it locally;
+# - apple: scripts/build-ios.sh (the XCFramework), then the tests on macOS
+#   and on an iOS Simulator.
+name: swift
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - name: Swift tests (host library)
+        run: ios/test.sh
+
+  apple:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust targets
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the XCFramework and the bindings
+        run: scripts/build-ios.sh
+      - name: Swift tests on macOS
+        working-directory: ios
+        run: swift test
+      - name: Swift tests on an iOS Simulator
+        working-directory: ios
+        run: |
+          device=$(xcrun simctl list devices available -j \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          # a package's scheme is "<package>-Package" when Xcode makes one, else the product's
+          scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; s=json.load(sys.stdin)["workspace"]["schemes"]; print(next((x for x in s if x.endswith("-Package")), s[0]))')
+          xcodebuild test -scheme "$scheme" -destination "id=$device"

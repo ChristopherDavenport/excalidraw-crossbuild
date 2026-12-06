@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, with drag performance stage 1 (viewport culling and an indexed `ElementsMap`).
+Last updated: 2026-12-06, with the Swift package and its Linux tests.
 
 ## Where things stand
 
@@ -24,7 +24,8 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `df53b4a` | UniFFI 0.33 → 0.31.2, for ubrn |
 | `14c619f` | The WebAssembly npm package, the Lit components, the demo and conformance pages, Node.js and three-browser tests |
 | `5100ced` | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
-| (this commit) | Drag performance stage 1: `displayList(dark, viewport)` culls to the viewport, `ElementIndex` makes the build's lookups O(1); the web perf page |
+| `f20cdc4` | Drag performance stage 1: `displayList(dark, viewport)` culls to the viewport, `ElementIndex` makes the build's lookups O(1); the web perf page |
+| (this commit) | The Swift package `ios/`: bindings, the 32 API scenarios on Linux, the CI workflow for macOS and the iOS Simulator |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
@@ -80,6 +81,7 @@ Checks after drag performance stage 1:
      - check the package from a fresh Vite app and in plain Node;
      - consider `@ubjs/worker`.
      It needs the user's answers first: the repository URL (the repo has no remote), the package names (free on npm, or scoped?), and the first version.
+- **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (the workflow is written; it runs once the repo has a GitHub remote). Not yet decided: whether stage 2 of item 2 or item 3 comes next, and when to write the iOS renderer and sample app.
 - **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
   - **UniFFI 0.31, for ubrn:** the user chose to move the project from UniFFI 0.33 to 0.31, because ubrn (uniffi-bindgen-react-native) supports only 0.31. We used nothing from 0.32 or 0.33. Upgrade when ubrn does: 0.32 is tracked in ubrn's issue #449 and PR #468, 0.33 in issue #549. Keep the web build separate, so a lagging ubrn never blocks Kotlin or Swift. If it falls too far behind, a hand-written `wasm-bindgen` wrapper for the web package is the fallback. "We can always adjust later."
 
@@ -342,6 +344,29 @@ Checks after drag performance stage 1:
   - an incremental list (only the changed items) for the lift;
   - per-item `RenderNode`/`Path2D` caches for the draw.
 
+## Swift (done): how it fits together
+
+- **Package (`ios/`):** `ExcalidrawMobile`, the UniFFI-generated Swift over `crates/excalidraw-ffi`. `Package.swift` picks the library by host:
+  - **Linux:** a `systemLibrary` target `excalidraw_ffiFFI` (the generated header plus a module map that links `excalidraw_ffi`), with `-L`/rpath to `target/release`.
+  - **Apple:** a `binaryTarget` on `ios/ExcalidrawFFI.xcframework`, which `scripts/build-ios.sh` now builds into `ios/` with iOS, Simulator and macOS slices (it used to write `dist/ios`).
+  - `ios/generate.sh` builds the host library and generates the bindings; `ios/test.sh` runs it, then `swift test`. The generated files and the XCFramework are gitignored.
+- **Tests:** `Tests/ExcalidrawMobileTests/ApiScenarios.swift` ports all 32 Kotlin scenarios, with the same names, order and assertions, and no deviations. There is also a smoke test.
+  - Threads are real threads.
+  - The throwing-measurer scenario throws both a plain Swift error and `MeasureError`.
+  - Keep it in step with `ApiScenarios.kt` and `api-scenarios.ts`.
+- **CI (`.github/workflows/swift.yml`):**
+  - Linux: the `swift:6.4-noble` container plus rustup, then `ios/test.sh`.
+  - macOS 15: `build-ios.sh`, `swift test`, then `xcodebuild test` on the first available iPhone simulator. The scheme is picked from `xcodebuild -list`, as its name (`ExcalidrawMobile` or `ExcalidrawMobile-Package`) couldn't be checked here.
+  - Neither job has run yet: the repository has no remote.
+- **What the generated Swift API does** (found by the port):
+  - A callback that throws any Swift error becomes `MeasureError::Failed` with `String(describing: error)` as the reason; it doesn't crash.
+  - `ExcalidrawError` cases are capitalized (`.Failed(reason:)`). Read `reason`, not `localizedDescription`.
+  - A Rust panic surfaces as `UniffiInternalError.rustPanic`.
+  - `TextMeasurer`, `HistoryListener` and the document protocol require `Sendable`, so a stateful measurer needs `@unchecked Sendable` and a lock.
+  - No method has `@discardableResult`, so ignored results need `_ =`.
+  - `toObsidianMarkdown(compress:)` and `setHistoryListener(listener:)` have no default argument.
+- **Not done:** a CoreGraphics renderer, font loading, scene images, PNG export, the render comparison and a sample app (all exist for Android and the web). Also distribution: apps can't depend on the package from git while the XCFramework is a build artifact; releases would publish it as `binaryTarget(url:checksum:)`.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
@@ -354,7 +379,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
   - creating a text element and then typing it is two undo steps (the web app gives one); `update_element` has a capture parameter, `create_element` doesn't yet;
   - `doubleTap` enters groups and the line editor; deciding to edit a text or container is left to the app (upstream's `handleCanvasDoubleClick` has that logic, unported).
 - **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measured at item 7: a commit costs ~1 ms on 2,000 elements, so it is not a bottleneck yet.
-- **iOS is untested.** `scripts/build-ios.sh` and a Swift test target need a Mac, or a macOS CI runner once the repo has a remote (it has none yet).
+- **iOS:** the Swift API is tested on Linux, but the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS renderer or sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
   - Check the OFL reserved font names (Lilita One, Cascadia Code, Source) before release: converting or subsetting a font may count as a modification, and then those names can't be used.
@@ -376,6 +401,7 @@ cargo clippy --target wasm32-unknown-unknown -p excalidraw-core -p excalidraw-ff
 scripts/build-web.sh                                   # wasm + TypeScript + Lit components
 (cd web/packages/excalidraw-mobile && pnpm test)       # Node.js: API scenarios, golden SVG
 (cd web/apps/demo && pnpm test)                        # Chromium, Firefox, WebKit: conformance, scenarios, editor
+PATH=~/.local/share/swift-6.4.3/usr/bin:$PATH ios/test.sh   # Swift: the API scenarios on Linux
 ```
 
 ## This machine
@@ -384,6 +410,7 @@ scripts/build-web.sh                                   # wasm + TypeScript + Lit
   - JDK: `/home/chris/android-studio/jbr`.
   - Android SDK: `/home/chris/Android/Sdk`, with NDK `30.0.16248370`.
   - AVD: `Pixel_10_API37` (x86_64, KVM). Run it headless; see `android/README.md`.
+- **Swift:** 6.4.3 for Ubuntu 24.04, from swift.org (signature checked), unpacked in `~/.local/share/swift-6.4.3`. Put `~/.local/share/swift-6.4.3/usr/bin` on `PATH` before `ios/test.sh`.
 - **Browsers:** Playwright's are in `~/.cache/ms-playwright`, and `playwright-core` is in `crates/excalidraw-fonts/tests/browser/node_modules`.
 - **Upstream checkout:** `golden/upstream/` is gitignored and set up by `golden/setup.sh`.
 
