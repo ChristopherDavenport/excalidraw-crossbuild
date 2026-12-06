@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import org.json.JSONObject
+import uniffi.excalidraw_ffi.ExcalidrawDocument
 import java.util.concurrent.ConcurrentHashMap
 
 /** Bitmaps for display-list `Image` primitives, by file id. */
@@ -15,8 +16,8 @@ fun interface ImageSource {
  * Decodes the images of a scene's `files` map (`{id: {mimeType, dataURL}}`)
  * on first use.
  *
- * The FFI has no accessor for the files, so this reads them from the saved
- * scene: `SceneImages.fromSceneJson(doc.toJson(false))`. Raster formats
+ * Use [SceneImages.fromDocument] to read a document's files as they are
+ * needed, or [SceneImages.fromSceneJson] for a saved scene. Raster formats
  * BitmapFactory knows (PNG, JPEG, WebP, GIF first frame, ...) are decoded;
  * SVG images return null (Android has no SVG decoder), and the renderer
  * leaves their area empty.
@@ -29,6 +30,27 @@ class SceneImages(private val dataUrls: Map<String, String>) : ImageSource {
         decoded.getOrPut(fileId) { decode(dataUrls[fileId]) ?: none } as? Bitmap
 
     companion object {
+        /**
+         * The images of [doc]'s files, decoded from [ExcalidrawDocument.fileBytes]
+         * on first use. Files added later are found too; a file id's data never
+         * changes, so decoded bitmaps stay valid.
+         */
+        fun fromDocument(doc: ExcalidrawDocument): ImageSource {
+            val decoded = ConcurrentHashMap<String, Any>()
+            val none = Any()
+            return ImageSource { fileId ->
+                decoded.getOrPut(fileId) {
+                    val mime = doc.fileData(fileId)?.mimeType
+                    val bytes = doc.fileBytes(fileId)
+                    if (mime == null || mime.startsWith("image/svg") || bytes == null) {
+                        none
+                    } else {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: none
+                    }
+                } as? Bitmap
+            }
+        }
+
         fun fromSceneJson(sceneJson: String): SceneImages {
             val files = JSONObject(sceneJson).optJSONObject("files") ?: return SceneImages(emptyMap())
             val map = HashMap<String, String>()

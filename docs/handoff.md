@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, at commit `2417670`.
+Last updated: 2026-12-05. Item 5 (app state, files, PNG export) is done but **not yet committed**; it sits on top of `b7dbf18`.
 
 ## Where things stand
 
@@ -18,11 +18,13 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `c79fe8b` | Selection model, selection tool gestures, hit tests, transform handles, selection overlay |
 | `182e25c` | Drawing sessions: the shape, frame, sticky-note, freedraw, line and arrow tools |
 | `2417670` | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
+| (uncommitted) | App state and files from the FFI, PNG export with the scene embedded |
 
-Checks at that commit:
-- **Tests:** `cargo test --workspace` passes 623 tests and clippy is clean.
-- **Golden:** 145 cases and 1259 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
-- **Kotlin on the JVM:** 29/29 pass.
+Checks with item 5:
+- **Tests:** `cargo test --workspace` passes 635 tests and clippy is clean.
+- **Golden:** 146 cases and 1273 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
+- **Kotlin on the JVM:** 31/31 pass.
+- **Emulator:** `DeviceApiTest` and `PngExportTest` pass, 34/34.
 - **Acceptance (`SKIP_APP=1 acceptance/run.sh`):** exit 0.
 
 ## Decisions the user made
@@ -37,8 +39,8 @@ Checks at that commit:
   2. ~~Hit testing and a selection model~~ (done).
   3. ~~Drawing sessions~~ (done).
   4. ~~Point editing and binding~~ (done).
-  5. **Next:** files and appState access (`fileData(id)`, background, grid, name), then PNG export with the scene embedded (`embed::embed_scene_in_png` exists but is not exposed).
-  6. Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`).
+  5. ~~Files and appState access, PNG export with the scene embedded~~ (done).
+  6. **Next:** libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`).
   7. Display-list caching per element version. The display list takes about 85 ms on 2,000 elements, which caps dragging at about 10 fps.
 
 ## Selection (done): how it fits together
@@ -109,14 +111,33 @@ Checks at that commit:
   - The runner reproduces the double bump with a second `line_editor::drag_fixed_segment` call. The FFI does one.
   - Inside the editor, a box drag selects points only when it has Shift and starts on the edited line. A drag from empty canvas leaves the editor.
 
+## App state, files and PNG export (done): how they fit together
+
+- **App state (`crates/excalidraw-ffi/src/app_state.rs`):** each setter commits with the capture of the web action it mirrors:
+  - `setViewBackgroundColor` is `Immediately` (`actionChangeViewBackgroundColor`);
+  - `setName` is `Eventually` (`actionChangeProjectName`), so a rename joins the next undo step and is never one on its own;
+  - the grid setters are `Eventually`; history doesn't observe the grid keys, so they are never undone.
+  - `name` lives in `scene.app_state` but isn't saved (`cleanAppStateForExport`). The default `Untitled-<date>` of upstream's `getName()` is left to the app.
+  - `newEmpty()` now starts from `restore_app_state({})`, so a new file saves upstream's default app state.
+- **Files (`excalidraw-core/src/files.rs`, `excalidraw-ffi/src/files.rs`):** `BinaryFileData`, `generate_id_from_file` (SHA-1, implemented in the module), `get_data_url`, `data_url_to_bytes` and `add_missing_files`. In the FFI: `fileIds`, `fileData`, `fileBytes`, `addFile` and `addFiles` (which makes upstream's `triggerUpdate` random draw). Files are not in history; `toJson` keeps only the files of non-deleted image elements. `SceneImages.fromDocument(doc)` (Kotlin) decodes through `fileBytes`.
+- **PNG export (`render/export.rs`, `excalidraw-ffi/src/export.rs`):**
+  - `config_export_dimension` is split out of `export_to_svg`, and the SVG output is unchanged.
+  - `export_to_canvas` returns the pixel size (`max(1, round(exportWidth))`), the scale, the scroll offset, the painted background, the `clipToFrame` rectangle and the display list. The app paints it in that order (see the `CanvasExport` doc); `ExcalidrawPngExport.kt` does it on Android.
+  - `embedSceneInPng` embeds `serializeAsJSON(restoreElements(elements), appState, files, "local")`, as `exportToBlob` does.
+- **Golden:** `history-app-state-actions` replays the actions' captures in the store. The recorded app state holds only the observed keys, so it shows that the grid never enters history, not that it survives undo.
+- **Deviations:**
+  - The pixels come from the app: there is no rasterizer in the core.
+  - SVG files are stored as given; upstream rewrites them through `normalizeSVG`.
+  - `setGridSize` normalizes to 1-100; upstream's `updateScene` stores any value.
+  - Export is always the whole scene. There is no "only selected", as with `exportSvg`.
+- **Not done:** inserting an image as the web does (`insertImage`: a placeholder element, then the size from the decoded image). The app calls `addFile` and then `createElement("image", {fileId, width, height})`.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
 
 - **API gaps found by the Android and acceptance tests:**
-  - image data is only reachable through `toJson()`;
-  - no `.excalidraw.png` writer;
-  - images can only be added through `paste`;
+  - adding an image takes two calls (`addFile`, then `createElement("image")`), and the app works out the image's size;
   - `createElement("frame")` doesn't adopt the elements under it, which upstream's new-frame flow does through `add_elements_in_new_frame` in `actions/frame.rs`;
   - frame names aren't in the display list;
   - `toObsidianMarkdown` has no Kotlin default argument;
@@ -161,6 +182,8 @@ acceptance/run.sh                # ~10 min: also the real excalidraw-app with Pl
   - When seeds or nonces drift, find upstream's draws rather than guess. Temporarily wrap `randomInteger` in `packages/common/src/random.ts` to log a stack trace per draw, run a copy of the app harness into a scratch `GOLDEN_DIR`, and compare the sequence step by step. Restore `random.ts` afterwards. The harness re-runs each case, so draws logged after a case's last op belong to the re-run.
   - The TypeScript diagnostics the IDE reports in `generate.test.ts` and `upstream.test.ts` are noise: those files are type-checked inside the upstream tree.
 - **Long ports:** a fork with a large brief hit its 200-turn limit mid-refactor and left the tests uncompiled. Resuming it with SendMessage kept its context. Split work this size into stages, and ask for a compiling state before the limit.
+  - Item 5's three-stage fork also hit its limit, but every stage compiled, so only the review and the device test were left.
+  - Broad Explore questions ("describe X, Y and Z") ran out of turns with no answer. Ask one narrow question per agent, or grep upstream yourself when the files are known.
 - **UniFFI:**
   - Error fields can't be named `message`, because it clashes with Kotlin's `Throwable.message`. Ours use `reason`.
   - Foreign callbacks that throw panic in Rust, so the document's mutex recovers from poisoning.

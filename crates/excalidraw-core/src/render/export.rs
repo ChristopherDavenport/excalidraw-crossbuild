@@ -1,11 +1,14 @@
-//! SVG export: `exportScene({ type: "svg" })` → `exportToSvg` and
-//! `configExportDimension` (`packages/excalidraw/scene/export.ts`).
+//! Image export (`packages/excalidraw/scene/export.ts`): the shared
+//! `configExportDimension`, SVG (`exportScene({ type: "svg" })` →
+//! `exportToSvg`), and PNG (`exportToCanvas`, and the scene `exportToBlob`
+//! embeds), with the pixels painted and encoded by the host.
 
 use std::collections::HashMap;
 
 use serde_json::Value;
 
 use super::color::{apply_dark_mode_filter, remove_dark_mode_filter};
+use super::display_list::{build_display_list, DisplayList, DisplayListConfig};
 use super::static_svg::{frame_style, FrameRendering, SvgRenderConfig, SvgRenderContext};
 use super::svg::SvgDocument;
 use crate::actions::frame::{get_frame_like_elements, get_root_elements};
@@ -346,25 +349,52 @@ impl SvgExport {
     }
 }
 
-/// `exportScene({ type: "svg", data: { elements, appState, files }, config })`
-/// (`exportToSvg` in `export.ts`).
+/// What `configExportDimension` returns (`export.ts`): the restored
+/// elements, what is drawn, and the export's geometry.
+#[derive(Clone, Debug)]
+pub struct ExportDimensions {
+    /// The restored, non-deleted elements (what `embedScene` embeds).
+    pub elements: Vec<Element>,
+    /// `elementsForRender`: `elements` with frame labels added, or the
+    /// elements overlapping the exported frame.
+    pub elements_for_render: Vec<Element>,
+    /// `restoreAppState(cleanAppStateForExport(data.appState))`, reduced to
+    /// the exported keys.
+    pub app_state: JsonMap,
+    /// `normalizedPadding`: the padding in scene units.
+    pub normalized_padding: f64,
+    /// `contentWidth`, `contentHeight`.
+    pub content_width: f64,
+    pub content_height: f64,
+    /// `exportWidth`, `exportHeight`: the output size in pixels (unrounded).
+    pub export_width: f64,
+    pub export_height: f64,
+    /// `exportScale`: pixels per scene unit.
+    pub export_scale: f64,
+    /// The scene point at the content's top-left corner, before padding.
+    pub x: f64,
+    pub y: f64,
+    pub frame_rendering: FrameRendering,
+    /// `backgroundColor`: the color the scene is rendered against (also
+    /// when it isn't painted).
+    pub background_color: String,
+    /// `paintedBackgroundColor`: `"transparent"` when none is painted.
+    pub painted_background_color: String,
+    /// `theme === "dark"`.
+    pub dark: bool,
+}
+
+/// `configExportDimension({ data, config })` (`export.ts`).
 ///
 /// `elements` are restored first (upstream's `restoreElements(elements, null,
 /// { deleteInvisibleElements: true })`); deleted ones are skipped.
-///
-/// DEVIATION: fonts are never inlined (upstream's `skipInliningFonts: true`
-/// output): the `<style class="style-fonts">` element has no `@font-face`
-/// rules. Embedded scenes are compressed with zlib rather than pako, so the
-/// base64 differs while the decoded scene is the same.
-pub fn export_to_svg(
+pub fn config_export_dimension(
     elements: &[Value],
     app_state: &JsonMap,
-    files: &JsonMap,
     config: &ExportConfig,
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
-) -> SvgExport {
-    // ------------------------------------------------- configExportDimension
+) -> ExportDimensions {
     let restored = restore_elements(
         elements,
         None,
@@ -556,6 +586,60 @@ pub fn export_to_svg(
     let export_width = width + cfg_padding * 2.0 * scale;
     let export_height = height + cfg_padding * 2.0 * scale;
 
+    ExportDimensions {
+        elements,
+        elements_for_render,
+        app_state,
+        normalized_padding,
+        content_width: width,
+        content_height: height,
+        export_width,
+        export_height,
+        export_scale,
+        x,
+        y,
+        frame_rendering,
+        background_color,
+        painted_background_color,
+        dark,
+    }
+}
+
+/// `exportScene({ type: "svg", data: { elements, appState, files }, config })`
+/// (`exportToSvg` in `export.ts`).
+///
+/// `elements` are restored first (see [`config_export_dimension`]).
+///
+/// DEVIATION: fonts are never inlined (upstream's `skipInliningFonts: true`
+/// output): the `<style class="style-fonts">` element has no `@font-face`
+/// rules. Embedded scenes are compressed with zlib rather than pako, so the
+/// base64 differs while the decoded scene is the same.
+pub fn export_to_svg(
+    elements: &[Value],
+    app_state: &JsonMap,
+    files: &JsonMap,
+    config: &ExportConfig,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) -> SvgExport {
+    let ExportDimensions {
+        elements,
+        elements_for_render,
+        app_state,
+        normalized_padding,
+        export_width,
+        export_height,
+        export_scale,
+        x,
+        y,
+        frame_rendering,
+        background_color,
+        painted_background_color,
+        dark,
+        ..
+    } = config_export_dimension(elements, app_state, config, m, env);
+    let exporting_frame = config.exporting_frame.as_ref();
+
     // ----------------------------------------------------------- exportToSvg
     let offset_x = -(x - normalized_padding);
     let offset_y = -(y - normalized_padding);
@@ -722,5 +806,307 @@ fn append_metadata_payload(doc: &mut SvgDocument, metadata: super::svg::NodeId, 
             doc.append(metadata, t);
             rest = &rest[end..];
         }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// exportToCanvas, exportToBlob
+// -----------------------------------------------------------------------------
+
+/// What `exportToCanvas` draws, for the host to paint into a bitmap of
+/// `width` × `height` pixels.
+///
+/// DEVIATION: upstream draws into an HTML canvas and encodes it; here the
+/// host paints the display list (as for the editor's canvas) and encodes the
+/// PNG, then may embed the scene with [`embed_scene_in_exported_png`].
+///
+/// To paint, as upstream's `renderStaticScene` (`renderer/staticScene.ts`)
+/// does with `isExporting`:
+/// 1. scale the bitmap's context by `scale` (`bootstrapCanvas`);
+/// 2. fill `(0, 0, width / scale, height / scale)` with `background`, if
+///    any (otherwise leave the bitmap transparent);
+/// 3. translate by `(scroll_x, scroll_y)`, so that a scene point `p` lands
+///    on pixel `(p + scroll) * scale` (upstream adds the scroll to each
+///    element's position);
+/// 4. clip to `clip` (scene coordinates, axis-aligned even when the frame is
+///    rotated, as upstream's `context.rect`), if any;
+/// 5. draw `display_list.items`.
+#[derive(Clone, Debug)]
+pub struct CanvasExport {
+    /// `canvas.width`: `max(1, round(exportWidth))`.
+    pub width: u32,
+    /// `canvas.height`: `max(1, round(exportHeight))`.
+    pub height: u32,
+    /// `exportScale`: pixels per scene unit.
+    pub scale: f64,
+    /// `appState.scrollX` of the export: `-x + normalizedPadding`.
+    pub scroll_x: f64,
+    /// `appState.scrollY` of the export: `-y + normalizedPadding`.
+    pub scroll_y: f64,
+    /// The painted background (dark-mode filtered), `None` for a transparent
+    /// export (`canvasBackgroundColor: false`, or a scene background of
+    /// `"transparent"`).
+    pub background: Option<String>,
+    /// `renderConfig.clipToFrame` when exporting a frame: `[x, y, width,
+    /// height]` of the frame in scene coordinates.
+    pub clip: Option<[f64; 4]>,
+    /// `elementsForRender` as drawing commands in scene coordinates. Its
+    /// `background_color` is the color the scene is rendered against, which
+    /// is not painted when `background` is `None`.
+    pub display_list: DisplayList,
+}
+
+/// `exportScene({ type: "canvas", data: { elements, appState, files },
+/// config })` (`exportToCanvas` in `export.ts`).
+///
+/// `elements` are restored first (see [`config_export_dimension`]). Images
+/// are drawn from the scene's files by the host, so no files are taken.
+pub fn export_to_canvas(
+    elements: &[Value],
+    app_state: &JsonMap,
+    config: &ExportConfig,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) -> CanvasExport {
+    let ExportDimensions {
+        elements_for_render,
+        normalized_padding,
+        export_width,
+        export_height,
+        export_scale,
+        x,
+        y,
+        frame_rendering,
+        background_color,
+        painted_background_color,
+        dark,
+        ..
+    } = config_export_dimension(elements, app_state, config, m, env);
+
+    // round rather than letting the canvas truncate
+    let pixels = |v: f64| jsmath::max(1.0, jsmath::round(v)) as u32;
+    let width = pixels(export_width);
+    let height = pixels(export_height);
+
+    let display_config = DisplayListConfig {
+        dark,
+        canvas_background_color: background_color.clone(),
+        frame_rendering,
+        is_exporting: true,
+        // empty disables embeddable rendering
+        embeds_validation_status: Some(HashMap::new()),
+        now_ms: config.now_ms,
+        utc_offset_minutes: config.utc_offset_minutes,
+    };
+    let display_list = build_display_list(
+        &elements_for_render,
+        &background_color,
+        &display_config,
+        m,
+        env,
+    );
+    // `bootstrapCanvas` paints `viewBackgroundColor: paintedBackgroundColor`
+    // unless it is "transparent"
+    let background = (painted_background_color != "transparent")
+        .then(|| apply_dark_mode_filter(&painted_background_color, dark));
+    let clip = config
+        .exporting_frame
+        .as_ref()
+        .map(|f| [f.x, f.y, f.width, f.height]);
+
+    CanvasExport {
+        width,
+        height,
+        scale: export_scale,
+        scroll_x: -x + normalized_padding,
+        scroll_y: -y + normalized_padding,
+        background,
+        clip,
+        display_list,
+    }
+}
+
+/// The scene JSON `exportToBlob` (`export.ts`) embeds in a PNG with
+/// `embedScene`: `serializeAsJSON(restoreElements(data.elements, null),
+/// data.appState ?? {}, data.files || {}, "local")`. `source` is the
+/// `source` field (`window.location.origin` upstream).
+///
+/// Unlike the SVG export, the app state is not restored: only the exported
+/// keys present in `app_state` are kept (`cleanAppStateForExport`), and
+/// deleted elements passed in are kept.
+pub fn png_embedded_scene_json(
+    elements: &[Value],
+    app_state: &JsonMap,
+    files: &JsonMap,
+    source: Option<String>,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) -> String {
+    let elements = restore_elements(
+        elements,
+        None,
+        RestoreOptions {
+            refresh_dimensions: false,
+            repair_bindings: false,
+            delete_invisible_elements: false,
+        },
+        m,
+        env,
+    );
+    let scene = Scene {
+        elements,
+        app_state: app_state.clone(),
+        files: files.clone(),
+        source,
+    };
+    // `serializeAsJSON` keeps the elements it is given, deleted or not
+    scene.to_json_string(true)
+}
+
+/// The `embedScene` step of `exportToBlob({ type: "png" })` (`export.ts`):
+/// `encodePngMetadata` (`data/image.ts`) of [`png_embedded_scene_json`]
+/// into `png`, the host's encoding of a [`CanvasExport`].
+pub fn embed_scene_in_exported_png(
+    png: &[u8],
+    elements: &[Value],
+    app_state: &JsonMap,
+    files: &JsonMap,
+    source: Option<String>,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) -> crate::embed::Result<Vec<u8>> {
+    let json = png_embedded_scene_json(elements, app_state, files, source, m, env);
+    crate::embed::encode_png_metadata(png, &json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::embed::{
+        decode_png_metadata, decode_svg_base64_payload, encode_png_chunks, PngChunk,
+    };
+    use crate::env::DeterministicEnv;
+    use crate::text::measurements::TestMeasurer;
+
+    fn golden(dir: &str, name: &str) -> Value {
+        let path = format!(
+            "{}/../../golden/{dir}/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn attr(svg: &str, name: &str) -> f64 {
+        let open = &svg[..svg.find('>').unwrap()];
+        let key = format!(" {name}=\"");
+        let start = open.find(&key).unwrap() + key.len();
+        let end = start + open[start..].find('"').unwrap();
+        open[start..end].parse().unwrap()
+    }
+
+    /// The canvas is upstream's SVG export size, rounded, for every
+    /// `exportToSvg` step of the golden render cases with export options.
+    #[test]
+    fn canvas_size_is_the_rounded_svg_size() {
+        let mut checked = 0;
+        for case in ["render-export-options", "render-frames", "render-basic"] {
+            let input = golden("cases", case);
+            let ops = input["ops"].as_array().unwrap();
+            let steps = golden("expected", case)["steps"]
+                .as_array()
+                .unwrap()
+                .clone();
+            let elements = input["input"]["elements"].as_array().unwrap();
+            let app_state = input["input"]["appState"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            for (op, step) in ops.iter().zip(&steps) {
+                if op["op"] != "exportToSvg" || op.get("exportingFrameId").is_some() {
+                    continue;
+                }
+                let Some(svg) = step["svg"].as_str() else {
+                    continue;
+                };
+                let mut config = ExportConfig::default();
+                if let Some(c) = op["config"].as_object() {
+                    config.apply_json(c);
+                }
+                let canvas = export_to_canvas(
+                    elements,
+                    &app_state,
+                    &config,
+                    &TestMeasurer::new(),
+                    &mut DeterministicEnv::new(1),
+                );
+                let (w, h) = (attr(svg, "width"), attr(svg, "height"));
+                assert_eq!(
+                    (canvas.width, canvas.height),
+                    (w.round().max(1.0) as u32, h.round().max(1.0) as u32),
+                    "{case}: {op}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked >= 10, "only {checked} steps checked");
+    }
+
+    fn minimal_png() -> Vec<u8> {
+        // a 1×1 PNG's IHDR and IEND; the pixels don't matter here
+        let ihdr = [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0];
+        encode_png_chunks(&[
+            PngChunk {
+                name: *b"IHDR",
+                data: ihdr.to_vec(),
+            },
+            PngChunk {
+                name: *b"IEND",
+                data: Vec::new(),
+            },
+        ])
+    }
+
+    /// For a restored scene, the PNG embeds what the SVG export embeds.
+    #[test]
+    fn png_embeds_the_scene_the_svg_embeds() {
+        let input = golden("cases", "render-export-options");
+        let elements = input["input"]["elements"].as_array().unwrap();
+        let app_state = crate::restore::restore_app_state(
+            &input["input"]["appState"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        );
+        let files = JsonMap::new();
+        let config = ExportConfig {
+            embed_scene: true,
+            source: Some("https://example.com".into()),
+            ..ExportConfig::default()
+        };
+        let svg = export_to_svg(
+            elements,
+            &app_state,
+            &files,
+            &config,
+            &TestMeasurer::new(),
+            &mut DeterministicEnv::new(1),
+        )
+        .to_svg_string();
+        let png = embed_scene_in_exported_png(
+            &minimal_png(),
+            elements,
+            &app_state,
+            &files,
+            config.source.clone(),
+            &TestMeasurer::new(),
+            &mut DeterministicEnv::new(1),
+        )
+        .unwrap();
+        let from_svg: Value =
+            serde_json::from_str(&decode_svg_base64_payload(&svg).unwrap()).unwrap();
+        let from_png: Value = serde_json::from_str(&decode_png_metadata(&png).unwrap()).unwrap();
+        assert_eq!(from_png, from_svg);
+        assert_eq!(from_png["source"], "https://example.com");
+        assert!(!from_png["elements"].as_array().unwrap().is_empty());
     }
 }

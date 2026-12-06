@@ -71,7 +71,7 @@ class SceneView(
 ) : View(context) {
     private val renderer = ExcalidrawCanvasRenderer(
         ExcalidrawFonts(context.cacheDir),
-        SceneImages.fromSceneJson(doc.toJson(false)),
+        SceneImages.fromDocument(doc),
     )
     private var list: DisplayList = doc.displayList(false)
     private val view = Matrix()

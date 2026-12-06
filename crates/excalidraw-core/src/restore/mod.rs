@@ -26,7 +26,10 @@ use serde_json::Value;
 
 pub use crate::geometry::binding::normalize_fixed_point;
 pub use crate::reconcile::bump_element_versions;
-pub use app_state::{clean_app_state_for_export, restore_app_state};
+pub use app_state::{
+    clean_app_state_for_export, get_normalized_grid_size, get_normalized_grid_step,
+    restore_app_state, DEFAULT_GRID_SIZE, DEFAULT_GRID_STEP, DEFAULT_VIEW_BACKGROUND_COLOR,
+};
 pub use element::{normalize_fixed_point_value, MAX_LINEAR_PX};
 pub use link::{normalize_link, sanitize_url};
 

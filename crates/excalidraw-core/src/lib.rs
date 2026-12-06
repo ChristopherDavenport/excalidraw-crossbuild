@@ -11,6 +11,7 @@
 //! - [`rough`]: port of the roughjs generator (needed for linear-element bounds).
 //! - [`restore`]: normalization of files from the wild (`data/restore.ts`).
 //! - [`embed`]: scenes embedded in `.excalidraw.png` / `.excalidraw.svg`.
+//! - [`files`]: the scene's binary files: ids, data URLs, adding files (`data/blob.ts`).
 //! - [`history`]: the store, deltas and undo/redo (`packages/history`).
 //! - [`render`]: element shapes, a display list for native renderers, SVG export.
 //! - [`obsidian`]: `.excalidraw.md` drawings of the Obsidian Excalidraw plugin.
@@ -19,6 +20,7 @@
 pub mod actions;
 pub mod embed;
 pub mod env;
+pub mod files;
 pub mod fractional_index;
 pub mod geometry;
 pub mod history;

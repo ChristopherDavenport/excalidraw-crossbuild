@@ -6,7 +6,7 @@ A Rust library that reads, edits and writes [Excalidraw](https://excalidraw.com)
 
 ## Status
 
-Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering and SVG export, bundled fonts for text measurement, Obsidian `.excalidraw.md` files, undo/redo, and the selection with the selection tool's gestures.
+Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering with SVG and PNG export, bundled fonts for text measurement, Obsidian `.excalidraw.md` files, undo/redo, the selection with the selection tool's gestures, drawing tools, point editing and binding, and access to the app state and image files.
 
 | Area | Ported from upstream | Verified by |
 |---|---|---|
@@ -23,6 +23,8 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 | Elbow arrows (routing, fixed segments) | `elbowArrow.ts` | 8 golden cases (70 steps), ported tests |
 | Frame membership, freedraw hit-testing | `frame.ts`, `collision.ts`, `App.tsx` pointer-up logic | 6 golden cases (83 steps), 34 ported tests |
 | Shapes, display list, SVG export | `shape.ts`, `renderElement.ts`, `staticSvgScene.ts`, `scene/export.ts`, perfect-freehand | 17 golden cases: SVG identical byte for byte |
+| PNG export (layout; the app paints and encodes), scene embedded in the PNG | `exportToCanvas`, `exportToBlob` (`scene/export.ts`) | canvas size against the golden SVG exports, PNG round trips on the JVM and an emulator |
+| App state (background, name, grid) and files | `actionCanvas.tsx`, `actionExport.tsx`, `actionToggleGridMode.tsx`, `App.addFiles`, `data/blob.ts` | 1 golden history case (14 steps), FFI tests |
 | Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
 | Undo/redo, change capture for sync | `packages/history` (`store.ts`, `delta.ts`, `history.ts`), `actionHistory.tsx` | 21 golden cases (193 steps: elements, both stacks, emitted increments), 19 ported tests |
 | Selection, hit testing, tap/drag/box-select/double-tap gestures, transform handles, selection overlay | `App.selection.ts`, `App.selectionTool.ts`, `selection.ts`, `transformHandles.ts`, `resizeTest.ts`, `interactiveScene.ts` | 7 golden cases driving the real editor (184 steps), 1 golden case of handle geometry, 51 ported tests |
@@ -96,11 +98,14 @@ Other operations:
 - `copy` / `paste` (in the web clipboard format);
 - `bindArrow` / `unbindArrow`, `unbindText`;
 - `reconcile` (merge another copy of the scene; never undoable);
-- `canUndo` / `canRedo`, `clearHistory`, `setViewBackgroundColor` (undoable);
+- `canUndo` / `canRedo`, `clearHistory`;
+- app state, with the web app's undo behaviour: `viewBackgroundColor` / `setViewBackgroundColor` (an undo step), `name` / `setName` (joins the next undo step; not saved in the file), `grid` / `setGridModeEnabled` / `setGridStep` / `setGridSize` (not undoable; normalized to 1-100);
+- files (images): `fileIds`, `fileData` (`BinaryFileData`: mime type, data URL, timestamps), `fileBytes` (decoded), `addFile` (id = SHA-1 of the bytes, as the web app's), `addFiles`; reference a file from `createElement("image", {"fileId": ...})`. Files aren't undoable, and saving keeps only the files that elements use;
 - `enableIncrements` / `takeIncrements` (each change as upstream's store increments, for sync);
 - `updateElement` (a raw `scene.mutateElement`; elbow arrows are re-routed; joins the next undo step unless given an `UndoCapture`);
 - `toObsidianMarkdown` (saves an opened `.excalidraw.md` with its notes and frontmatter intact);
-- `displayList` (what to draw, for Canvas / CoreGraphics) and `exportSvg`.
+- `displayList` (what to draw, for Canvas / CoreGraphics) and `exportSvg`;
+- PNG export: `exportCanvas` (the bitmap size, scale, offset, background and display list of excalidraw.com's PNG export) and `embedSceneInPng` (turns the app's PNG into an `.excalidraw.png`). On Android, `ExcalidrawPngExport.export(doc, fonts, configJson, embedScene = true)` does both.
 
 Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`. To build for devices:
 - `scripts/build-android.sh`: `.so` files for each ABI plus Kotlin, using cargo-ndk;
@@ -108,7 +113,7 @@ Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindi
 
 ## Verification
 
-`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 132 scripted cases (888 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
+`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 146 scripted cases (1,273 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
 
 That works because randomness and time are injected (`env::DeterministicEnv` mirrors upstream's test mode exactly), and because trigonometry uses a port of V8's math (`rough::jsmath`). The standard library's `sin`/`cos` differ from V8's in the last bit on a few percent of inputs.
 

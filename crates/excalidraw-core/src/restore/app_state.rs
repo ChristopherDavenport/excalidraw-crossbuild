@@ -34,6 +34,16 @@ fn normalized_grid(v: f64) -> f64 {
     jsmath::min(jsmath::max(jsmath::round(v), 1.0), 100.0)
 }
 
+/// `getNormalizedGridSize` (`scene/normalize.ts`): rounded, within 1..=100.
+pub fn get_normalized_grid_size(grid_size: f64) -> f64 {
+    normalized_grid(grid_size)
+}
+
+/// `getNormalizedGridStep` (`scene/normalize.ts`): rounded, within 1..=100.
+pub fn get_normalized_grid_step(grid_step: f64) -> f64 {
+    normalized_grid(grid_step)
+}
+
 /// `cleanAppStateForExport(restoreAppState({...cleanAppStateForExport(app_state)}, null))`,
 /// as file loading (`loadSceneOrLibraryFromBlob`, `data/blob.ts`) computes
 /// it: grid size and step are normalized, the other exported keys are kept

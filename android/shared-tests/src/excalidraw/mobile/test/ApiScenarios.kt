@@ -29,6 +29,7 @@ import uniffi.excalidraw_ffi.ArrowEnd
 import uniffi.excalidraw_ffi.DrawPrimitive
 import uniffi.excalidraw_ffi.ExcalidrawDocument
 import uniffi.excalidraw_ffi.ExcalidrawException
+import uniffi.excalidraw_ffi.GridSettings
 import uniffi.excalidraw_ffi.HistoryListener
 import uniffi.excalidraw_ffi.PathCommand
 import uniffi.excalidraw_ffi.PointerAction
@@ -799,5 +800,66 @@ abstract class ApiScenarios {
         val arr = json(doc.elementsJson(false)).jsonArray
         assertEquals("diamond", arr[0].jsonObject.getValue("type").jsonPrimitive.content)
         assertEquals(1.0, arr[0].jsonObject.getValue("x").jsonPrimitive.doubleOrNull)
+    }
+
+    // app_state_files.rs
+
+    @Test
+    fun appStateBackgroundNameAndGrid() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        assertEquals("#ffffff", doc.viewBackgroundColor())
+        assertNull(doc.name())
+        assertEquals(GridSettings(20.0, 5.0, false), doc.grid())
+
+        doc.setGridModeEnabled(true)
+        assertEquals(13.0, doc.setGridStep(12.6), 0.0)
+        assertEquals(100.0, doc.setGridSize(500.0), 0.0)
+        assertFalse("the grid is not undoable", doc.canUndo())
+        assertEquals(GridSettings(100.0, 13.0, true), doc.grid())
+
+        doc.setViewBackgroundColor("#ffc9c9")
+        assertTrue(doc.undo())
+        assertEquals("#ffffff", doc.viewBackgroundColor())
+        assertTrue(doc.redo())
+
+        // a rename joins the next undo step
+        doc.setName("plan")
+        doc.createElement("rectangle", """{"x":0,"y":0,"width":10,"height":10}""")
+        assertTrue(doc.undo())
+        assertNull(doc.name())
+        assertEquals("#ffc9c9", doc.viewBackgroundColor())
+        assertTrue(doc.redo())
+        assertEquals("plan", doc.name())
+
+        val appState = json(doc.toJson(false)).jsonObject.getValue("appState").jsonObject
+        assertFalse("name is not saved", appState.containsKey("name"))
+        assertEquals(true, appState.getValue("gridModeEnabled").jsonPrimitive.content.toBoolean())
+        val reopened = ExcalidrawDocument.open(doc.toJson(false).toByteArray(), Mono())
+        assertEquals(doc.grid(), reopened.grid())
+    }
+
+    @Test
+    fun filesAddReadAndSave() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val png = fixture("smiley_embedded_v2.png")
+        val id = doc.addFile("image/png", png)
+        assertEquals(40, id.length)
+        assertEquals(listOf(id), doc.fileIds())
+        val data = doc.fileData(id) ?: error("no file")
+        assertEquals("image/png", data.mimeType)
+        assertTrue(data.dataUrl.startsWith("data:image/png;base64,"))
+        assertTrue(png.contentEquals(doc.fileBytes(id)))
+        assertNull(doc.fileData("missing"))
+        assertFalse(doc.canUndo())
+        // an existing id is kept
+        assertEquals(id, doc.addFile("image/jpeg", byteArrayOf(1, 2, 3), id))
+        assertEquals("image/png", doc.fileData(id)?.mimeType)
+        assertEquals(listOf("other"), doc.addFiles(listOf(data, data.copy(id = "other", version = 2L))))
+
+        doc.createElement("image", """{"x":0,"y":0,"width":10,"height":10,"fileId":"$id"}""")
+        val files = json(doc.toJson(false)).jsonObject.getValue("files").jsonObject
+        assertEquals(setOf(id), files.keys)
+        val reopened = ExcalidrawDocument.open(doc.toJson(false).toByteArray(), Mono())
+        assertTrue(png.contentEquals(reopened.fileBytes(id)))
     }
 }

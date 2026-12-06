@@ -26,4 +26,8 @@ pub mod svg;
 pub use display_list::{
     build_display_list, DisplayItem, DisplayList, DisplayListConfig, Primitive,
 };
-pub use export::{export_to_svg, CanvasBackground, ExportConfig, SvgExport};
+pub use export::{
+    config_export_dimension, embed_scene_in_exported_png, export_to_canvas, export_to_svg,
+    png_embedded_scene_json, CanvasBackground, CanvasExport, ExportConfig, ExportDimensions,
+    SvgExport,
+};

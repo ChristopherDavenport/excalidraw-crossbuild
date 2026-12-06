@@ -65,12 +65,18 @@ use serde_json::Value;
 
 uniffi::setup_scaffolding!();
 
+mod app_state;
 mod drawing;
+mod export;
+mod files;
 mod line_editor;
 mod render;
 mod selection;
 
+pub use app_state::GridSettings;
 pub use drawing::{ActiveTool, PointerUp, Tool};
+pub use export::CanvasExport;
+pub use files::BinaryFileData;
 
 pub use render::{
     path_to_svg, ClipRect, DisplayItem, DisplayList, DrawFill, DrawPrimitive, DrawStroke, FillRule,
@@ -710,8 +716,13 @@ impl ExcalidrawDocument {
     /// unless `measurer` is given.
     #[uniffi::constructor(default(measurer = None))]
     pub fn new_empty(measurer: Option<Arc<dyn TextMeasurer>>) -> Self {
+        // a new editor's app state, as `getDefaultAppState` gives it
+        let scene = Scene {
+            app_state: excalidraw_core::restore::restore_app_state(&Default::default()),
+            ..Scene::default()
+        };
         Self::with_scene(
-            Scene::default(),
+            scene,
             Box::new(SystemEnv::default()),
             Measurer::new(measurer),
         )
