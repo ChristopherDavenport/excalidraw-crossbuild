@@ -1,6 +1,8 @@
 # excalidraw-mobile
 
-A Rust library for reading, normalizing, editing and writing Excalidraw scenes the way the official JS library does. It is exposed to Kotlin and Swift through UniFFI. See `docs/format-spec.md` for the format and edit semantics, and `docs/prior-art.md` for why we built our own.
+A Rust library for reading, normalizing, editing and writing Excalidraw scenes the way the official JS library does. It is exposed to Kotlin and Swift through UniFFI.
+
+**Picking up the work: read `docs/handoff.md` first.** It has the current state, the user's decisions, the roadmap with the next item, and lessons learned. See `docs/format-spec.md` for the format and edit semantics, and `docs/prior-art.md` for why we built our own.
 
 ## Layout
 
@@ -11,6 +13,7 @@ A Rust library for reading, normalizing, editing and writing Excalidraw scenes t
 - `crates/excalidraw-fonts`: bundled Excalidraw fonts and `FontMeasurer`, verified against real browsers (`tests/browser/`).
 - `crates/excalidraw-ffi`: UniFFI bindings (`ExcalidrawDocument`). `scripts/gen-bindings.sh` generates Kotlin and Swift; `scripts/build-{android,ios}.sh` package them.
 - `golden/`: harness that runs the official JS packages to produce expected outputs. Rust tests compare against them.
+- `android/`: Kotlin tests (JVM and emulator), a Canvas renderer and a sample app. `acceptance/`: our files through upstream and the real excalidraw-app, and back.
 - `docs/`: specification and research.
 
 ## Porting rules
@@ -28,6 +31,7 @@ A Rust library for reading, normalizing, editing and writing Excalidraw scenes t
 ## Commands
 
 - `cargo test --workspace`
-- `cargo fmt`
-- `cargo clippy -p excalidraw-core --all-targets`
-- Golden harness: see `golden/README.md`.
+- `cargo fmt --all`
+- `cargo clippy --workspace --all-targets`
+- Golden harness: see `golden/README.md`. Acceptance: `acceptance/README.md`. Android: `android/README.md`.
+- New ported sources need an entry in `THIRD_PARTY_NOTICES.md`.

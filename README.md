@@ -23,7 +23,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 | Elbow arrows (routing, fixed segments) | `elbowArrow.ts` | 8 golden cases (70 steps), ported tests |
 | Frame membership, freedraw hit-testing | `frame.ts`, `collision.ts`, `App.tsx` pointer-up logic | 6 golden cases (83 steps), 34 ported tests |
 | Shapes, display list, SVG export | `shape.ts`, `renderElement.ts`, `staticSvgScene.ts`, `scene/export.ts`, perfect-freehand | 17 golden cases: SVG identical byte for byte |
-| Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | 11,580 widths measured in real browsers: 99.97% exact in Chromium, 99.99% in WebKit |
+| Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
 | Undo/redo, change capture for sync | `packages/history` (`store.ts`, `delta.ts`, `history.ts`), `actionHistory.tsx` | 21 golden cases (193 steps: elements, both stacks, emitted increments), 19 ported tests |
 | Obsidian `.excalidraw.md` | the plugin's file format (no plugin code; it is AGPL) | 29 real vault files round-trip byte for byte; lz-string against the JS package |
 
@@ -44,8 +44,8 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Undo/redo:**
   - the document has no selection, so undo doesn't restore one (upstream's history records selection changes too);
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
-- **Packaging:** `scripts/build-android.sh` and `scripts/build-ios.sh` exist but haven't been run yet (they need the NDK and a Mac). The bindings generate but haven't been compiled in a Kotlin or Swift project.
-- **Licences:** `excalidraw-fonts` bundles Liberation Sans 1.05 (GPL-2 with font exception) as upstream does. See `crates/excalidraw-fonts/README.md` before shipping an app.
+- **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). iOS is untested: `scripts/build-ios.sh` needs a Mac.
+- **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
 
 ## Using it from Kotlin or Swift
 
