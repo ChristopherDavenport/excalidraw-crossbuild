@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, after commit `040b58a` (item 6 not yet committed).
+Last updated: 2026-12-06, at commit `41664a5`.
 
 ## Where things stand
 
@@ -19,9 +19,9 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `182e25c` | Drawing sessions: the shape, frame, sticky-note, freedraw, line and arrow tools |
 | `2417670` | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
 | `b3a4662` | App state and files from the FFI, PNG export with the scene embedded |
-| (next) | Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`) |
+| `41664a5` | Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`) |
 
-Checks on the item 6 working tree:
+Checks at that commit:
 - **Tests:** `cargo test --workspace` passes 672 tests and clippy is clean.
 - **Golden:** 197 cases and 1373 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
 - **Kotlin on the JVM:** 39/39 pass (`JvmLibraryTest` is new; it runs on the JVM only, not on the emulator).
