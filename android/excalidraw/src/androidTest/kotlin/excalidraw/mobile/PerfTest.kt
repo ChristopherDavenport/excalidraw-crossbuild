@@ -25,6 +25,11 @@ import kotlin.math.sin
  * scene (~2,000 mixed elements with text and freedraw). Reports medians of
  * [RUNS] runs after a warm-up (the drag steps: medians over every step of
  * those runs); writes render-compare/perf.json and perf.txt.
+ *
+ * Two drags of e10: one viewed at zoom 1 through a 2048 px window (where
+ * viewport culling keeps the list short), and one with the whole scene in
+ * view, through a [DisplayListMirror] and [ExcalidrawCanvasRenderer.drawCached],
+ * compared with the whole `displayList` drawn directly.
  */
 @RunWith(AndroidJUnit4::class)
 class PerfTest {
@@ -106,6 +111,9 @@ class PerfTest {
         var primitives = 0
         var commands = 0
         var viewportItems = 0
+        val zoomedOutChanged = mutableListOf<Int>()
+        var zoomedOutItems = 0
+        var pictures = 0
         repeat(RUNS + 1) { run ->
             lateinit var doc: ExcalidrawDocument
             val tOpen = time { doc = ExcalidrawDocument.open(bytes) }
@@ -178,16 +186,80 @@ class PerfTest {
             doc.pointerUp(px, py, NO_MODIFIERS)
             val moved = JSONObject(doc.elementJson("e10")!!).getDouble("x") - x0
             assertEquals(DRAG_STEPS * DRAG_STEP_PX, moved, 1e-9)
+
+            // The same drag with the whole scene in view, drawn as "render
+            // whole scene 2048px": culling leaves every item in the list, so
+            // this is where the session (only the changed items cross the
+            // FFI) and the picture cache (unchanged items replayed) count.
+            // "session.update" includes DisplayListMirror.apply. It runs
+            // before the comparison's displayList, so it is the one that
+            // regenerates the dragged element's shape.
+            val session = doc.displayListSession(false)
+            val mirror = DisplayListMirror()
+            val cached = ExcalidrawCanvasRenderer(fonts)
+            fun drawWhole(draw: () -> Unit) {
+                canvas.save()
+                canvas.scale(2048f / 8000f, 2048f / 8000f)
+                draw()
+                canvas.restore()
+            }
+            val tReset = time { mirror.update(session) }
+            val tFirstDraw = time { drawWhole { cached.drawCached(canvas, mirror.list) } }
+            val tRecord = time { drawWhole { cached.drawCached(canvas, mirror.list) } }
+            if (run > 0) {
+                rec("zoomed-out: session.update (reset)", tReset)
+                rec("zoomed-out: first draw (cached path)", tFirstDraw)
+                rec("zoomed-out: second draw (records pictures)", tRecord)
+            }
+            val x1 = JSONObject(doc.elementJson("e10")!!).getDouble("x")
+            px = x1 + e10.getDouble("width") / 2
+            doc.select(listOf("e10"), false)
+            doc.pointerDown(px, py, PointerKind.MOUSE, NO_MODIFIERS, 0.5)
+            repeat(DRAG_STEPS) {
+                px += DRAG_STEP_PX
+                val tStepMove = time { doc.pointerMove(px, py, NO_MODIFIERS, 0.5) }
+                lateinit var delta: uniffi.excalidraw_ffi.DisplayListDelta
+                val tStepUpdate = time {
+                    delta = session.update()
+                    mirror.apply(delta)
+                }
+                val tStepDraw = time { drawWhole { cached.drawCached(canvas, mirror.list) } }
+                val tStepWhole = time { list = doc.displayList(false) }
+                val tStepDrawDirect = time { drawWhole { renderer.draw(canvas, list) } }
+                if (run > 0) {
+                    zoomedOutChanged += delta.changed.size
+                    zoomedOutItems = delta.order.size
+                    rec("zoomed-out drag: pointerMove", tStepMove)
+                    rec("zoomed-out drag: session.update", tStepUpdate)
+                    rec("zoomed-out drag: draw (picture cache)", tStepDraw)
+                    rec("zoomed-out drag: total", tStepMove + tStepUpdate + tStepDraw)
+                    rec("zoomed-out drag: displayList (whole)", tStepWhole)
+                    rec("zoomed-out drag: draw (no cache)", tStepDrawDirect)
+                    rec("zoomed-out drag: total (no session, no cache)", tStepMove + tStepWhole + tStepDrawDirect)
+                }
+            }
+            doc.pointerUp(px, py, NO_MODIFIERS)
+            assertEquals(DRAG_STEPS * DRAG_STEP_PX, JSONObject(doc.elementJson("e10")!!).getDouble("x") - x1, 1e-9)
+            pictures = cached.cachedPictures
+            session.destroy()
             doc.destroy()
         }
         val out = JSONObject().put("elements", COUNT).put("bytes", bytes.size).put("displayItems", items)
             .put("primitives", primitives).put("pathCommands", commands).put("viewportItems", viewportItems)
             .put("dragSteps", DRAG_STEPS * RUNS).put("device", android.os.Build.MODEL)
             .put("abi", android.os.Build.SUPPORTED_ABIS.first())
+            .put("zoomedOutItems", zoomedOutItems).put("zoomedOutPictures", pictures)
+            .put("zoomedOutChangedMedian", median(zoomedOutChanged.map { it.toDouble() }).toInt())
+            .put("zoomedOutChangedMax", zoomedOutChanged.max())
         val sb = StringBuilder("large scene: $COUNT elements, ${bytes.size / 1024} KiB JSON, $items items, $primitives primitives, $commands path commands, $viewportItems items in the 1:1 viewport list\n")
+        sb.append(
+            "zoomed-out drag: $zoomedOutItems items in view, changed items per session.update: " +
+                "median ${median(zoomedOutChanged.map { it.toDouble() }).toInt()}, min ${zoomedOutChanged.min()}, " +
+                "max ${zoomedOutChanged.max()} (over ${zoomedOutChanged.size} steps); $pictures pictures cached\n",
+        )
         for ((k, v) in results) {
             out.put(k, JSONObject().put("medianMs", median(v)).put("minMs", v.min()).put("maxMs", v.max()))
-            sb.append(String.format("%-30s median %8.1f ms  (min %.1f, max %.1f)\n", k, median(v), v.min(), v.max()))
+            sb.append(String.format("%-46s median %8.1f ms  (min %.1f, max %.1f)\n", k, median(v), v.min(), v.max()))
         }
         Log.i("ExcalidrawPerf", sb.toString())
         println(sb)

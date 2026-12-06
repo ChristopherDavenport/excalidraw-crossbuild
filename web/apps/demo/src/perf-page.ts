@@ -8,10 +8,17 @@
 // Every render is followed by `getImageData(0, 0, 1, 1)` inside the timed
 // block: browsers record canvas commands and rasterize later (often on the
 // GPU), and reading a pixel forces the drawing to complete.
+//
+// The renderer caches each item's Path2Ds by item object, so a list from
+// `displayList` (new objects every call) builds every path when drawn, while
+// a `DisplayListMirror` keeps unchanged items' objects and only changed items
+// build theirs ("zoomed-out drag").
 import {
   init,
   drawDisplayList,
   loadBundledFonts,
+  DisplayListMirror,
+  DisplayListSession,
   DrawPrimitive_Tags,
   ExcalidrawDocument,
   PointerKind,
@@ -41,6 +48,11 @@ export interface PerfReport {
   /** Size of the display list as UniFFI serializes it across the boundary. */
   displayListBytes: number;
   dragSteps: number;
+  /**
+   * Items each zoomed-out drag step's `session.update` sent (`changed`), over
+   * the measured steps.
+   */
+  zoomedOutChangedItems: { min: number; median: number; max: number };
   userAgent: string;
   results: Record<string, PerfStat>;
   text: string;
@@ -210,6 +222,9 @@ const SCREEN: Bounds = { x1: 1000, y1: 0, x2: 2400, y2: 900 };
 
 const NO_MODIFIERS = PointerModifiers.create({ shift: false, ctrlOrCmd: false, alt: false });
 
+/** The whole scene (8000 scene px wide) on the 2048px canvas. */
+const WHOLE_SCALE = 2048 / 8000;
+
 async function run(): Promise<PerfReport> {
   await init();
   // the fonts the text was measured with, as the Android renderer's ExcalidrawFonts
@@ -229,6 +244,7 @@ async function run(): Promise<PerfReport> {
   let commands = 0;
   let listBytes = 0;
   let windowItems = 0;
+  const changedCounts: number[] = [];
 
   for (let r = 0; r <= RUNS; r++) {
     const measured = r > 0;
@@ -324,6 +340,73 @@ async function run(): Promise<PerfReport> {
       throw new Error(`the drag moved e10 by ${moved}, expected ${DRAG_STEPS * DRAG_STEP_PX}`);
     }
 
+    // The same drag zoomed out: the whole scene (no viewport) drawn at
+    // 2048/8000 on the 2048px canvas, through a display-list session and a
+    // mirror, so each step sends and draws (builds paths for) only what
+    // changed. "session.update" includes `mirror.apply`. For comparison, each
+    // step also takes the whole list from `displayList` and draws it: its
+    // items are new objects, so every path is built, as before the cache.
+    const drawWhole = (l: DisplayList): number =>
+      time(() => {
+        big.setTransform(WHOLE_SCALE, 0, 0, WHOLE_SCALE, 0, 0);
+        drawDisplayList(big, l);
+        big.setTransform(1, 0, 0, 1, 0, 0);
+        flush(big);
+      });
+    const session = doc.displayListSession(false);
+    const mirror = new DisplayListMirror();
+    // the view before the drag: the session's first update and draw
+    drawWhole(mirror.apply(session.update(undefined)));
+    const start = JSON.parse(doc.elementJson("e10")!);
+    px = start.x + start.width / 2;
+    doc.pointerDown(px, py, PointerKind.Mouse, NO_MODIFIERS, 0.5);
+    for (let s = 0; s < DRAG_STEPS; s++) {
+      px += DRAG_STEP_PX;
+      const tMove = time(() => doc.pointerMove(px, py, NO_MODIFIERS, 0.5));
+      let changed = 0;
+      const tUpdate = time(() => {
+        const delta = session.update(undefined);
+        changed = delta.changed.length;
+        mirror.apply(delta);
+      });
+      const tDraw = drawWhole(mirror.list);
+      let whole!: DisplayList;
+      const tWhole = time(() => (whole = doc.displayList(false, undefined)));
+      const tWholeDraw = drawWhole(whole);
+      if (whole.items.length !== mirror.list.items.length) {
+        throw new Error(`the mirror has ${mirror.list.items.length} items, displayList ${whole.items.length}`);
+      }
+      if (measured) {
+        changedCounts.push(changed);
+        rec("zoomed-out drag: pointerMove", tMove);
+        rec("zoomed-out drag: session.update", tUpdate);
+        rec("zoomed-out drag: draw (cached)", tDraw);
+        rec("zoomed-out drag: total", tMove + tUpdate + tDraw);
+        rec("zoomed-out drag: displayList (whole)", tWhole);
+        rec("zoomed-out drag: draw (whole list, fresh items)", tWholeDraw);
+      }
+    }
+    doc.pointerUp(px, py, NO_MODIFIERS);
+    const movedAgain = JSON.parse(doc.elementJson("e10")!).x - start.x;
+    if (Math.abs(movedAgain - DRAG_STEPS * DRAG_STEP_PX) > 1e-9) {
+      throw new Error(`the zoomed-out drag moved e10 by ${movedAgain}, expected ${DRAG_STEPS * DRAG_STEP_PX}`);
+    }
+    // the cache changes no pixel: the mirror's items (paths cached through
+    // the drag) and a fresh list (paths built now) draw the same
+    const pixels = (l: DisplayList): Uint8ClampedArray => {
+      big.setTransform(WHOLE_SCALE, 0, 0, WHOLE_SCALE, 0, 0);
+      drawDisplayList(big, l);
+      big.setTransform(1, 0, 0, 1, 0, 0);
+      return big.getImageData(0, 0, big.canvas.width, big.canvas.height).data;
+    };
+    const cachedPixels = pixels(mirror.apply(session.update(undefined)));
+    const freshPixels = pixels(doc.displayList(false, undefined));
+    const differing = cachedPixels.findIndex((v, i) => v !== freshPixels[i]);
+    if (differing >= 0) {
+      throw new Error(`the cached draw differs from a fresh one at byte ${differing}`);
+    }
+    (session as DisplayListSession).uniffiDestroy();
+
     if (measured) for (const [k, v] of t) rec(k, v);
     (doc as ExcalidrawDocument).uniffiDestroy();
   }
@@ -348,17 +431,30 @@ async function run(): Promise<PerfReport> {
     "drag step (viewport): displayList",
     "drag step (viewport): draw 1:1",
     "drag step (viewport): total",
+    "zoomed-out drag: pointerMove",
+    "zoomed-out drag: session.update",
+    "zoomed-out drag: draw (cached)",
+    "zoomed-out drag: total",
+    "zoomed-out drag: displayList (whole)",
+    "zoomed-out drag: draw (whole list, fresh items)",
   ];
+  const changedItems = {
+    min: Math.min(...changedCounts),
+    median: median(changedCounts),
+    max: Math.max(...changedCounts),
+  };
+  const width = Math.max(...order.map((k) => k.length));
   const out: Record<string, PerfStat> = {};
   let text =
     `large scene: ${COUNT} elements, ${Math.floor(bytes.length / 1024)} KiB JSON, ${items} items, ` +
     `${primitives} primitives, ${commands} path commands (display list ${Math.round(listBytes / 1024)} KiB); ` +
-    `${windowItems} items in the 2048px window\n`;
+    `${windowItems} items in the 2048px window; zoomed-out drag: ${changedItems.median} changed ` +
+    `items per step (min ${changedItems.min}, max ${changedItems.max})\n`;
   for (const k of order) {
     const v = results.get(k)!;
     out[k] = { medianMs: median(v), minMs: Math.min(...v), maxMs: Math.max(...v), samples: v.length };
     text +=
-      `${k.padEnd(30)} median ${median(v).toFixed(1).padStart(8)} ms  ` +
+      `${k.padEnd(width)} median ${median(v).toFixed(1).padStart(8)} ms  ` +
       `(min ${Math.min(...v).toFixed(1)}, max ${Math.max(...v).toFixed(1)})\n`;
   }
   // the last frame, for a look
@@ -372,6 +468,7 @@ async function run(): Promise<PerfReport> {
     pathCommands: commands,
     displayListBytes: listBytes,
     dragSteps: DRAG_STEPS * RUNS,
+    zoomedOutChangedItems: changedItems,
     userAgent: navigator.userAgent,
     results: out,
     text,
@@ -396,6 +493,7 @@ setTimeout(async () => {
       pathCommands: 0,
       displayListBytes: 0,
       dragSteps: 0,
+      zoomedOutChangedItems: { min: 0, median: 0, max: 0 },
       userAgent: navigator.userAgent,
       results: {},
       text: "",

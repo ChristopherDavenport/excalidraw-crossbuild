@@ -31,7 +31,8 @@ export const MAX_DIFF_PERCENT = 0.15;
 /**
  * Differences we know of, by `case step`, that are not the renderer's.
  * The canvas follows upstream's canvas, which doesn't draw frame names (the
- * editor renders them as DOM); upstream's SVG export does.
+ * editor renders them as DOM); upstream's SVG export does. Android's
+ * RenderComparisonTest keeps the same keys, plus its own.
  */
 export const KNOWN: Record<string, string> = {
   "render-frames 0": "frame names: the SVG export draws them, the canvas (as upstream's) does not",

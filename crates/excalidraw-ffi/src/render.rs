@@ -414,15 +414,35 @@ impl From<core::DisplayItem> for DisplayItem {
             opacity: i.opacity,
             transform: i.transform.into(),
             frame_clip: i.frame_clip.map(Into::into),
-            clip_out: i.clip_out.map(|[x, y, width, height]| ClipRect {
-                x,
-                y,
-                width,
-                height,
-            }),
+            clip_out: i.clip_out.map(clip_rect),
             link: i.link,
             primitives: i.primitives.iter().map(Into::into).collect(),
         }
+    }
+}
+
+/// For a [`DisplayListSession`](crate::DisplayListSession), which keeps the
+/// core item it sent.
+impl From<&core::DisplayItem> for DisplayItem {
+    fn from(i: &core::DisplayItem) -> Self {
+        Self {
+            element_id: i.element_id.clone(),
+            opacity: i.opacity,
+            transform: i.transform.into(),
+            frame_clip: i.frame_clip.map(Into::into),
+            clip_out: i.clip_out.map(clip_rect),
+            link: i.link.clone(),
+            primitives: i.primitives.iter().map(Into::into).collect(),
+        }
+    }
+}
+
+fn clip_rect([x, y, width, height]: [f64; 4]) -> ClipRect {
+    ClipRect {
+        x,
+        y,
+        width,
+        height,
     }
 }
 

@@ -11,6 +11,8 @@ the same UniFFI annotations as the Kotlin and Swift ones. A pnpm workspace:
   - a Canvas 2D renderer for the display list (`drawDisplayList`,
     `renderCanvasExport`, `loadBundledFonts`, `loadSceneImages`), the
     counterpart of Android's `ExcalidrawCanvasRenderer`;
+  - `DisplayListMirror`, the consumer of a `DisplayListSession` (see
+    "Incremental drawing" below);
   - `src/ubrn-fixes.ts`, a fix for a bug in ubrn's runtime (see the file).
 - `packages/excalidraw-mobile-lit`: Lit web components, `<excalidraw-view>` and
   `<excalidraw-editor>`. See its README.
@@ -42,6 +44,47 @@ is 4.9 MB, 2.0 MB gzipped, most of it the bundled fonts.
 ubrn supports UniFFI 0.31, so the whole project uses 0.31 (see
 `docs/handoff.md`).
 
+## Incremental drawing
+
+`doc.displayListSession(dark)` returns a `DisplayListSession`, whose
+`update(viewport)` sends only the items that changed since its previous
+update, plus every item's key in paint order (a `DisplayListDelta`; see
+`crates/excalidraw-ffi/src/display_list_session.rs`). A `DisplayListMirror`
+applies the deltas and keeps the list:
+
+```ts
+const session = doc.displayListSession(false);
+const mirror = new DisplayListMirror();
+// per frame
+drawDisplayList(ctx, mirror.apply(session.update(viewport)));
+// when replaced (another document or theme)
+(session as DisplayListSession).uniffiDestroy();
+```
+
+- `mirror.list` equals `doc.displayList(dark, viewport)` after each apply.
+  Items whose key was not sent keep their object identity from one list to
+  the next.
+- `changedKeys` and `removedKeys` say what the last apply received and
+  dropped. `wasReset` says whether it replaced everything.
+- Use one mirror per session. A delta that lists a key the mirror neither
+  holds nor receives throws, and the mirror is left unchanged. Recover with
+  `mirror.clear()` and `session.reset()`.
+- A session is a UniFFI object that keeps its document alive: free it with
+  `uniffiDestroy()` when it is replaced.
+
+**Path cache:** `drawItem` keeps the `Path2D`s it builds for an item's path
+primitives, and their clips, in a `WeakMap` keyed by the `DisplayItem` object.
+- Drawing the same item object again builds no paths. Through a mirror, only
+  changed items build theirs.
+- A list from `doc.displayList` has new objects on every call, so all of its
+  paths are built, as before the cache.
+- Items are treated as immutable: an item edited in place keeps its stale
+  paths.
+- The output is pixel-identical: `perf.html` checks a cached draw against a
+  fresh one, byte for byte, in each browser.
+
+`<excalidraw-view>` draws this way, with the list culled to the screen.
+
 ## Tests
 
 ```sh
@@ -50,6 +93,13 @@ cd apps/demo && pnpm test                    # builds the pages, then Playwright
 ```
 
 - `test/smoke.test.ts`: open, edit, undo, render and save.
+- `test/display-list-mirror.test.ts`: drives a document through edits, undo,
+  redo, a drag, z-order, viewport changes, resets and both themes. After each
+  step, the mirror must equal `displayList(dark, viewport)`, and unchanged
+  items must keep their objects. It also checks, with a counting `Path2D`
+  stand-in, that a redraw builds paths only for the items that were sent.
+  The scenario is not in `api-scenarios.ts`, because the mirror exists only
+  in TypeScript.
 - `test/api-scenarios.ts`: every scenario of the Kotlin
   `android/shared-tests/.../ApiScenarios.kt`, environment-neutral, run by
   `api-scenarios.test.ts` in Node.js and by `scenarios.html` in browsers.
@@ -90,7 +140,25 @@ included (2,000 mixed elements with text, freedraw and arrows; about
 - `displayList 1:1 viewport` and `render 1:1 viewport list`: the 2048px
   window again, with the list culled to it (`displayList(dark, viewport)`);
 - `drag step (viewport): displayList`, `draw 1:1` and `total`: the same drag
-  steps with the list culled to the 1400×900 screen, as the Lit view draws.
+  steps with the list culled to the 1400×900 screen. That is what the Lit
+  view drew before it used a session.
+- `zoomed-out drag: pointerMove`, `session.update`, `draw (cached)` and
+  `total`: a second 30-step drag of the same element, with the whole scene
+  (no viewport) drawn at 2048/8000 on the 2048px canvas through a
+  `DisplayListSession` and a `DisplayListMirror`. `session.update` includes
+  `mirror.apply`. Only changed items cross from WebAssembly and build paths.
+  The header line reports how many items each step sent (1: the dragged
+  element).
+- `zoomed-out drag: displayList (whole)` and `draw (whole list, fresh items)`:
+  for comparison, at each of those steps, the whole list from `displayList`
+  and its draw. Its items are new objects, so every path is built. The
+  session's update runs first in each step, so `displayList` finds the
+  dragged element already in the document's cache.
+
+The `drag step` draws use lists from `displayList`, so they build every path,
+as before the cache. After the zoomed-out drag, the page checks that drawing
+the mirror's list, with its paths cached through the drag, gives the same
+pixels as a fresh list.
 
 Each value is the median, minimum and maximum of 5 runs after a warm-up
 (drag steps: of all steps of all runs). Every render reads one pixel back
@@ -112,6 +180,12 @@ For every golden render step, the page:
    more than 64 from every pixel within 1 px, and a step passes at 0.15 % or
    less.
 4. Checks that our `exportSvg`, run in the browser, equals upstream's SVG.
+
+`tests/conformance.spec.ts` writes each browser's results to
+`apps/demo/conformance-results/<browser>.json` (gitignored), in the shape
+Android's `RenderComparisonTest` writes too. `node scripts/conformance-report.mjs`,
+from the repository root, combines them into one table,
+`build/conformance/report.md`.
 
 Upstream's SVG gets whole-pixel `width` and `height`, with its `viewBox`
 widened in proportion so the scale is unchanged. Browsers rasterize a

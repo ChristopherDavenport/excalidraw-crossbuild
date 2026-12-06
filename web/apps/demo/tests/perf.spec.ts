@@ -32,5 +32,7 @@ test("timing on a 2,000-element scene", async ({ page }, info) => {
 
   expect(report.displayItems).toBe(report.elements);
   expect(report.pathCommands).toBeGreaterThan(0);
-  expect(Object.keys(report.results).length).toBe(19);
+  expect(Object.keys(report.results).length).toBe(25);
+  // a drag step changes the dragged element only
+  expect(report.zoomedOutChangedItems.max).toBe(1);
 });

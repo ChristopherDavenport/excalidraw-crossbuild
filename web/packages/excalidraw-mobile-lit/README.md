@@ -81,6 +81,19 @@ Events:
   should open its own text editor for that element.
 - `error`: as for the view.
 
+## Drawing
+
+Each redraw asks the document for the visible part of the scene through a
+`DisplayListSession` and applies it to a `DisplayListMirror` (see
+"Incremental drawing" in [web/README.md](../../README.md)). Only items that changed
+since the last draw cross from WebAssembly and rebuild their `Path2D`s.
+
+- The view makes one session per document and theme, and frees it
+  (`uniffiDestroy()`) when `doc` or `theme` changes or the element is
+  disconnected. The session keeps its document alive until then.
+- Framing (`fit`, `zoomToFit()`) still uses `doc.displayList(dark, undefined)`
+  for the whole scene's bounds.
+
 ## Not included
 
 - Text editing: `edit-text` hands it to the app.

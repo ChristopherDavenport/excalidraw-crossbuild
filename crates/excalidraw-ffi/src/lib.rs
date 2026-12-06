@@ -15,6 +15,7 @@
 #[cfg(target_arch = "wasm32")]
 extern crate uniffi_runtime_wasm as _;
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use excalidraw_fonts::FontMeasurer;
@@ -48,7 +49,7 @@ use excalidraw_core::geometry::drag_elements::get_selected_element_ids;
 use excalidraw_core::geometry::frame::HitTestContext;
 use excalidraw_core::geometry::linear_element_editor::LinearElementEditor;
 use excalidraw_core::geometry::transform_handles::EditorInterface;
-use excalidraw_core::geometry::type_checks::ElementsMap;
+use excalidraw_core::geometry::type_checks::{is_iframe_like_element, ElementsMap};
 use excalidraw_core::history::types::default_history_app_state;
 use excalidraw_core::history::{CaptureUpdateAction, History, Store};
 use excalidraw_core::json::stringify;
@@ -58,7 +59,8 @@ use excalidraw_core::mutate::scene_mutate_element;
 use excalidraw_core::obsidian::{is_excalidraw_markdown, parse_excalidraw_md, ObsidianDocument};
 use excalidraw_core::reconcile::{reconcile_elements, LocalInProgress};
 use excalidraw_core::render::display_list::{
-    build_display_list, build_display_list_cached, DisplayListCache, DisplayListConfig,
+    build_display_list, build_display_list_cached, DisplayList as CoreDisplayList,
+    DisplayListCache, DisplayListConfig,
 };
 use excalidraw_core::render::export::{export_to_svg, ExportConfig};
 use excalidraw_core::render::static_svg::FrameRendering;
@@ -79,6 +81,7 @@ use serde_json::Value;
 uniffi::setup_scaffolding!();
 
 mod app_state;
+mod display_list_session;
 mod drawing;
 mod export;
 mod files;
@@ -89,6 +92,7 @@ mod selection;
 mod skeleton;
 
 pub use app_state::GridSettings;
+pub use display_list_session::{DisplayListDelta, DisplayListSession, KeyedDisplayItem};
 pub use drawing::{ActiveTool, PointerUp, Tool};
 pub use export::CanvasExport;
 pub use files::BinaryFileData;
@@ -1815,6 +1819,15 @@ impl ExcalidrawDocument {
         self.build_display_list(dark, viewport, true)
     }
 
+    /// A [`DisplayListSession`] on this document in the `dark` or light
+    /// theme: its `update(viewport)` returns only the items that changed
+    /// since its previous update (and the paint order of all of them), for
+    /// a renderer that keeps the items it was sent. Each consumer needs its
+    /// own session. The session keeps the document alive.
+    pub fn display_list_session(self: Arc<Self>, dark: bool) -> Arc<DisplayListSession> {
+        Arc::new(DisplayListSession::new(self, dark))
+    }
+
     /// The scene as an SVG document, as excalidraw.com's "Export image" →
     /// SVG does (`exportToSvg`). Fonts are referenced by family name, not
     /// embedded.
@@ -1957,6 +1970,21 @@ impl ExcalidrawDocument {
         viewport: Option<Bounds>,
         cached: bool,
     ) -> DisplayList {
+        self.build_core_display_list(dark, viewport, cached)
+            .0
+            .into()
+    }
+
+    /// [`ExcalidrawDocument::build_display_list`] before the conversion to
+    /// FFI types, and the ids of the scene's non-deleted iframe-like
+    /// elements (whose items are followed by their placeholder labels), from
+    /// one lock of the document.
+    pub(crate) fn build_core_display_list(
+        &self,
+        dark: bool,
+        viewport: Option<Bounds>,
+        cached: bool,
+    ) -> (CoreDisplayList, HashSet<String>) {
         let mut guard = self.lock();
         let Inner {
             scene,
@@ -2008,7 +2036,13 @@ impl ExcalidrawDocument {
         if self.measurer.take_failure().is_some() {
             *cache = DisplayListCache::default();
         }
-        list.into()
+        let iframe_likes = scene
+            .elements
+            .iter()
+            .filter(|e| !e.is_deleted && is_iframe_like_element(e))
+            .map(|e| e.id.clone())
+            .collect();
+        (list, iframe_likes)
     }
 
     /// The display list built without the cache, for tests that check the

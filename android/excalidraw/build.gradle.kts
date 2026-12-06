@@ -9,8 +9,8 @@
 // Instrumented tests: ./gradlew :excalidraw:connectedDebugAndroidTest
 // The render comparison needs the references first:
 //   ./gradlew :jvm-tests:renderReferences
-// Results (actual/expected/diff PNGs, report.json) are copied to
-// android/build/render-compare/.
+// Results (actual/expected/diff PNGs, conformance.json, summary.txt) are
+// copied to android/build/render-compare/.
 import com.android.build.api.variant.AndroidComponentsExtension
 
 plugins {
@@ -76,7 +76,7 @@ abstract class TestAssets : DefaultTask() {
         val ref = renderRef.get().asFile
         if (File(ref, "manifest.json").exists()) {
             project.copy {
-                from(ref) { include("manifest.json", "scenes/**", "expected/**") }
+                from(ref) { include("manifest.json", "scenes/**", "upstream/**", "expected/**") }
                 into(File(out, "render"))
             }
         }
@@ -92,8 +92,8 @@ extensions.getByType(AndroidComponentsExtension::class.java).onVariants { varian
         ?.addGeneratedSourceDirectory(testAssets, TestAssets::output)
 }
 
-// Copy what the render comparison wrote through TestStorage.
-val collectRenderComparison by tasks.registering(Copy::class) {
+// Copy what the render comparison wrote through TestStorage (replacing the last run's files).
+val collectRenderComparison by tasks.registering(Sync::class) {
     from(layout.buildDirectory.dir("outputs/connected_android_test_additional_output")) {
         include("**/render-compare/**")
         eachFile { path = path.substringAfter("render-compare/") }

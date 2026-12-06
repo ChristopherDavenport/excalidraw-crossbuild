@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, with the Swift package and its Linux tests.
+Last updated: 2026-12-06, with drag performance stage 2 and the single conformance report.
 
 ## Where things stand
 
@@ -23,9 +23,9 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `57b3101` | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
 | `df53b4a` | UniFFI 0.33 → 0.31.2, for ubrn |
 | `14c619f` | The WebAssembly npm package, the Lit components, the demo and conformance pages, Node.js and three-browser tests |
-| `5100ced` | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
-| `f20cdc4` | Drag performance stage 1: `displayList(dark, viewport)` culls to the viewport, `ElementIndex` makes the build's lookups O(1); the web perf page |
-| (this commit) | The Swift package `ios/`: bindings, the 32 API scenarios on Linux, the CI workflow for macOS and the iOS Simulator |
+| `350f353` | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
+| `5eac575` | Drag performance stage 1: `displayList(dark, viewport)` culls to the viewport, `ElementIndex` makes the build's lookups O(1); the web perf page |
+| `e683407` | The Swift package `ios/`: bindings, the 32 API scenarios on Linux, the CI workflow for macOS and the iOS Simulator |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
@@ -47,6 +47,14 @@ Checks after the throwing-measurer fix:
   - Node.js: 68 pass, 2 skipped (the two frame-export golden steps).
   - Browsers: 9/9, with 31/31 API scenarios in each of Chromium, Firefox and WebKit.
   - Nothing is skipped for the throwing measurer any more.
+
+Checks after stage 2 and the conformance report:
+- **Rust:** 691 tests pass, both clippy runs are clean, and golden is 197 cases and 1373 steps exact.
+- **Kotlin:** 40/40 on the JVM; 42/42 on the emulator (with `PictureCacheTest` and the new `RenderComparisonTest`). The sample builds.
+- **Swift (Linux):** 33/33.
+- **Acceptance:** exit 0.
+- **Web:** Node.js 73 pass, 2 skipped. Browsers 9/9, with 32/32 scenarios in each. The perf page's cached draw is byte-identical to a fresh draw.
+- **Conformance report:** no unexplained failures.
 
 Checks after drag performance stage 1:
 - **Rust:** 689 tests pass, both clippy runs are clean, and golden is 197 cases and 1373 steps exact (with the culled comparison).
@@ -73,8 +81,8 @@ Checks after drag performance stage 1:
   1. ~~A throwing foreign `TextMeasurer` made recoverable on wasm~~ (done; see "A throwing measurer (done)").
   2. Drag performance. Measured first (see "Display-list caching"); the user agreed to two stages:
      - **Stage 1 (done, see "Drag performance stage 1"):** viewport culling and an indexed `ElementsMap`.
-     - **Next, stage 2, if the new measurements still call for it:** an incremental display-list call (only the changed items) and per-item render caches (`RenderNode`/`Picture` on Android, `Path2D` on the web). Those matter when the whole scene is in view (zoomed out).
-  3. One conformance report for every platform: Android's `RenderComparisonTest` on the golden export configs and upstream's SVGs, as `web/apps/demo/src/conformance.ts` does.
+     - **Stage 2 (done, see "Drag performance stage 2"):** the incremental display list (`DisplayListSession`), with mirrors and per-item caches on Android (`Picture`) and the web (`Path2D`).
+  3. ~~One conformance report for every platform~~ (done; see "One conformance report (done)").
   4. The Lit editor's gaps: text editing (an overlay textarea), two-finger pan and zoom, hover `pointerMove`, a real rotation handle.
   5. npm publishing:
      - set the repository URL, versions and the files list;
@@ -278,7 +286,6 @@ Checks after drag performance stage 1:
 - **Not done:**
   - npm publishing;
   - running the web package in a Web Worker (ubrn's `@ubjs/worker` exists);
-  - aligning Android's render comparison with the golden export configs the web page uses, so one report covers both platforms.
 
 ## A throwing measurer (done): how it fits together
 
@@ -340,9 +347,47 @@ Checks after drag performance stage 1:
     | Chromium (1400×900) | 17.9 | 4.8 | 1.3 / 2.8 |
     | WebKit | 39 | 14 | 2 / 11 |
     | Firefox | 51 | 12 | 4 / 4 |
-- **Still open (stage 2):** zoomed out to the whole scene, nothing is culled, and the costs measured before remain (Android ~50 ms list, ~45 ms draw). Two remedies would cover that case:
-  - an incremental list (only the changed items) for the lift;
-  - per-item `RenderNode`/`Path2D` caches for the draw.
+- **Stage 2** covers the zoomed-out case, where nothing is culled: see the next section.
+
+## Drag performance stage 2 (done): how it fits together
+
+- **Rust (`crates/excalidraw-ffi/src/display_list_session.rs`):** `doc.displayListSession(dark)` returns a `DisplayListSession`, one per consumer.
+  - `update(viewport)` returns a `DisplayListDelta`: `order`, all keys in paint order; `changed`, the `KeyedDisplayItem`s that are new or differ from what this session last sent; `backgroundColor`; and `reset`, set on the first update and after `reset()`.
+  - Applying the deltas in sequence gives exactly `displayList(dark, viewport)`.
+  - Keys: the element id. An embeddable's placeholder label, whose id is drawn from `env` on every build, gets `<embeddable id>#label`, so labels are resent each update. A key that is already taken gets `#` appended.
+  - Change detection: `Arc::ptr_eq` on the primitives (shared with the display-list cache), then deep `==`; the transform, clips, opacity and link are compared by value. NaN only makes an item resend.
+  - The session holds an `Arc<ExcalidrawDocument>` and a `Mutex` around what it last sent. The document is locked only during the build, and the session is never locked from the document, so the two can't deadlock.
+  - It changes only what is sent, not what is drawn, so it isn't a DEVIATION.
+- **Clients:**
+  - `DisplayListMirror` in Kotlin (`android/excalidraw/.../DisplayListMirror.kt`) and in TS (`web/packages/excalidraw-mobile/src/display-list-mirror.ts`) applies the deltas.
+  - Unchanged items keep their object identity, which the render caches key on.
+  - A delta naming a key the mirror never received throws: `clear()` the mirror and `reset()` the session.
+- **Android cache:** `ExcalidrawCanvasRenderer.drawCached(canvas, list)` keeps one `Picture` per item, keyed by the identity of its primitives list. `draw()` stays uncached.
+  - An item is recorded the second time it's drawn, so a dragged element is never recorded.
+  - Items with images are never cached, because bitmaps load lazily.
+  - The cache keeps only the items of the last list drawn.
+  - Pictures are recorded with a cull rectangle at (0, 0), yet content often sits at negative local coordinates. That relies on Android playing pictures back op by op: `SkiaCanvas::drawPicture` → `picture.playback`, which hardware rendering's `SkiaRecordingCanvas` inherits. `PictureCacheTest` checks it on a bitmap canvas only. If hardware rendering ever culls, record with a translated origin.
+  - `PictureCacheTest` requires cached and direct drawing to give identical bitmaps on all 17 golden scenes, before and after an edit.
+- **Web cache:** `canvas-renderer.ts` keeps a `WeakMap` from `DisplayItem` to its `Path2D`s (paths and clips). It's automatic, and it assumes items are never edited in place.
+  - The perf page compares a cached draw with a fresh list's, byte for byte, in all three browsers.
+- **Callers:** the Lit view and the Android sample draw through a session and mirror, with `update(visibleScene())`, so culling stays. The Lit view frees its session (`uniffiDestroy`) when the doc or theme changes.
+- **Tests:**
+  - `display_list_session.rs` unit tests;
+  - in `tests/display_list_cache.rs`, eight sessions (two documents, two themes, whole and culled) applied after every change, plus a drag that may send only 1–2 items per step;
+  - `web/packages/excalidraw-mobile/test/display-list-mirror.test.ts`;
+  - `PictureCacheTest` (three device tests).
+  - The scenario lives in the vitest file and the Rust test only, not in the shared API scenarios.
+- **Measurements:** a zoomed-out drag of one element in the 2,000-element scene, the whole scene in view, median ms per step:
+
+  | | before (`pointerMove` + `displayList` + draw) | session + cache (with `pointerMove`) | of which update / draw |
+  |---|---|---|---|
+  | Host Rust (bench) | 5.9 (build 3.5 + lowering 2.4) | 2.2 | 2.1 + 0.07 lowering (56 KB against 13 MB) |
+  | Android emulator (`PerfTest` alone) | 86 | 26 | 3.0 / 19.7 |
+  | Chromium | 36 | 24 | 1.9 / 21 |
+  | Firefox | 67 | 30 | 5 / 20 |
+  | WebKit | 102 | 81 | 2 / 77 |
+
+  Each step sends one item. Zoomed out, the draw is now the cost: rasterizing ~110k path commands. The `Path2D` cache saves only 10–25 % there, and a `Picture` about half. Upstream's answer is a bitmap per element at the current zoom (`renderElement.ts`'s `elementWithCanvasCache`); that would be stage 3, if needed.
 
 ## Swift (done): how it fits together
 
@@ -366,6 +411,26 @@ Checks after drag performance stage 1:
   - No method has `@discardableResult`, so ignored results need `_ =`.
   - `toObsidianMarkdown(compress:)` and `setHistoryListener(listener:)` have no default argument.
 - **Not done:** a CoreGraphics renderer, font loading, scene images, PNG export, the render comparison and a sample app (all exist for Android and the web). Also distribution: apps can't depend on the package from git while the XCFramework is a build artifact; releases would publish it as `binaryTarget(url:checksum:)`.
+
+## One conformance report (done): how it fits together
+
+- **Android uses the web page's method** (`RenderComparisonTest`; references from `:jvm-tests:renderReferences` and `android/render-ref/rasterize.mjs`):
+  - every golden render step, with its export config;
+  - our `exportCanvas` painted by `ExcalidrawCanvasRenderer`;
+  - against upstream's SVG from `golden/expected`, given whole-pixel size and the bundled fonts inlined, rasterized by Playwright's Chromium on the host;
+  - the same pixel rule.
+
+  The old comparison against our own `exportSvg`, with its own viewports, is gone.
+- **Results:** each platform writes the same JSON shape:
+  - Android: `android/build/render-compare/conformance.json`;
+  - each browser: `web/apps/demo/conformance-results/<browser>.json`.
+
+  `scripts/conformance-report.mjs` (plain Node) writes one Markdown table, `build/conformance/report.md`, and exits 1 on an unexplained failure.
+- **Results (2026-12-06):** all 35 steps pass in Chromium, Firefox and WebKit (worst 0.025 %), and our `exportSvg` is identical everywhere. On Android, 34 steps pass (worst 0.104 %) and one is KNOWN:
+  - `render-embed-scene 1` (dark, no background), 0.411 %. The diff shows the frame outline's edge alpha (Skia against Chromium on transparent pixels) and the `✓ 😀` glyphs from Android's system fallback fonts.
+- **Found on the way: an Android renderer bug.** `drawImage` rounded an image's crop to a whole-pixel `Rect`. A crop between source pixels came out shifted, or empty: `render-images` crops a 1×1 PNG, so it drew nothing.
+  - It now maps the exact fractional source rectangle with a matrix, as the canvas `drawImage` does.
+  - `render-images` went from 2.5 % to 0.000 %. The old KNOWN entry ("Android has no SVG decoder") had blamed the wrong element.
 
 ## Known gaps and open questions
 
@@ -401,6 +466,7 @@ cargo clippy --target wasm32-unknown-unknown -p excalidraw-core -p excalidraw-ff
 scripts/build-web.sh                                   # wasm + TypeScript + Lit components
 (cd web/packages/excalidraw-mobile && pnpm test)       # Node.js: API scenarios, golden SVG
 (cd web/apps/demo && pnpm test)                        # Chromium, Firefox, WebKit: conformance, scenarios, editor
+node scripts/conformance-report.mjs                     # one table from Android's and the browsers' results (build/conformance/report.md)
 PATH=~/.local/share/swift-6.4.3/usr/bin:$PATH ios/test.sh   # Swift: the API scenarios on Linux
 ```
 

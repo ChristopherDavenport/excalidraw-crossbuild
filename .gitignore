@@ -14,3 +14,4 @@ node_modules/
 /ios/Sources/excalidraw_ffiFFI/
 /ios/ExcalidrawFFI.xcframework/
 /ios/*.resolved
+/build/

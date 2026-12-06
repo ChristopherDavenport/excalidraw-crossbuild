@@ -5,7 +5,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
+import android.graphics.Picture
 import android.graphics.RectF
 import uniffi.excalidraw_ffi.DisplayItem
 import uniffi.excalidraw_ffi.DisplayList
@@ -16,6 +16,7 @@ import uniffi.excalidraw_ffi.FillRule
 import uniffi.excalidraw_ffi.FrameClip
 import uniffi.excalidraw_ffi.PathCommand
 import uniffi.excalidraw_ffi.TextAnchor
+import java.util.IdentityHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -28,7 +29,11 @@ import kotlin.math.roundToInt
  * Set up the view (pan/zoom) on the canvas before calling [draw]: scene point
  * (x, y) is drawn at the canvas' current matrix applied to (x, y).
  *
- * Not thread-safe (reuses paints and paths); use one instance per thread.
+ * [draw] draws every primitive each time; [drawCached] replays unchanged
+ * items from recorded pictures, for the lists of a [DisplayListMirror].
+ *
+ * Not thread-safe (reuses paints, paths and the picture cache); use one
+ * instance per thread.
  */
 class ExcalidrawCanvasRenderer(
     private val fonts: ExcalidrawFonts,
@@ -52,16 +57,28 @@ class ExcalidrawCanvasRenderer(
     private val path = Path()
     private val clipPath = Path()
     private val rectF = RectF()
-    private val rect = Rect()
+    private val cropSrc = RectF()
     private val matrix = Matrix()
 
-    /** Paints [list]; [drawBackground] fills the whole canvas clip with its background color first. */
+    /**
+     * Paints [list], drawing every primitive; [drawBackground] fills the
+     * whole canvas clip with its background color first. For a list redrawn
+     * frame after frame, [drawCached] is faster.
+     */
     fun draw(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true) {
         if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
         for (item in list.items) drawItem(canvas, item)
     }
 
-    fun drawItem(canvas: Canvas, item: DisplayItem) {
+    /** Paints [item] as [draw] does. */
+    fun drawItem(canvas: Canvas, item: DisplayItem) = drawItem(canvas, item, null)
+
+    /**
+     * Paints [item]: its frame clip, transform, clip-out and opacity layer
+     * around its primitives, or around [picture] (the primitives recorded by
+     * [record]) when given.
+     */
+    private fun drawItem(canvas: Canvas, item: DisplayItem, picture: Picture?) {
         if (item.opacity <= 0.0) return
         val count = canvas.save()
         try {
@@ -78,16 +95,116 @@ class ExcalidrawCanvasRenderer(
             if (item.opacity < 1.0) {
                 canvas.saveLayerAlpha(null, (item.opacity * 255).roundToInt().coerceIn(0, 255))
             }
-            for (p in item.primitives) {
-                when (p) {
-                    is DrawPrimitive.Path -> drawPath(canvas, p)
-                    is DrawPrimitive.Text -> drawText(canvas, p)
-                    is DrawPrimitive.Image -> drawImage(canvas, p)
-                }
-            }
+            if (picture != null) canvas.drawPicture(picture) else drawPrimitives(canvas, item.primitives)
         } finally {
             canvas.restoreToCount(count)
         }
+    }
+
+    /** Draws [primitives] in local coordinates: what an item's picture holds. */
+    private fun drawPrimitives(canvas: Canvas, primitives: List<DrawPrimitive>) {
+        for (p in primitives) {
+            when (p) {
+                is DrawPrimitive.Path -> drawPath(canvas, p)
+                is DrawPrimitive.Text -> drawText(canvas, p)
+                is DrawPrimitive.Image -> drawImage(canvas, p)
+            }
+        }
+    }
+
+    /**
+     * What [drawCached] knows of one item's primitives: whether they may be
+     * recorded, and their recording once made.
+     */
+    private class CacheEntry(val cacheable: Boolean) {
+        var picture: Picture? = null
+    }
+
+    // The entries of the items [drawCached] drew last, by the identity of
+    // their primitives list; [spare] is the map the next draw fills, so that
+    // entries of items not drawn again are dropped without a scan.
+    private var cache = IdentityHashMap<List<DrawPrimitive>, CacheEntry>()
+    private var spare = IdentityHashMap<List<DrawPrimitive>, CacheEntry>()
+
+    /** How many items [drawCached] holds a recording of (for tests and stats). */
+    val cachedPictures: Int get() = cache.values.count { it.picture != null }
+
+    /**
+     * Paints [list] as [draw] does, with the same pixels, but replays each
+     * item's primitives from an [android.graphics.Picture] recorded the
+     * second time the item is drawn, as long as it stays the same object.
+     * Meant for the lists of a [DisplayListMirror], which keeps unchanged
+     * items as they were: drawing one then costs a picture replay instead of
+     * building its paths and paints again in Kotlin. Lists made afresh by
+     * `doc.displayList` hold new objects every time, so nothing is replayed
+     * from them, and [draw] is the cheaper way to paint them.
+     *
+     * The frame clip, transform, clip-out and opacity layer are applied
+     * around the picture as [draw] applies them around the primitives, so an
+     * item that only moved could keep its picture; but a changed item comes
+     * from the session as a new object with a new primitives list, and is
+     * recorded again.
+     *
+     * - **Keying:** by the identity of the item's `primitives` list, the part
+     *   a picture records. An item is recorded on its second draw, not its
+     *   first, so an item that changes every frame (the one being dragged)
+     *   is drawn directly and never pays for a recording.
+     * - **Images:** items with an [DrawPrimitive.Image] are never recorded.
+     *   [images] is asked for the bitmap on every draw, and a source may
+     *   have none yet (still loading) or swap it; a picture would keep what
+     *   it saw when recorded. Images are one bitmap draw each, so a picture
+     *   would save little anyway.
+     * - **Bounds:** after each call the cache holds only the items of [list]:
+     *   those that left it (deleted, changed, or culled from the viewport)
+     *   are dropped. Draw one list per renderer; alternating lists would
+     *   record each again. [clearCache] drops everything.
+     */
+    fun drawCached(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true) {
+        if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
+        val next = spare
+        for (item in list.items) {
+            val primitives = item.primitives
+            val known = cache[primitives]
+            if (known == null) {
+                // first sight: draw directly, record next time
+                if (item.opacity > 0.0) next[primitives] = CacheEntry(primitives.none { it is DrawPrimitive.Image })
+                drawItem(canvas, item, null)
+                continue
+            }
+            next[primitives] = known
+            if (known.cacheable && known.picture == null && item.opacity > 0.0) known.picture = record(primitives)
+            drawItem(canvas, item, known.picture)
+        }
+        cache.clear()
+        spare = cache
+        cache = next
+    }
+
+    /** Drops every recording [drawCached] made. */
+    fun clearCache() {
+        cache.clear()
+        spare.clear()
+    }
+
+    /**
+     * [primitives], drawn in local coordinates, as a picture.
+     *
+     * The picture's size is only its cull rectangle, which can't reach
+     * negative coordinates where primitives often are (a line drawn up and
+     * left, a rough stroke overshooting 0). Android's canvases (bitmap and
+     * hardware) play a picture back op by op without culling it
+     * (`SkiaCanvas::drawPicture` → `SkPicture::playback`), which
+     * PictureCacheTest checks with content at negative coordinates only.
+     */
+    private fun record(primitives: List<DrawPrimitive>): Picture {
+        val picture = Picture()
+        val canvas = picture.beginRecording(PICTURE_CULL, PICTURE_CULL)
+        try {
+            drawPrimitives(canvas, primitives)
+        } finally {
+            picture.endRecording()
+        }
+        return picture
     }
 
     private fun drawPath(canvas: Canvas, p: DrawPrimitive.Path) {
@@ -176,22 +293,35 @@ class ExcalidrawCanvasRenderer(
         if (p.scaleX != 1.0 || p.scaleY != 1.0) {
             canvas.scale(p.scaleX.toFloat(), p.scaleY.toFloat(), x + w / 2, y + h / 2)
         }
-        val src = p.crop?.let { c ->
-            // crop is in the natural pixels the crop was made on
+        rectF.set(x, y, x + w, y + h)
+        val c = p.crop
+        if (c == null) {
+            canvas.drawBitmap(bmp, null, rectF, imagePaint)
+        } else {
+            // The crop is in the natural pixels it was made on, and may fall
+            // between the bitmap's pixels (a small image, or a downscaled
+            // one): map the exact source rectangle onto the destination, as
+            // the canvas `drawImage(img, sx, sy, sw, sh, ...)` does, rather
+            // than rounding it to a `Rect` (which can be empty).
             val fx = if (c.naturalWidth > 0) bmp.width / c.naturalWidth else 1.0
             val fy = if (c.naturalHeight > 0) bmp.height / c.naturalHeight else 1.0
-            rect.set(
-                (c.x * fx).roundToInt(), (c.y * fy).roundToInt(),
-                ((c.x + c.width) * fx).roundToInt(), ((c.y + c.height) * fy).roundToInt(),
+            cropSrc.set(
+                (c.x * fx).toFloat(), (c.y * fy).toFloat(),
+                ((c.x + c.width) * fx).toFloat(), ((c.y + c.height) * fy).toFloat(),
             )
-            rect
+            if (cropSrc.width() > 0f && cropSrc.height() > 0f) {
+                canvas.clipRect(rectF)
+                matrix.setRectToRect(cropSrc, rectF, Matrix.ScaleToFit.FILL)
+                canvas.drawBitmap(bmp, matrix, imagePaint)
+            }
         }
-        rectF.set(x, y, x + w, y + h)
-        canvas.drawBitmap(bmp, src, rectF, imagePaint)
         canvas.restoreToCount(count)
     }
 
     companion object {
+        /** The cull size of an item's picture: see [record]. */
+        private const val PICTURE_CULL = 1 shl 14
+
         /** `commands` as an Android path (replacing [into]'s contents). */
         fun toPath(commands: List<PathCommand>, into: Path = Path()): Path {
             into.rewind()

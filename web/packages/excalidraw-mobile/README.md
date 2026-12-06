@@ -36,6 +36,12 @@ drawDisplayList(canvas.getContext("2d")!, doc.displayList(false));
     list in scene coordinates; set up pan and zoom on the context first.
   - `renderCanvasExport(doc.exportCanvas(config))` paints a PNG-export layout.
   - `loadSceneImages(doc)` decodes the scene's image files for `images`.
+  - For a view that redraws often, use `doc.displayListSession(dark)` and a
+    `DisplayListMirror`: `drawDisplayList(ctx, mirror.apply(session.update(viewport)))`.
+    Only changed items cross from WebAssembly, and only they rebuild their
+    `Path2D`s, which the renderer caches per item object. Free the session
+    with `uniffiDestroy()` when replacing it. See "Incremental drawing" in
+    web/README.md.
 
 See [web/README.md](../../README.md) in the repository for building and
 testing. Licence: MIT; the generated bindings and the `@ubjs/*` runtime are

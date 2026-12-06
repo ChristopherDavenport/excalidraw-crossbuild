@@ -1,13 +1,18 @@
 //! The per-element display-list cache must never change what
 //! `display_list` returns: after every kind of scene change, the cached
-//! build equals the uncached one, in both themes.
+//! build equals the uncached one, in both themes. Neither may a
+//! `DisplayListSession`: its deltas, applied in order, give `display_list`.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::ops::Deref;
 use std::sync::Arc;
 
 use excalidraw_ffi::MeasureError;
 use excalidraw_ffi::{
-    ArrowBindMode, ArrowEnd, Bounds, ExcalidrawDocument, PointerKind, PointerModifiers,
-    TextMeasurer, Tool, TransformModifiers, ZOrder,
+    ArrowBindMode, ArrowEnd, Bounds, DisplayItem, DisplayList, DisplayListSession,
+    ExcalidrawDocument, PointerKind, PointerModifiers, TextMeasurer, Tool, TransformModifiers,
+    ZOrder,
 };
 use serde_json::{json, Value};
 
@@ -24,8 +29,93 @@ const NONE: PointerModifiers = PointerModifiers {
     alt: false,
 };
 
-fn new_doc() -> ExcalidrawDocument {
-    ExcalidrawDocument::new_empty(Some(Arc::new(Mono)))
+/// A consumer of a [`DisplayListSession`]: the items it holds by key.
+struct Consumer {
+    session: Arc<DisplayListSession>,
+    dark: bool,
+    viewport: Option<Bounds>,
+    held: RefCell<HashMap<String, DisplayItem>>,
+}
+
+/// What one consumer's update sent.
+struct Sent {
+    viewport: Option<Bounds>,
+    changed: usize,
+    order: usize,
+}
+
+/// A document with display-list sessions that live as long as it does:
+/// light and dark over the whole scene, and one per theme culled to a
+/// viewport.
+struct Doc {
+    doc: Arc<ExcalidrawDocument>,
+    consumers: Vec<Consumer>,
+}
+
+impl Deref for Doc {
+    type Target = ExcalidrawDocument;
+    fn deref(&self) -> &ExcalidrawDocument {
+        &self.doc
+    }
+}
+
+impl Doc {
+    /// Updates every session, applies the deltas as an app would, and
+    /// checks each result equals `display_list` with the same arguments.
+    fn sync(&self, what: &str) -> Vec<Sent> {
+        self.consumers
+            .iter()
+            .map(|c| {
+                let delta = c.session.update(c.viewport);
+                let mut held = c.held.borrow_mut();
+                if delta.reset {
+                    held.clear();
+                }
+                for k in &delta.changed {
+                    held.insert(k.key.clone(), k.item.clone());
+                }
+                let order: HashSet<&String> = delta.order.iter().collect();
+                assert_eq!(order.len(), delta.order.len(), "keys are unique");
+                held.retain(|k, _| order.contains(k));
+                let applied = DisplayList {
+                    background_color: delta.background_color.clone(),
+                    items: delta.order.iter().map(|k| held[k].clone()).collect(),
+                };
+                assert_eq!(
+                    applied,
+                    self.display_list(c.dark, c.viewport),
+                    "the session's deltas don't give the display list after {what} \
+                     (dark = {}, {:?})",
+                    c.dark,
+                    c.viewport
+                );
+                Sent {
+                    viewport: c.viewport,
+                    changed: delta.changed.len(),
+                    order: delta.order.len(),
+                }
+            })
+            .collect()
+    }
+}
+
+fn new_doc() -> Doc {
+    let doc = Arc::new(ExcalidrawDocument::new_empty(Some(Arc::new(Mono))));
+    let consumers = [
+        (false, None),
+        (true, None),
+        (false, Some(VIEWPORTS[0])),
+        (true, Some(VIEWPORTS[1])),
+    ]
+    .into_iter()
+    .map(|(dark, viewport)| Consumer {
+        session: Arc::clone(&doc).display_list_session(dark),
+        dark,
+        viewport,
+        held: RefCell::default(),
+    })
+    .collect();
+    Doc { doc, consumers }
 }
 
 /// Viewports that cut through the test scene.
@@ -49,8 +139,9 @@ static PARTIAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 
 /// Compare the cached and uncached display lists in both themes, whole and
 /// culled to each of [`VIEWPORTS`]. A culled list is the whole list's items
-/// for the elements in view, in the same order.
-fn check(doc: &ExcalidrawDocument, what: &str) {
+/// for the elements in view, in the same order. Then the sessions' deltas
+/// (see [`Doc::sync`]), whose sizes it returns.
+fn check(doc: &Doc, what: &str) -> Vec<Sent> {
     for dark in [false, true] {
         let whole = doc.display_list(dark, None);
         assert_eq!(
@@ -78,6 +169,7 @@ fn check(doc: &ExcalidrawDocument, what: &str) {
             }
         }
     }
+    doc.sync(what)
 }
 
 /// Warm the cache in both themes, so the next change is checked against
@@ -285,6 +377,25 @@ fn cached_display_list_matches_uncached_through_every_change() {
     );
     check(&doc, "a multi-step move");
 
+    // a drag sends what moved: the rectangle and the arrow bound to it
+    doc.pointer_down(150.0, 90.0, PointerKind::Mouse, NONE, 0.5);
+    for step in 1..=4 {
+        let (x, y) = (150.0 + 7.0 * f64::from(step), 90.0 + 3.0 * f64::from(step));
+        doc.pointer_move(x, y, NONE, 0.5).unwrap();
+        for sent in check(&doc, &format!("drag step {step}")) {
+            if sent.viewport.is_none() {
+                assert!(
+                    (1..=2).contains(&sent.changed) && sent.order > 15,
+                    "drag step {step} sent {} of {} items",
+                    sent.changed,
+                    sent.order
+                );
+            }
+        }
+    }
+    doc.pointer_up(178.0, 102.0, NONE).unwrap();
+    check(&doc, "the end of a drag");
+
     // --- resize and rotate ------------------------------------------
     warm(&doc);
     doc.begin_transform(Some(vec![ellipse.clone()]));
@@ -418,7 +529,9 @@ fn cached_display_list_matches_uncached_through_every_change() {
     for i in 0..3 {
         doc.display_list(true, None);
         doc.display_list(false, None);
-        check(&doc, &format!("theme flip {i}"));
+        let sent = check(&doc, &format!("theme flip {i}"));
+        // a session is per theme: another theme's list changes nothing
+        assert!(sent.iter().all(|s| s.changed == 0), "theme flip {i}");
     }
 
     // --- reconcile: a second document receives the first one's scene --

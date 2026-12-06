@@ -153,7 +153,7 @@ The golden runner also builds each step's display list with a cache kept across 
 
 The web package is checked the same way through WebAssembly (see [web/README.md](web/README.md)):
 - in Node.js, the API scenarios the Kotlin tests run (ported to TypeScript), and `exportSvg` against upstream's SVG for every golden render step;
-- in Chromium, Firefox and WebKit (Playwright), the same scenarios, the Lit editor, and a conformance page. That page requires our `exportSvg`, run in the browser, to be byte-identical to upstream's for every golden render step (35 steps), and our canvas renderer to match that browser's rendering of upstream's SVG. It uses the Android comparison's rule; the worst step differs by 0.025% of its pixels.
+- in Chromium, Firefox and WebKit (Playwright), the same scenarios, the Lit editor, and a conformance page. That page requires our `exportSvg`, run in the browser, to be byte-identical to upstream's for every golden render step (35 steps), and our canvas renderer to match that browser's rendering of upstream's SVG. Android's render comparison checks the same steps against the same SVGs with the same rule, and `scripts/conformance-report.mjs` combines all four platforms into one table. Every step passes in every browser (the worst differs by 0.025 % of its pixels) and on Android, apart from one understood difference.
 
 ```sh
 (cd web/packages/excalidraw-mobile && pnpm test)   # Node.js

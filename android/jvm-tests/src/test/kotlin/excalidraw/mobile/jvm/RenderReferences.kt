@@ -2,104 +2,100 @@ package excalidraw.mobile.jvm
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import uniffi.excalidraw_ffi.DisplayList
-import uniffi.excalidraw_ffi.DrawPrimitive
 import uniffi.excalidraw_ffi.ExcalidrawDocument
-import uniffi.excalidraw_ffi.PathCommand
+import uniffi.excalidraw_ffi.TextMeasurer
+import uniffi.excalidraw_ffi.bundledFonts
 import java.io.File
-import kotlin.math.ceil
-import kotlin.math.cos
+import java.util.Base64
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
-
-/** Scenes rendered in dark mode as well. */
-private val DARK = setOf("render-basic", "render-fills", "render-sticky-notes", "render-text", "render-frames", "render-images")
 
 /**
- * For each golden/cases/render-*.json: writes the input scene, the viewport
- * both sides render (scene rectangle + scale), and the scene's exportSvg
- * output for exactly that viewport (`x`, `y`, `width`, `height`, padding 0).
+ * Inputs of the on-device render comparison (RenderComparisonTest), the
+ * Android counterpart of web/apps/demo/src/conformance.ts: for every step of
+ * golden/cases/render-*.json that the web page compares (the same steps,
+ * named `case step`), writes
  *
- * Usage: RenderReferencesKt <golden/cases> <outDir>
+ * - `scenes/<case>.excalidraw`: the case's input scene;
+ * - `upstream/<case>-<step>.svg`: upstream's own SVG for the step, from
+ *   golden/expected/, as it is;
+ * - `manifest.json`: per step its export config, the size of our
+ *   `exportCanvas` for it (the size upstream's SVG is rasterized at) and the
+ *   area compared (the SVG's size rounded down, as the web page does);
+ * - `fonts.css`: `@font-face` rules for the bundled fonts as data URLs, made
+ *   as conformance.ts's `fontFaces()` makes them.
+ *
+ * android/render-ref/rasterize.mjs then rasterizes the SVGs with headless
+ * Chromium into `expected/<case>-<step>.png`, as the web page does in the
+ * browser.
+ *
+ * Usage: RenderReferencesKt <golden/cases> <golden/expected> <outDir>
  */
 fun main(args: Array<String>) {
     val cases = File(args[0])
-    val out = File(args[1])
+    val expected = File(args[1])
+    val out = File(args[2])
+    out.deleteRecursively()
     File(out, "scenes").mkdirs()
-    File(out, "svg").mkdirs()
+    File(out, "upstream").mkdirs()
     val manifest = mutableListOf<JsonObject>()
-    for (file in cases.listFiles()!!.filter { it.name.startsWith("render-") }.sortedBy { it.name }) {
+    for (file in cases.listFiles()!!.filter { it.name.startsWith("render-") && it.name.endsWith(".json") }.sortedBy { it.nameWithoutExtension }) {
         val name = file.nameWithoutExtension
-        val input = Json.parseToJsonElement(file.readText()).jsonObject.getValue("input").toString()
+        val case = Json.parseToJsonElement(file.readText()).jsonObject
+        val steps = Json.parseToJsonElement(File(expected, file.name).readText()).jsonObject.getValue("steps").jsonArray
+        val input = case.getValue("input").toString()
         File(out, "scenes/$name.excalidraw").writeText(input)
-        val doc = ExcalidrawDocument.open(input.toByteArray())
-        val b = bounds(doc.displayList(false))
-        val margin = 16.0
-        val x = floor(b[0] - margin)
-        val y = floor(b[1] - margin)
-        val w = ceil(b[2] + margin) - x
-        val h = ceil(b[3] + margin) - y
-        val scale = if (w * h * 4 > 4_000_000) 1.0 else 2.0
-        for (dark in listOf(false, true)) {
-            if (dark && name !in DARK) continue
-            val variant = if (dark) "$name-dark" else name
-            val config = """{"x":$x,"y":$y,"width":$w,"height":$h,"padding":0,"scale":$scale""" +
-                (if (dark) ""","theme":"dark"""" else "") + "}"
-            File(out, "svg/$variant.svg").writeText(doc.exportSvg(config))
+        for ((step, opElement) in case.getValue("ops").jsonArray.withIndex()) {
+            val op = opElement.jsonObject
+            val upstreamSvg = (steps.getOrNull(step) as? JsonObject)?.get("svg")?.let { (it as? JsonPrimitive)?.content }
+            // exporting a single frame isn't in the FFI's exportSvg (as conformance.ts)
+            val frameId = op["exportingFrameId"]
+            if (upstreamSvg == null || (frameId != null && frameId != JsonNull)) {
+                println("$name $step: skipped (${if (upstreamSvg == null) "no SVG" else "single-frame export"})")
+                continue
+            }
+            val config = op["config"]?.takeIf { it != JsonNull }?.toString()
+            val doc = ExcalidrawDocument.open(input.toByteArray(), Mono)
+            val layout = try {
+                doc.exportCanvas(config)
+            } finally {
+                doc.destroy()
+            }
+            File(out, "upstream/$name-$step.svg").writeText(upstreamSvg)
+            // the SVG's size in pixels, which may be fractional; only whole pixels are compared
+            fun attr(n: String) = Regex("""<svg[^>]* $n="([\d.]+)"""").find(upstreamSvg)?.groupValues?.get(1)?.toDoubleOrNull()
+            fun whole(v: Double?, fallback: Int) = v?.let { floor(it).toInt() }?.takeIf { it != 0 } ?: fallback
             manifest += JsonObject(
                 mapOf(
-                    "name" to JsonPrimitive(variant),
+                    "name" to JsonPrimitive(name),
+                    "step" to JsonPrimitive(step),
+                    "config" to (config?.let { JsonPrimitive(it) } ?: JsonNull),
                     "scene" to JsonPrimitive("$name.excalidraw"),
-                    "x" to JsonPrimitive(x), "y" to JsonPrimitive(y),
-                    "width" to JsonPrimitive(w), "height" to JsonPrimitive(h),
-                    "scale" to JsonPrimitive(scale),
-                    "dark" to JsonPrimitive(dark),
+                    "width" to JsonPrimitive(layout.width.toInt()),
+                    "height" to JsonPrimitive(layout.height.toInt()),
+                    "compareWidth" to JsonPrimitive(whole(attr("width"), layout.width.toInt())),
+                    "compareHeight" to JsonPrimitive(whole(attr("height"), layout.height.toInt())),
                 ),
             )
-            println("$variant: viewport $x,$y ${w}x$h @${scale}x")
+            println("$name $step: ${layout.width}x${layout.height} ${config ?: ""}")
         }
     }
     File(out, "manifest.json").writeText(JsonArray(manifest).toString())
+    File(out, "fonts.css").writeText(fontFaces())
 }
 
-/** Scene-space bounds [minX, minY, maxX, maxY] of what a display list paints. */
-private fun bounds(list: DisplayList): DoubleArray {
-    var minX = Double.POSITIVE_INFINITY
-    var minY = Double.POSITIVE_INFINITY
-    var maxX = Double.NEGATIVE_INFINITY
-    var maxY = Double.NEGATIVE_INFINITY
-    for (item in list.items) {
-        val t = item.transform
-        val c = cos(t.angle)
-        val s = sin(t.angle)
-        fun add(px: Double, py: Double) {
-            val dx = px - t.cx
-            val dy = py - t.cy
-            val sx = t.x + t.cx + dx * c - dy * s
-            val sy = t.y + t.cy + dx * s + dy * c
-            minX = min(minX, sx); maxX = max(maxX, sx)
-            minY = min(minY, sy); maxY = max(maxY, sy)
-        }
-        for (p in item.primitives) when (p) {
-            is DrawPrimitive.Path -> for (cmd in p.commands) when (cmd) {
-                is PathCommand.MoveTo -> add(cmd.x, cmd.y)
-                is PathCommand.LineTo -> add(cmd.x, cmd.y)
-                is PathCommand.CubicTo -> { add(cmd.x1, cmd.y1); add(cmd.x2, cmd.y2); add(cmd.x, cmd.y) }
-                is PathCommand.QuadTo -> { add(cmd.x1, cmd.y1); add(cmd.x, cmd.y) }
-                PathCommand.Close -> {}
-            }
-            is DrawPrimitive.Text -> {
-                val w = p.text.length * p.fontSize * 0.7
-                add(p.x - w, p.y - p.fontSize * 1.2)
-                add(p.x + w, p.y + p.fontSize * 0.5)
-            }
-            is DrawPrimitive.Image -> { add(p.x, p.y); add(p.x + p.width, p.y + p.height) }
-        }
-    }
-    return doubleArrayOf(minX, minY, maxX, maxY)
+/** Upstream's test-mode metrics, which the golden cases were made with: 10px per UTF-16 unit. */
+object Mono : TextMeasurer {
+    override fun lineWidth(text: String, font: String): Double = text.length * 10.0
+}
+
+/** conformance.ts `fontFaces()`: the bundled fonts as `@font-face` rules with data URLs. */
+private fun fontFaces(): String = bundledFonts().joinToString("\n") { f ->
+    val url = "data:font/ttf;base64," + Base64.getEncoder().encodeToString(f.data)
+    val range = f.unicodeRanges.joinToString(",") { "U+${it.start.toString(16)}-${it.end.toString(16)}" }
+    """@font-face{font-family:"${f.family}";src:url($url);${if (range.isNotEmpty()) "unicode-range:$range;" else ""}}"""
 }

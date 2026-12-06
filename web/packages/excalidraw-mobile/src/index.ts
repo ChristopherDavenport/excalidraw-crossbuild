@@ -15,6 +15,7 @@ import { uniffiInitAsync } from "./generated/index";
 
 export * from "./generated/excalidraw_ffi";
 export * from "./canvas-renderer";
+export * from "./display-list-mirror";
 
 /** Where to load the module from: a URL, bytes or a compiled module. */
 export type WasmSource = Parameters<typeof uniffiInitAsync>[0];

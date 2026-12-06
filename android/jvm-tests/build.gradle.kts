@@ -3,9 +3,11 @@
 //
 // Also produces the reference rasters for the on-device render comparison:
 //   ./gradlew :jvm-tests:renderReferences
-// writes build/render-ref/{scenes,svg,expected}/ (scene JSON + exportSvg + a
-// headless-Chromium PNG of that SVG), which :excalidraw's androidTest packs
-// as assets.
+// writes build/render-ref/: for every golden render step the web conformance
+// page compares, the case's scene, upstream's SVG from golden/expected, and
+// headless Chromium's rasterization of that SVG at our exportCanvas size
+// (expected/<case>-<step>.png), which :excalidraw's androidTest packs as
+// assets.
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -72,16 +74,16 @@ tasks.test {
 val renderRefDir = rootProject.layout.buildDirectory.dir("render-ref")
 
 val exportRenderScenes by tasks.registering(JavaExec::class) {
-    description = "Write each golden/cases/render-*.json scene, its viewport and exportSvg output"
+    description = "Write each golden render step's scene, upstream SVG, export size and the bundled fonts' CSS"
     dependsOn("testClasses")
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("excalidraw.mobile.jvm.RenderReferencesKt")
     systemProperty("jna.library.path", hostLibDir.path)
-    args(File(repoRoot, "golden/cases").path, renderRefDir.get().asFile.path)
+    args(File(repoRoot, "golden/cases").path, File(repoRoot, "golden/expected").path, renderRefDir.get().asFile.path)
 }
 
 val renderReferences by tasks.registering(Exec::class) {
-    description = "Rasterize the exported SVGs with headless Chromium (Playwright)"
+    description = "Rasterize upstream's SVGs with headless Chromium (Playwright), as the web conformance page does"
     dependsOn(exportRenderScenes)
     workingDir = repoRoot
     commandLine("node", File(rootDir, "render-ref/rasterize.mjs").path, renderRefDir.get().asFile.path)

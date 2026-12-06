@@ -1,7 +1,15 @@
+// The conformance page in each browser. Prints a table per browser and
+// writes conformance-results/<browser>.json, which
+// scripts/conformance-report.mjs combines with Android's results.
 import { expect, test } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Summary } from "../src/conformance-page";
 
-test("matches upstream: SVG identical, canvas within tolerance", async ({ page }, info) => {
+const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "conformance-results");
+
+test("matches upstream: SVG identical, canvas within tolerance", async ({ page, browser }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/conformance.html");
@@ -20,6 +28,24 @@ test("matches upstream: SVG identical, canvas within tolerance", async ({ page }
   await info.attach(`conformance-${info.project.name}.txt`, { body: lines.join("\n"), contentType: "text/plain" });
   await page.screenshot({ path: info.outputPath(`conformance-${info.project.name}.png`), fullPage: true });
   console.log(`\n${info.project.name}:\n${lines.join("\n")}`);
+
+  // the results in the shape every platform writes (see Summary)
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(outDir, `${info.project.name}.json`),
+    JSON.stringify(
+      {
+        platform: info.project.name,
+        environment: `${browser.browserType().name()} ${browser.version()}`,
+        threshold: c.threshold,
+        radius: c.radius,
+        maxDiffPercent: c.maxDiffPercent,
+        steps: results.map((r) => ({ ...r, known: r.known ?? null, svgDiff: r.svgDiff ?? null })),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
 
   expect(results.length).toBeGreaterThan(30);
   expect(results.filter((r) => !r.svgIdentical).map((r) => `${r.name} ${r.step}: ${r.svgDiff}`)).toEqual([]);

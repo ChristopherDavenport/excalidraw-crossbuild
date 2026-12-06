@@ -6,9 +6,17 @@
  * zoom to the document (`setViewportSize`, `setZoom`), which the core needs
  * for hit tolerances and handle sizes. Scene point (sx, sy) is at view
  * (CSS pixel) position `((sx - scrollX) * zoom, (sy - scrollY) * zoom)`.
+ *
+ * Drawing goes through a `DisplayListSession` and a `DisplayListMirror`: each
+ * draw asks the session for what changed in the visible part of the scene,
+ * so only changed items cross from WebAssembly and only they rebuild their
+ * `Path2D`s. The session is made per document and theme, and freed when
+ * either changes or the view is disconnected.
  */
 import { LitElement, css, html, type CSSResultGroup, type PropertyValues } from "lit";
 import {
+  DisplayListMirror,
+  DisplayListSession,
   DrawPrimitive_Tags,
   ExcalidrawDocument,
   PathCommand_Tags,
@@ -18,6 +26,7 @@ import {
   loadSceneImages,
   type Bounds,
   type DisplayList,
+  type DisplayListSessionLike,
   type ExcalidrawDocumentLike,
   type ItemTransform,
 } from "excalidraw-mobile";
@@ -161,6 +170,12 @@ export class ExcalidrawView extends LitElement {
   protected _readyFired = false;
   protected _images: Map<string, ImageBitmap> | undefined = undefined;
   private _resizeObserver: ResizeObserver | undefined = undefined;
+  /** The display-list session `draw` uses, for `_sessionDoc` in `_sessionDark`. */
+  private _session: DisplayListSessionLike | undefined = undefined;
+  private _sessionDoc: ExcalidrawDocumentLike | undefined = undefined;
+  private _sessionDark = false;
+  /** What `_session` sent, applied. */
+  private _mirror = new DisplayListMirror();
 
   /** Zoom: 1 = 100%. Setting it turns `fit` off. */
   get zoom(): number {
@@ -226,6 +241,8 @@ export class ExcalidrawView extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._resizeObserver?.disconnect();
+    // the session keeps its document alive: free it while not shown
+    this.dropSession();
   }
 
   override render() {
@@ -390,6 +407,37 @@ export class ExcalidrawView extends LitElement {
     };
   }
 
+  /**
+   * The display list of the visible part of `doc` in `dark`, through the
+   * view's session: made for this document and theme on first use (freeing
+   * the previous one), then updated.
+   */
+  private visibleList(doc: ExcalidrawDocumentLike, dark: boolean): DisplayList {
+    if (this._session === undefined || this._sessionDoc !== doc || this._sessionDark !== dark) {
+      this.dropSession();
+      this._session = doc.displayListSession(dark);
+      this._sessionDoc = doc;
+      this._sessionDark = dark;
+    }
+    try {
+      // only what is on screen, so a large scene costs what is visible
+      return this._mirror.apply(this._session.update(this.visibleScene()));
+    } catch (e) {
+      // the session and mirror may disagree now: start over next time
+      this.dropSession();
+      throw e;
+    }
+  }
+
+  /** Frees the display-list session, if any, and forgets what it sent. */
+  private dropSession(): void {
+    const session = this._session;
+    this._session = undefined;
+    this._sessionDoc = undefined;
+    this._mirror = new DisplayListMirror();
+    if (session && DisplayListSession.instanceOf(session)) session.uniffiDestroy();
+  }
+
   /** Paints the background, the display list and the overlay. */
   protected draw(): void {
     if (!this._loaded) return;
@@ -399,8 +447,8 @@ export class ExcalidrawView extends LitElement {
     if (!ctx) return;
     const dpr = this.sizeCanvas(canvas);
     const doc = this.doc;
-    // only what is on screen, so a large scene costs what is visible
-    const list = doc ? doc.displayList(this.theme === "dark", this.visibleScene()) : undefined;
+    if (!doc) this.dropSession();
+    const list = doc ? this.visibleList(doc, this.theme === "dark") : undefined;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = list?.backgroundColor ?? "#ffffff";

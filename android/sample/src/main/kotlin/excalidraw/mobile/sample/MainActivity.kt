@@ -17,6 +17,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import excalidraw.mobile.DisplayListMirror
 import excalidraw.mobile.ExcalidrawCanvasRenderer
 import excalidraw.mobile.ExcalidrawFonts
 import excalidraw.mobile.SceneImages
@@ -93,11 +94,20 @@ class SceneView(
     }
 
     /**
+     * The document's display list as a session sends it: each [refresh]
+     * brings over only the items that changed (the dragged element), and the
+     * mirror keeps the others as they were, so [renderer] replays them from
+     * its picture cache ([ExcalidrawCanvasRenderer.drawCached]).
+     */
+    private val session = doc.displayListSession(false)
+    private val mirror = DisplayListMirror()
+
+    /**
      * What is drawn: only the elements on screen. Refreshed with [refresh]
      * whenever the document or the view transform ([view]) or size changes,
      * so that elements panned into view appear.
      */
-    private var list: DisplayList = doc.displayList(false, visibleScene())
+    private val list: DisplayList get() = mirror.list
 
     /**
      * The part of the scene on screen, in scene coordinates: the view's
@@ -113,7 +123,11 @@ class SceneView(
     }
 
     private fun refresh() {
-        list = doc.displayList(false, visibleScene())
+        mirror.update(session, visibleScene())
+    }
+
+    init {
+        refresh()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -124,7 +138,7 @@ class SceneView(
     override fun onDraw(canvas: Canvas) {
         canvas.save()
         canvas.concat(view)
-        renderer.draw(canvas, list)
+        renderer.drawCached(canvas, list)
         selected?.let { id ->
             list.items.firstOrNull { it.elementId == id }?.let { item ->
                 val r = ExcalidrawCanvasRenderer.localBounds(item, RectF())

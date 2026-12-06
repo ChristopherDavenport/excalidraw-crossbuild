@@ -1,5 +1,6 @@
 //! Measures building the display list of a generated 2,000-element scene,
-//! and a drag over it, with and without the display-list cache.
+//! and a drag over it, with and without the display-list cache, and with a
+//! `DisplayListSession` sending only the changed items.
 //!
 //! Run with `cargo bench -p excalidraw-ffi --bench display_list`.
 //! Times are in milliseconds, median and p90 over `RUNS` runs after
@@ -11,6 +12,7 @@ mod scene_gen;
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use excalidraw_core::env::SystemEnv;
@@ -146,19 +148,67 @@ fn viewport_at(x: f64, y: f64) -> Bounds {
     }
 }
 
+/// What [`drag`] measured, per step.
+struct DragStats {
+    moves: Stat,
+    lists: Stat,
+    uncached: Stat,
+    culled: Stat,
+    /// `session.update(None)` after each move.
+    updates: Stat,
+    /// The UniFFI lowering of `display_list(false)`'s result and of the
+    /// session's delta.
+    lower_list: Stat,
+    lower_delta: Stat,
+    /// Items in the delta's `changed` (min, max) and its `order`; the
+    /// lowered sizes in bytes (medians).
+    changed: (usize, usize),
+    order: usize,
+    list_bytes: usize,
+    delta_bytes: usize,
+    /// How far the element moved in the document.
+    moved: f64,
+}
+
+/// The UniFFI lowering of `value` into a `RustBuffer`: its time in ms and
+/// the buffer's length.
+fn lower<T: uniffi::Lower<(), FfiType = uniffi::RustBuffer>>(value: T) -> (f64, usize) {
+    let t = Instant::now();
+    let buf = T::lower(value);
+    let elapsed = ms(t.elapsed());
+    let len = buf.len();
+    buf.destroy();
+    (elapsed, len)
+}
+
+fn median_usize(mut v: Vec<usize>) -> usize {
+    v.sort_unstable();
+    v[v.len() / 2]
+}
+
 /// Drags the rectangle `el` (JSON) by `DRAG_STEPS` small steps, timing each
-/// `pointer_move` and the `display_list(false)` after it: whole, uncached,
-/// and culled to [`viewport_at`] the element. Returns the stats and how far
-/// the element moved in the document.
-fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, Stat, f64) {
+/// `pointer_move` and, after it: `display_list(false)` (whole, then its
+/// lowering), uncached, culled to [`viewport_at`] the element, and a
+/// `DisplayListSession`'s `update(None)` (then its lowering). The session
+/// is made, and its first (full) update taken, before the drag.
+fn drag(doc: &Arc<ExcalidrawDocument>, el: &Value) -> DragStats {
     let id = el["id"].as_str().unwrap_or_default().to_owned();
     let (cx, cy) = center_of(el);
+    let session = Arc::clone(doc).display_list_session(false);
+    assert!(session.update(None).reset);
     doc.clear_selection();
     doc.pointer_down(cx, cy, PointerKind::Mouse, modifiers(), 0.5);
     let mut moves = Vec::with_capacity(DRAG_STEPS);
     let mut lists = Vec::with_capacity(DRAG_STEPS);
     let mut uncached = Vec::with_capacity(DRAG_STEPS);
     let mut culled = Vec::with_capacity(DRAG_STEPS);
+    let mut updates = Vec::with_capacity(DRAG_STEPS);
+    let mut lower_list = Vec::with_capacity(DRAG_STEPS);
+    let mut lower_delta = Vec::with_capacity(DRAG_STEPS);
+    let mut changed = Vec::with_capacity(DRAG_STEPS);
+    let mut order = Vec::with_capacity(DRAG_STEPS);
+    let mut list_bytes = Vec::with_capacity(DRAG_STEPS);
+    let mut delta_bytes = Vec::with_capacity(DRAG_STEPS);
     let (mut lx, mut ly) = (cx, cy);
     for i in 1..=DRAG_STEPS {
         lx = cx + 3.0 * i as f64;
@@ -172,7 +222,18 @@ fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, Stat, f64) {
         let t = Instant::now();
         let list = doc.display_list(false, None);
         lists.push(ms(t.elapsed()));
-        drop(list);
+        let (elapsed, bytes) = lower(list);
+        lower_list.push(elapsed);
+        list_bytes.push(bytes);
+        let t = Instant::now();
+        let delta = session.update(None);
+        updates.push(ms(t.elapsed()));
+        assert!(!delta.reset);
+        changed.push(delta.changed.len());
+        order.push(delta.order.len());
+        let (elapsed, bytes) = lower(delta);
+        lower_delta.push(elapsed);
+        delta_bytes.push(bytes);
         let t = Instant::now();
         let list = doc.display_list_uncached(false, None);
         uncached.push(ms(t.elapsed()));
@@ -188,14 +249,23 @@ fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, Stat, f64) {
             .expect("the dragged element is in the scene"),
     )
     .expect("element JSON");
-    let moved = after["x"].as_f64().unwrap_or(0.0) - el["x"].as_f64().unwrap_or(0.0);
-    (
-        stat(moves),
-        stat(lists),
-        stat(uncached),
-        stat(culled),
-        moved,
-    )
+    DragStats {
+        moves: stat(moves),
+        lists: stat(lists),
+        uncached: stat(uncached),
+        culled: stat(culled),
+        updates: stat(updates),
+        lower_list: stat(lower_list),
+        lower_delta: stat(lower_delta),
+        changed: (
+            changed.iter().copied().min().unwrap_or(0),
+            changed.iter().copied().max().unwrap_or(0),
+        ),
+        order: median_usize(order),
+        list_bytes: median_usize(list_bytes),
+        delta_bytes: median_usize(delta_bytes),
+        moved: after["x"].as_f64().unwrap_or(0.0) - el["x"].as_f64().unwrap_or(0.0),
+    }
 }
 
 fn main() {
@@ -208,7 +278,7 @@ fn main() {
     let loaded = load_scene(&bytes, None, RestoreOptions::default(), &fm, &mut env)
         .expect("generated scene restores");
     let elements: Vec<Element> = loaded.elements;
-    let doc = ExcalidrawDocument::open(bytes.clone(), None).expect("document opens");
+    let doc = Arc::new(ExcalidrawDocument::open(bytes.clone(), None).expect("document opens"));
 
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for el in elements.iter().filter(|e| !e.is_deleted) {
@@ -446,13 +516,29 @@ fn main() {
             println!("  no filled rectangle {label} in the scene");
             continue;
         };
-        let (moves, lists, uncached, culled, moved) = drag(&doc, el);
-        println!("  {label} (moved {moved:.0} px in x): pointer_move, then display_list");
-        row("pointer_move", moves);
-        row("display_list(false) after each move", lists);
-        row("display_list_uncached(false), same", uncached);
-        row("display_list, 1400x900 viewport", culled);
-        drag_stat = Some(moves);
+        let d = drag(&doc, el);
+        println!(
+            "  {label} (moved {:.0} px in x): pointer_move, then display_list",
+            d.moved
+        );
+        row("pointer_move", d.moves);
+        row("display_list(false) after each move", d.lists);
+        row(
+            &format!("  lower it ({} bytes)", d.list_bytes),
+            d.lower_list,
+        );
+        row("session.update(None), same", d.updates);
+        println!(
+            "    (changed {}..={} of {} items)",
+            d.changed.0, d.changed.1, d.order
+        );
+        row(
+            &format!("  lower the delta ({} bytes)", d.delta_bytes),
+            d.lower_delta,
+        );
+        row("display_list_uncached(false), same", d.uncached);
+        row("display_list, 1400x900 viewport", d.culled);
+        drag_stat = Some(d.moves);
     }
     println!();
 

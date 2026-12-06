@@ -13,6 +13,14 @@
  * Text is drawn with the CSS font family list each primitive names; call
  * `loadBundledFonts()` first so those families are the fonts the layout was
  * measured with.
+ *
+ * Path cache: the `Path2D`s built for an item's path primitives (and their
+ * clips) are kept in a `WeakMap` keyed by the `DisplayItem` object, so
+ * drawing the same item object again builds no paths. A `DisplayListMirror`
+ * keeps unchanged items' objects from one list to the next, so only changed
+ * items are rebuilt; a list from `doc.displayList` has new objects every
+ * time and builds all of them. Items are treated as immutable: change one
+ * and its cached paths go stale.
  */
 import {
   bundledFonts,
@@ -76,20 +84,47 @@ export function drawItem(ctx: Ctx, item: DisplayItem, images?: ImageSource): voi
     // upstream's renderElement sets `context.globalAlpha` to the element's
     // opacity and draws, rather than compositing a layer
     const alpha = Math.min(1, item.opacity);
-    for (const p of item.primitives) drawPrimitive(ctx, p, alpha, images);
+    let paths = pathCache.get(item);
+    if (!paths) pathCache.set(item, (paths = []));
+    const primitives = item.primitives;
+    for (let i = 0; i < primitives.length; i++) drawPrimitive(ctx, primitives[i], alpha, images, paths, i);
   } finally {
     ctx.restore();
   }
 }
 
-function drawPrimitive(ctx: Ctx, p: DrawPrimitive, alpha: number, images?: ImageSource): void {
+/** The `Path2D`s of a path primitive: its commands and its clip. */
+interface CachedPaths {
+  path: Path2D;
+  clip: Path2D | undefined;
+}
+
+/**
+ * Per item, the paths of its primitives by index (`undefined` until a path
+ * primitive is first drawn; never set for text and images).
+ */
+const pathCache = new WeakMap<DisplayItem, Array<CachedPaths | undefined>>();
+
+function drawPrimitive(
+  ctx: Ctx,
+  p: DrawPrimitive,
+  alpha: number,
+  images: ImageSource | undefined,
+  paths: Array<CachedPaths | undefined>,
+  index: number,
+): void {
   switch (p.tag) {
     case DrawPrimitive_Tags.Path: {
       const { commands, stroke, fill, clip } = p.inner;
-      const path = toPath2D(commands);
-      if (clip) {
+      let cached = paths[index];
+      if (!cached) {
+        cached = { path: toPath2D(commands), clip: clip ? toPath2D(clip) : undefined };
+        paths[index] = cached;
+      }
+      const path = cached.path;
+      if (cached.clip) {
         ctx.save();
-        ctx.clip(toPath2D(clip));
+        ctx.clip(cached.clip);
       }
       if (fill) {
         ctx.globalAlpha = alpha * clamp01(fill.alpha);
@@ -110,7 +145,7 @@ function drawPrimitive(ctx: Ctx, p: DrawPrimitive, alpha: number, images?: Image
         ctx.stroke(path);
         ctx.setLineDash([]);
       }
-      if (clip) ctx.restore();
+      if (cached.clip) ctx.restore();
       ctx.globalAlpha = alpha;
       return;
     }

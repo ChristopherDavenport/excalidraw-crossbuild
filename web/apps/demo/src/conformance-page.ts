@@ -1,27 +1,49 @@
 // Renders the conformance results, and publishes a summary on
 // `window.conformance` for the Playwright tests.
-import { runAll, type StepResult } from "./conformance";
+import { MAX_DIFF_PERCENT, RADIUS, runAll, THRESHOLD, type StepResult } from "./conformance";
 
+/**
+ * One step's result, in the shape every platform writes for
+ * scripts/conformance-report.mjs (Android's RenderComparisonTest too).
+ */
 export interface Summary {
   name: string;
   step: number;
-  svgIdentical: boolean;
-  svgDiff?: string;
+  config: unknown;
+  width: number;
+  height: number;
+  diffPixels: number;
   diffPercent: number;
   pass: boolean;
   known?: string;
+  svgIdentical: boolean;
+  svgDiff?: string;
 }
 
 declare global {
   interface Window {
-    conformance?: { done: boolean; error?: string; results: Summary[] };
+    conformance?: {
+      done: boolean;
+      error?: string;
+      results: Summary[];
+      /** The comparison's rule (see conformance.ts). */
+      threshold: number;
+      radius: number;
+      maxDiffPercent: number;
+    };
   }
 }
 
 const tbody = document.querySelector("#summary tbody")!;
 const details = document.querySelector("#details")!;
 const status = document.querySelector("#status")!;
-window.conformance = { done: false, results: [] };
+window.conformance = {
+  done: false,
+  results: [],
+  threshold: THRESHOLD,
+  radius: RADIUS,
+  maxDiffPercent: MAX_DIFF_PERCENT,
+};
 
 function cell(text: string, cls?: string): HTMLTableCellElement {
   const td = document.createElement("td");
@@ -77,11 +99,15 @@ function show(r: StepResult): void {
   window.conformance!.results.push({
     name: r.name,
     step: r.step,
-    svgIdentical: r.svgIdentical,
-    svgDiff: r.svgDiff,
+    config: r.config,
+    width: r.width,
+    height: r.height,
+    diffPixels: r.diffPixels,
     diffPercent: r.diffPercent,
     pass: r.pass,
     known: r.known,
+    svgIdentical: r.svgIdentical,
+    svgDiff: r.svgDiff,
   });
 }
 
