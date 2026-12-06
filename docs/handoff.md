@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, at commit `b3a4662`.
+Last updated: 2026-12-05, after commit `040b58a` (item 6 not yet committed).
 
 ## Where things stand
 
@@ -19,12 +19,13 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `182e25c` | Drawing sessions: the shape, frame, sticky-note, freedraw, line and arrow tools |
 | `2417670` | Point editing and binding: binding while drawing and dragging arrow ends, the line editor |
 | `b3a4662` | App state and files from the FFI, PNG export with the scene embedded |
+| (next) | Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`) |
 
-Checks at that commit:
-- **Tests:** `cargo test --workspace` passes 635 tests and clippy is clean.
-- **Golden:** 146 cases and 1273 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
-- **Kotlin on the JVM:** 31/31 pass.
-- **Emulator:** `DeviceApiTest` and `PngExportTest` pass, 34/34.
+Checks on the item 6 working tree:
+- **Tests:** `cargo test --workspace` passes 672 tests and clippy is clean.
+- **Golden:** 197 cases and 1373 steps exact. The only known gap in `KNOWN_GAPS` (`tests/golden.rs`) is the sticky note's label.
+- **Kotlin on the JVM:** 39/39 pass (`JvmLibraryTest` is new; it runs on the JVM only, not on the emulator).
+- **Emulator:** `DeviceApiTest` and `PngExportTest` passed 34/34 at `b3a4662`; not rerun for item 6, which changed no Android library code.
 - **Acceptance (`SKIP_APP=1 acceptance/run.sh`):** exit 0.
 
 ## Decisions the user made
@@ -40,8 +41,8 @@ Checks at that commit:
   3. ~~Drawing sessions~~ (done).
   4. ~~Point editing and binding~~ (done).
   5. ~~Files and appState access, PNG export with the scene embedded~~ (done).
-  6. **Next:** libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`).
-  7. Display-list caching per element version. The display list takes about 85 ms on 2,000 elements, which caps dragging at about 10 fps.
+  6. ~~Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`)~~ (done).
+  7. **Next:** display-list caching per element version. The display list takes about 85 ms on 2,000 elements, which caps dragging at about 10 fps.
 
 ## Selection (done): how it fits together
 
@@ -132,6 +133,36 @@ Checks at that commit:
   - Export is always the whole scene. There is no "only selected", as with `exportSvg`.
 - **Not done:** inserting an image as the web does (`insertImage`: a placeholder element, then the size from the decoded image). The app calls `addFile` and then `createElement("image", {fileId, width, height})`.
 
+## Libraries and the skeleton API (done): how they fit together
+
+- **Libraries, core (`library.rs`):**
+  - `parse_library_json` (`isValidLibrary` + `parseLibraryJSON`: v1 `library` or v2 `libraryItems`) and `restore_library_items` (moved here from `restore/`, re-exported there);
+  - `serialize_library_as_json` (v2, `source` as a parameter);
+  - `merge_library_items`, `get_library_items_hash`, `distribute_library_items_on_square_grid`, `add_to_library` (`actionAddToLibrary`), and `insert_library_items`. Insertion duplicates each item on its own (`LibraryMenuItems.getInsertedElements`, so ids shared across items don't clash), then runs `distributeLibraryItemsOnSquareGrid` and `onInsertElements`, built on `paste_elements_with_context`.
+  - `LibraryItem` keeps its keys in upstream's order (`{...item, elements}`), so saved files match.
+- **Skeleton, core (`skeleton.rs`):** `convert_to_excalidraw_elements` ports all of `packages/element/src/transform.ts`. Its new binding helpers are `isEndBoundBeyondBindingArea`, `getBoundEndExtension` (`geometry/binding.rs`) and `bindBindingElementToFixedPoint` (`transform/arrow_binding.rs`).
+- **FFI:**
+  - `crates/excalidraw-ffi/src/library.rs` holds the `ExcalidrawLibrary` object plus `addToLibrary` and `insertLibraryItems`.
+  - `crates/excalidraw-ffi/src/skeleton.rs` holds the free function `convertToExcalidrawElements` and `insertSkeleton`.
+  - All inserts end in `Inner::finish_insert`: select the new elements (frames' children excepted), then switch to the selection tool and drop any gesture or drawing session, as `addElementsFromPasteOrLibrary` does.
+  - `paste` now goes through it too, and also applies the grid, hit-tests the frame under the paste point, passes `preserveFrameChildrenOrder: true` (as `App.clipboard.ts`) and converts `programmaticAPI` skeleton clipboards.
+- **Golden:**
+  - library ops `parseLibrary`, `restoreLibraryItems`, `serializeLibrary`, `addToLibrary`, `mergeLibraryItems`, `libraryItemsHash`, `distributeLibraryItems`, `insertLibraryItems`. The harness mocks `Date.now()` to 1;
+  - the `convertToExcalidrawElements` op;
+  - cases `library-*` and `skeleton-*` (the latter from upstream's `transform.test.ts`).
+- **Deviations:**
+  - Malformed library input (`libraryItems` not an array, `elements` not an array) is rejected or dropped where upstream throws a TypeError or iterates a string.
+  - Saved library elements use `Element::to_json`'s key order.
+  - `add_to_library` with an empty selection is an error.
+  - An unknown skeleton type is an error; upstream logs it and keeps the raw skeleton.
+  - `renderEnvironment` is replaced by the measurer.
+  - The FFI's `insertLibraryItems` errors on an unknown item id.
+  - The viewport `fit` of `insertToEditor` is left to the app.
+- **Not done:**
+  - library thumbnails (apps draw `itemElementsJson`);
+  - `#addLibrary=` URLs;
+  - upstream's `Library` class (persistence adapter, `onLibraryChange` updates).
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
@@ -183,6 +214,7 @@ acceptance/run.sh                # ~10 min: also the real excalidraw-app with Pl
   - The TypeScript diagnostics the IDE reports in `generate.test.ts` and `upstream.test.ts` are noise: those files are type-checked inside the upstream tree.
 - **Long ports:** a fork with a large brief hit its 200-turn limit mid-refactor and left the tests uncompiled. Resuming it with SendMessage kept its context. Split work this size into stages, and ask for a compiling state before the limit.
   - Item 5's three-stage fork also hit its limit, but every stage compiled, so only the review and the device test were left.
+  - Item 6: forks now stop after about 5-7 minutes of turns. A fork told to "port X and add golden cases" spent every turn on the cases and wrote no Rust. Give each fork one deliverable (the harness and cases, or the Rust port, or the FFI), and say which comes first. A fork whose transport drops may have died: check the tree's modification times before assuming it is still running.
   - Broad Explore questions ("describe X, Y and Z") ran out of turns with no answer. Ask one narrow question per agent, or grep upstream yourself when the files are known.
 - **UniFFI:**
   - Error fields can't be named `message`, because it clashes with Kotlin's `Throwable.message`. Ours use `reason`.

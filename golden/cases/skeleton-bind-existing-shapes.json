@@ -1,0 +1,60 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"Test arrow bindings > should bind arrows to existing shapes when start / end provided with ids\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "ellipse",
+          "id": "ellipse-1",
+          "strokeColor": "#66a80f",
+          "x": 630,
+          "y": 316,
+          "width": 300,
+          "height": 300,
+          "backgroundColor": "#d8f5a2"
+        },
+        {
+          "type": "diamond",
+          "id": "diamond-1",
+          "strokeColor": "#9c36b5",
+          "width": 140,
+          "x": 96,
+          "y": 400
+        },
+        {
+          "type": "arrow",
+          "x": 247,
+          "y": 420,
+          "width": 395,
+          "height": 35,
+          "strokeColor": "#1864ab",
+          "start": {
+            "type": "rectangle",
+            "width": 300,
+            "height": 300
+          },
+          "end": {
+            "id": "ellipse-1"
+          }
+        },
+        {
+          "type": "arrow",
+          "x": 227,
+          "y": 450,
+          "width": 400,
+          "strokeColor": "#e67700",
+          "start": {
+            "id": "diamond-1"
+          },
+          "end": {
+            "id": "ellipse-1"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

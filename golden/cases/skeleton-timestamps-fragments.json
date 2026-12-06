@@ -1,0 +1,28 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"creation timestamps > assigns fresh timestamps to generated labels and binding endpoints\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 100,
+          "created": 123,
+          "label": {
+            "text": "label"
+          },
+          "start": {
+            "type": "rectangle"
+          },
+          "end": {
+            "type": "text",
+            "text": "end"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"sticky notes > gives the note the color of a label that sets its own\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "stickynote",
+          "x": 0,
+          "y": 0,
+          "strokeColor": "#1971c2",
+          "label": {
+            "text": "hello",
+            "strokeColor": "#e03131"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

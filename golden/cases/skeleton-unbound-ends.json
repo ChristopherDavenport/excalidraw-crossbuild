@@ -1,0 +1,56 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should keep arrows' unbound ends where they're given\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 100
+        },
+        {
+          "type": "arrow",
+          "id": "half-bound",
+          "x": 100,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              300,
+              100
+            ]
+          ],
+          "start": {
+            "id": "A"
+          }
+        },
+        {
+          "type": "arrow",
+          "id": "unbound",
+          "x": 100,
+          "y": 300,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              300,
+              0
+            ]
+          ]
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

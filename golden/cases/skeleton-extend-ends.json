@@ -1,0 +1,86 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should extend arrow ends falling short of the elements they're bound to onto them\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 20
+        },
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 500,
+          "y": 0,
+          "width": 100,
+          "height": 20
+        },
+        {
+          "type": "arrow",
+          "id": "short",
+          "x": 150,
+          "y": 10,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              250,
+              0
+            ]
+          ],
+          "end": {
+            "id": "B"
+          }
+        },
+        {
+          "type": "arrow",
+          "id": "stub",
+          "x": 180,
+          "y": 10,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A"
+          }
+        },
+        {
+          "type": "arrow",
+          "id": "too-short",
+          "x": 200,
+          "y": 10,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              0
+            ]
+          ],
+          "end": {
+            "id": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

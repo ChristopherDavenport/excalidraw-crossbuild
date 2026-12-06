@@ -1,0 +1,243 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should create shapes for start / end without ids where arrows in any direction start / end\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "diagonal",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              100
+            ]
+          ],
+          "start": {
+            "type": "rectangle"
+          },
+          "end": {
+            "type": "ellipse"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "diagonal",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              100,
+              100
+            ]
+          ],
+          "start": {
+            "type": "diamond"
+          },
+          "end": {
+            "type": "text",
+            "text": "end"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "vertical",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              200
+            ]
+          ],
+          "start": {
+            "type": "rectangle"
+          },
+          "end": {
+            "type": "ellipse"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "vertical",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              200
+            ]
+          ],
+          "start": {
+            "type": "diamond"
+          },
+          "end": {
+            "type": "text",
+            "text": "end"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "right-to-left",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              -200,
+              0
+            ]
+          ],
+          "start": {
+            "type": "rectangle"
+          },
+          "end": {
+            "type": "ellipse"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "right-to-left",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              -200,
+              0
+            ]
+          ],
+          "start": {
+            "type": "diamond"
+          },
+          "end": {
+            "type": "text",
+            "text": "end"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "multi-point",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              150
+            ],
+            [
+              200,
+              150
+            ]
+          ],
+          "start": {
+            "type": "rectangle"
+          },
+          "end": {
+            "type": "ellipse"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "multi-point",
+          "x": 0,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              150
+            ],
+            [
+              200,
+              150
+            ]
+          ],
+          "start": {
+            "type": "diamond"
+          },
+          "end": {
+            "type": "text",
+            "text": "end"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

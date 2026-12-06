@@ -1,0 +1,52 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should transform to labelled arrows when label provided for arrows\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 100,
+          "label": {
+            "text": "LABELED ARROW"
+          }
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 200,
+          "label": {
+            "text": "STYLED LABELED ARROW",
+            "strokeColor": "#099268",
+            "fontSize": 20
+          }
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 300,
+          "strokeColor": "#1098ad",
+          "strokeWidth": 2,
+          "label": {
+            "text": "ANOTHER STYLED LABELLED ARROW"
+          }
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 400,
+          "strokeColor": "#1098ad",
+          "strokeWidth": 2,
+          "label": {
+            "text": "ANOTHER STYLED LABELLED ARROW",
+            "strokeColor": "#099268"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

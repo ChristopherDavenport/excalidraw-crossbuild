@@ -183,6 +183,93 @@ pub(crate) fn unbind_binding_element_in_scene(
     Some(binding.element_id)
 }
 
+/// `isEndBoundBeyondBindingArea(arrow, startOrEnd, elementsMap, zoom)`
+/// (`binding.ts`): whether the arrow's end is bound to an element it lies
+/// beyond the binding area of, i.e. one it couldn't be bound to in the
+/// editor (a participant's header in a sequence diagram, as mermaid lays it
+/// out). `zoom` is `zoom.value`.
+pub fn is_end_bound_beyond_binding_area(
+    arrow: &Element,
+    start_or_end: StartOrEnd,
+    elements_map: ElementsMap<'_>,
+    zoom: f64,
+) -> bool {
+    let Some(bindable_element) =
+        binding_of(arrow, start_or_end).and_then(|b| elements_map.get(&b.element_id))
+    else {
+        return false;
+    };
+    is_bindable_element(bindable_element, true)
+        && !super::collision::is_point_in_binding_area(
+            get_point_at_index_global_coordinates(
+                arrow,
+                match start_or_end {
+                    StartOrEnd::Start => 0,
+                    StartOrEnd::End => -1,
+                },
+                elements_map,
+            ),
+            bindable_element,
+            elements_map,
+            zoom,
+        )
+}
+
+/// `MIN_BOUND_END_EXTENSION` (`binding.ts`): how far at least to extend an
+/// arrow's end segment looking for what it's bound to.
+const MIN_BOUND_END_EXTENSION: f64 = 100.0;
+
+/// `getBoundEndExtension(arrow, startOrEnd, elementsMap)` (`binding.ts`):
+/// extends the arrow's bound end along its end segment, by the segment's
+/// length (at least [`MIN_BOUND_END_EXTENSION`]), to where it reaches the
+/// element it's bound to, off it by the binding gap. `None` if it doesn't
+/// reach it.
+pub fn get_bound_end_extension(
+    arrow: &Element,
+    start_or_end: StartOrEnd,
+    elements_map: ElementsMap<'_>,
+) -> Option<Point> {
+    let bindable_element =
+        binding_of(arrow, start_or_end).and_then(|b| elements_map.get(&b.element_id))?;
+    if !is_bindable_element(bindable_element, true) || arrow.points().map_or(0, <[_]>::len) < 2 {
+        return None;
+    }
+    let (end_index, adjacent_index) = match start_or_end {
+        StartOrEnd::Start => (0, 1),
+        StartOrEnd::End => (-1, -2),
+    };
+    let end = get_point_at_index_global_coordinates(arrow, end_index, elements_map);
+    let adjacent = get_point_at_index_global_coordinates(arrow, adjacent_index, elements_map);
+    let segment_length = point_distance(adjacent, end);
+    if segment_length < PRECISION {
+        return None;
+    }
+    let extension = line_segment(
+        end,
+        point_from_vector(
+            vector_scale(
+                vector_normalize(vector_from_point(end, adjacent)),
+                jsmath::max(segment_length, MIN_BOUND_END_EXTENSION),
+            ),
+            end,
+        ),
+    );
+    let mut hits = intersect_element_with_line_segment(
+        bindable_element,
+        elements_map,
+        extension,
+        get_binding_gap(bindable_element),
+        false,
+    );
+    // `Array.prototype.sort` is stable, as `sort_by` is
+    hits.sort_by(|a, b| {
+        (point_distance_sq(*a, end) - point_distance_sq(*b, end))
+            .partial_cmp(&0.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    hits.first().copied()
+}
+
 /// `updateBoundArrow(arrow, scene, elementsMap, renderEnvironment,
 /// boundElementMoved)` (`binding.ts`): puts both bound ends of the arrow at
 /// `elements[arrow_index]` where their bindings say, then re-wraps its

@@ -1,0 +1,97 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"Test arrow bindings > should bind when ids referenced before the element data\".",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "convertToExcalidrawElements",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "arrow",
+          "x": 460,
+          "y": 239,
+          "width": 94.00000000000011,
+          "height": 0.01880000000002724,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 48271,
+          "version": 5,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              94.00000000000011,
+              0.01880000000002724
+            ]
+          ],
+          "startBinding": null,
+          "endBinding": {
+            "elementId": "rect-1",
+            "mode": "orbit",
+            "fixedPoint": [
+              0,
+              0.5001
+            ]
+          },
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "rect-1",
+          "type": "rectangle",
+          "x": 560,
+          "y": 139,
+          "width": 100,
+          "height": 200,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "#bac8ff",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 3,
+          "versionNonce": 902075297,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "id": "id0",
+              "type": "arrow"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false
+        }
+      ]
+    }
+  ]
+}

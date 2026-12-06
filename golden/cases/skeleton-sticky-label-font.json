@@ -1,0 +1,23 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"sticky notes > binds a label whose font size becomes the note's ceiling\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "stickynote",
+          "x": 100,
+          "y": 100,
+          "strokeColor": "#1971c2",
+          "label": {
+            "text": "hello",
+            "fontSize": 28
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should store bound arrow labels' x/y where the placed arrows put them\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A0",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 20
+        },
+        {
+          "type": "rectangle",
+          "id": "B0",
+          "x": 500,
+          "y": 0,
+          "width": 100,
+          "height": 20
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 10,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              400,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A0"
+          },
+          "end": {
+            "id": "B0"
+          },
+          "label": {
+            "text": "aaaa bbbb cccc dddd eeee fff"
+          }
+        },
+        {
+          "type": "rectangle",
+          "id": "A1",
+          "x": 0,
+          "y": 100,
+          "width": 100,
+          "height": 20
+        },
+        {
+          "type": "rectangle",
+          "id": "B1",
+          "x": 500,
+          "y": 100,
+          "width": 100,
+          "height": 20
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 110,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              400,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A1"
+          },
+          "end": {
+            "id": "B1"
+          },
+          "label": {
+            "text": "aaaa bbbb cccc dddd eeee fff",
+            "labelPosition": 0.25
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

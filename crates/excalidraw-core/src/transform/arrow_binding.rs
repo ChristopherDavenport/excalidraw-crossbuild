@@ -231,6 +231,33 @@ fn bind_binding_element_with(
     true
 }
 
+/// `bindBindingElementToFixedPoint(arrow, bindableElement, startOrEnd,
+/// fixedPoint, scene)` (`binding.ts`): binds the arrow's end in `orbit`
+/// mode at an explicit fixed point of the target (normalized), rather than
+/// at the point under the end. Returns `false` if the arrow or target is
+/// missing.
+pub fn bind_binding_element_to_fixed_point(
+    elements: &mut [Element],
+    arrow_id: &str,
+    target_id: &str,
+    start_or_end: StartOrEnd,
+    fixed_point: Point,
+    env: &mut dyn Env,
+) -> bool {
+    let map = ElementsMap::non_deleted(elements);
+    let (Some(ai), Some(_)) = (map.index_of(arrow_id), map.get(target_id)) else {
+        return false;
+    };
+    let binding = Binding {
+        element_id: target_id.to_owned(),
+        fixed_point: crate::geometry::normalize_fixed_point(fixed_point),
+        mode: BindMode::Orbit,
+        extra: Default::default(),
+    };
+    apply_binding(elements, ai, target_id, binding, start_or_end, false, env);
+    true
+}
+
 /// `unbindBindingElement(arrow, startOrEnd, scene)` (`binding.ts`): detaches
 /// the arrow's end. Returns the id of the element it was bound to.
 pub fn unbind_arrow_end(

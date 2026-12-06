@@ -252,6 +252,42 @@ inside `<metadata>`. The embedded scene is compressed with zlib rather than
 pako, so its base64 differs. Both payloads are decoded and compared as JSON
 instead.
 
+### Library ops
+
+`.excalidrawlib` libraries (`crates/excalidraw-core/src/library.rs`). The
+harness keeps a library in `state.library`, empty at the start of a case.
+Each op records the library, or what it returned, in the step's `result`.
+Only `insertLibraryItems` changes the elements. `Date.now()` is mocked to `1`
+(the `DeterministicEnv`'s `now`) for `created`, and `getExportSource()` is
+`https://excalidraw.com`.
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `parseLibrary` | `json` (a string, or a value that is stringified first), `defaultStatus?` | `parseLibraryJSON(json, defaultStatus)` (`data/blob.ts`) replaces the library; `result` is `{library}`, or `{error: message}` if it threw (the library is then unchanged) |
+| `restoreLibraryItems` | `items`, `defaultStatus?` (default `"unpublished"`) | `restoreLibraryItems(items, defaultStatus)` (`data/restore.ts`) replaces the library; `result` is `{library}` |
+| `serializeLibrary` | `itemIds?` | `serializeLibraryAsJSON(items)` (`data/json.ts`); `result` is the file as a string |
+| `addToLibrary` | `selectedElementIds`, `editingGroupId?` | `actionAddToLibrary.perform` (`actions/actionAddToLibrary.ts`) on the actions appState, with the library at hand instead of the async `app.library`: a new item `{id, status: "unpublished", elements, created}` put first. `result` is `{library}`, or `{error: "libraryElementTypeError.<type>"}` for a `LIBRARY_DISABLED_TYPES` element |
+| `mergeLibraryItems` | `items` | `mergeLibraryItems(library, restoreLibraryItems(items, "unpublished"))` (`data/library.ts`) replaces the library; `result` is `{library}` |
+| `libraryItemsHash` | none | `getLibraryItemsHash(library)`; `result` is the number |
+| `distributeLibraryItems` | `itemIds?` | `distributeLibraryItemsOnSquareGrid(items)`; `result` is the elements |
+| `insertLibraryItems` | `itemIds?`, `x`, `y`, `gridSize?` | A click on items in the library menu: `LibraryMenuItems.getInsertedElements` (each item through `duplicateElements({type: "everything", randomizeSeed: true, preserveFrameChildrenOrder: true})`), `distributeLibraryItemsOnSquareGrid`, then `App.onInsertElements`, which is `addElementsFromPasteOrLibrary` at the viewport centre: the `paste` op at (`x`, `y`) |
+
+`itemIds` picks items in that order (the menu takes them in library order);
+without it, the op uses the whole library.
+
+Rust compares `serializeLibrary`'s string byte for byte, except for the key
+order inside elements. Upstream's follows the order restore built, ours is
+`Element::to_json`'s. The runner puts the expected elements' keys in our
+order once their values match.
+
+### Skeleton ops
+
+The skeleton API (`crates/excalidraw-core/src/skeleton.rs`).
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `convertToExcalidrawElements` | `skeleton` (an array of element skeletons), `regenerateIds?` | `convertToExcalidrawElements(cloneJSON(skeleton), {regenerateIds})` (`packages/element/src/transform.ts`); without `regenerateIds` no options are passed (ids are regenerated). The result replaces the elements. Rust passes `TestMeasurer` for the `renderEnvironment` |
+
 ### App ops
 
 Cases named `app-*.json` drive the real editor. `generate.sh` copies
@@ -401,6 +437,14 @@ down. Coverage:
   `reuseImages`, dark mode), freedraw (simulated and real pressure, constant
   width, closed fills), sticky notes, embeddable and iframe placeholders,
   links, the export size options, backgrounds, dark theme and `embedScene`.
+- **Libraries (`library-*`):** loading upstream's v1 fixture, v2 files with
+  legacy, partial (missing or falsy `id`, `status`, `created`), deleted-only,
+  element-less and junk items, invalid files, `libraryItems || library`;
+  saving (key order); `actionAddToLibrary` (bound text, groups, frame
+  children, a disabled type); merging; the items hash; the square grid
+  (upstream's test, 1 to 5 items); and inserting (new ids with bindings,
+  groups and frames kept, duplicate ids across items, a frame under the
+  insert position, grid snapping).
 - **Transform handles (`selection-transform-handles`):** handle positions
   and the handle under a point for every element kind (rotated, small,
   two-point lines both ways, labelled arrows, elbow arrows, frames, images

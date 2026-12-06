@@ -1,0 +1,97 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should keep arrow labels clear of the arrow's ends when labelPosition puts them on a stretch placing trimmed off\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A0",
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 100
+        },
+        {
+          "type": "rectangle",
+          "id": "B0",
+          "x": 400,
+          "y": 0,
+          "width": 100,
+          "height": 100
+        },
+        {
+          "type": "arrow",
+          "id": "arrow0",
+          "x": 50,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              400,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A0"
+          },
+          "end": {
+            "id": "B0"
+          },
+          "label": {
+            "text": "LABEL",
+            "labelPosition": 0.05
+          }
+        },
+        {
+          "type": "rectangle",
+          "id": "A1",
+          "x": 0,
+          "y": 200,
+          "width": 100,
+          "height": 100
+        },
+        {
+          "type": "rectangle",
+          "id": "B1",
+          "x": 400,
+          "y": 200,
+          "width": 100,
+          "height": 100
+        },
+        {
+          "type": "arrow",
+          "id": "arrow1",
+          "x": 50,
+          "y": 250,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              400,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A1"
+          },
+          "end": {
+            "id": "B1"
+          },
+          "label": {
+            "text": "LABEL",
+            "labelPosition": 0.95
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

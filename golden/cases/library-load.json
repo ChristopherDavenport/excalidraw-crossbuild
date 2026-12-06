@@ -1,0 +1,274 @@
+{
+  "description": "parseLibraryJSON (v1 fixture, v2 with legacy, partial, deleted-only and junk items), isValidLibrary errors, libraryItems || library, restoreLibraryItems, serializeLibraryAsJSON (key order), getLibraryItemsHash",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "parseLibrary",
+      "json": "{\n  \"type\": \"excalidrawlib\",\n  \"version\": 1,\n  \"library\": [\n    [\n      {\n        \"type\": \"rectangle\",\n        \"version\": 38,\n        \"versionNonce\": 1046419680,\n        \"isDeleted\": false,\n        \"id\": \"A\",\n        \"fillStyle\": \"hachure\",\n        \"strokeWidth\": 1,\n        \"strokeStyle\": \"solid\",\n        \"roughness\": 1,\n        \"opacity\": 100,\n        \"angle\": 0,\n        \"x\": 21801,\n        \"y\": 719.5,\n        \"strokeColor\": \"#c92a2a\",\n        \"backgroundColor\": \"#e64980\",\n        \"width\": 50,\n        \"height\": 30,\n        \"seed\": 117297479,\n        \"groupIds\": [],\n        \"strokeSharpness\": \"sharp\",\n        \"boundElementIds\": []\n      }\n    ]\n  ]\n}\n"
+    },
+    {
+      "op": "serializeLibrary"
+    },
+    {
+      "op": "libraryItemsHash"
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidrawlib",
+        "version": 2,
+        "source": "https://example.com",
+        "libraryItems": [
+          {
+            "id": "item-full",
+            "status": "published",
+            "elements": [
+              {
+                "id": "A",
+                "type": "rectangle",
+                "x": 10,
+                "y": 20,
+                "width": 100,
+                "height": 100,
+                "seed": 5,
+                "versionNonce": 7
+              }
+            ],
+            "created": 123,
+            "name": "Full",
+            "custom": {
+              "x": 1
+            }
+          },
+          {
+            "elements": [
+              {
+                "id": "B",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 40,
+                "height": 30
+              },
+              {
+                "id": "B2",
+                "type": "ellipse",
+                "x": 50,
+                "y": 0,
+                "width": 20,
+                "height": 20
+              }
+            ]
+          },
+          {
+            "name": "zero",
+            "created": 0,
+            "id": "",
+            "status": "",
+            "elements": [
+              {
+                "id": "C",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100
+              }
+            ]
+          },
+          [
+            {
+              "id": "legacy-1",
+              "type": "rectangle",
+              "x": 5,
+              "y": 5,
+              "width": 10,
+              "height": 10
+            }
+          ],
+          {
+            "id": "all-deleted",
+            "status": "unpublished",
+            "created": 5,
+            "elements": [
+              {
+                "id": "D",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "isDeleted": true
+              }
+            ]
+          },
+          5,
+          {
+            "id": "no-elements",
+            "status": "unpublished",
+            "created": 9
+          },
+          {
+            "id": "with-deleted",
+            "status": "unpublished",
+            "created": 9,
+            "elements": [
+              {
+                "id": "E1",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100
+              },
+              {
+                "id": "E2",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "isDeleted": true
+              },
+              {
+                "type": "selection",
+                "id": "S"
+              }
+            ]
+          }
+        ]
+      },
+      "defaultStatus": "published"
+    },
+    {
+      "op": "serializeLibrary"
+    },
+    {
+      "op": "libraryItemsHash"
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidrawlib",
+        "version": 3,
+        "libraryItems": []
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidraw",
+        "version": 2,
+        "libraryItems": []
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "json": [
+        1,
+        2
+      ]
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidrawlib",
+        "version": 1
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidrawlib",
+        "version": 2,
+        "libraryItems": [],
+        "library": [
+          [
+            {
+              "id": "ignored",
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": 100,
+              "height": 100
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidrawlib",
+        "version": 1,
+        "libraryItems": null,
+        "library": [
+          [
+            {
+              "id": "v1a",
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": 100,
+              "height": 100
+            }
+          ],
+          [
+            {
+              "id": "v1b",
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": 30,
+              "height": 30
+            },
+            {
+              "id": "v1c",
+              "type": "rectangle",
+              "x": 40,
+              "y": 0,
+              "width": 30,
+              "height": 30
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "op": "serializeLibrary"
+    },
+    {
+      "op": "restoreLibraryItems",
+      "items": [
+        [
+          {
+            "id": "r1",
+            "type": "rectangle",
+            "x": 0,
+            "y": 0,
+            "width": 100,
+            "height": 100
+          }
+        ],
+        {
+          "elements": [
+            {
+              "id": "r2",
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": 100,
+              "height": 100
+            }
+          ],
+          "id": "keep"
+        }
+      ],
+      "defaultStatus": "unpublished"
+    },
+    {
+      "op": "libraryItemsHash"
+    }
+  ]
+}

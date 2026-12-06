@@ -15,7 +15,7 @@
 
 mod app_state;
 mod element;
-mod js;
+pub(crate) mod js;
 mod legacy_binding;
 mod link;
 mod repair;
@@ -192,61 +192,4 @@ pub fn load_scene(
     Ok(restore(raw, local_elements, opts, m, env))
 }
 
-/// A restored library item: its non-deleted elements and its other
-/// properties (`id`, `status`, `created`, `name`, ...).
-#[derive(Clone, Debug, PartialEq)]
-pub struct LibraryItem {
-    pub elements: Vec<Element>,
-    pub props: JsonMap,
-}
-
-/// `restoreLibraryItems(libraryItems, defaultStatus)`: migrates legacy
-/// items (bare element arrays) and drops items left without elements.
-pub fn restore_library_items(
-    library_items: &[Value],
-    default_status: &str,
-    m: &dyn TextMeasurer,
-    env: &mut dyn Env,
-) -> Vec<LibraryItem> {
-    let mut restored_items = Vec::new();
-    for item in library_items {
-        let (elements, props) = if let Value::Array(elements) = item {
-            // migrate older libraries
-            let mut props = JsonMap::new();
-            props.insert("status".into(), Value::String(default_status.to_owned()));
-            props.insert("id".into(), Value::String(env.random_id()));
-            props.insert("created".into(), Value::from(env.now_ms()));
-            (elements.clone(), props)
-        } else {
-            let Some(obj) = item.as_object() else {
-                continue;
-            };
-            let mut props = obj.clone();
-            let elements = match props.shift_remove("elements") {
-                Some(Value::Array(a)) => a,
-                _ => Vec::new(),
-            };
-            let truthy = |k: &str, p: &JsonMap| js::truthy(p.get(k));
-            if !truthy("id", &props) {
-                props.insert("id".into(), Value::String(env.random_id()));
-            }
-            if !truthy("status", &props) {
-                props.insert("status".into(), Value::String(default_status.to_owned()));
-            }
-            if !truthy("created", &props) {
-                props.insert("created".into(), Value::from(env.now_ms()));
-            }
-            (elements, props)
-        };
-        // restoreLibraryItem
-        let elements: Vec<Element> =
-            restore_elements(&elements, None, RestoreOptions::none(), m, env)
-                .into_iter()
-                .filter(|e| !e.is_deleted)
-                .collect();
-        if !elements.is_empty() {
-            restored_items.push(LibraryItem { elements, props });
-        }
-    }
-    restored_items
-}
+pub use crate::library::{restore_library_items, LibraryItem};

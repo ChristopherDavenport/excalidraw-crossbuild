@@ -1,0 +1,51 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should clamp out-of-range arrow label positions as restore does\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 0,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              200,
+              0
+            ]
+          ],
+          "label": {
+            "text": "LABEL",
+            "labelPosition": -1
+          }
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              200,
+              0
+            ]
+          ],
+          "label": {
+            "text": "LABEL",
+            "labelPosition": 5
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

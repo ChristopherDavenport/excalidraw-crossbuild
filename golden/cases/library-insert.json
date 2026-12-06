@@ -1,0 +1,251 @@
+{
+  "description": "inserting library items as the library menu does (each item duplicated on its own, distributed on a grid, then addElementsFromPasteOrLibrary at the viewport centre): new ids with bindings, groups and frames kept, duplicate ids across items, a target frame, grid snapping",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "SF",
+        "type": "frame",
+        "x": 1000,
+        "y": 1000,
+        "width": 600,
+        "height": 600,
+        "name": "Scene frame"
+      },
+      {
+        "id": "S",
+        "type": "rectangle",
+        "x": -300,
+        "y": -300,
+        "width": 100,
+        "height": 100
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "parseLibrary",
+      "json": {
+        "type": "excalidrawlib",
+        "version": 2,
+        "source": "https://excalidraw.com",
+        "libraryItems": [
+          {
+            "id": "bound",
+            "status": "unpublished",
+            "created": 0,
+            "name": "test",
+            "elements": [
+              {
+                "id": "rectangle1",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "boundElements": [
+                  {
+                    "type": "text",
+                    "id": "text1"
+                  },
+                  {
+                    "type": "arrow",
+                    "id": "arrow1"
+                  }
+                ]
+              },
+              {
+                "id": "text1",
+                "type": "text",
+                "x": 35,
+                "y": 37.5,
+                "width": 30,
+                "height": 25,
+                "text": "ola",
+                "originalText": "ola",
+                "fontSize": 20,
+                "fontFamily": 5,
+                "containerId": "rectangle1",
+                "textAlign": "center",
+                "verticalAlign": "middle",
+                "lineHeight": 1.25
+              },
+              {
+                "id": "arrow1",
+                "type": "arrow",
+                "x": 50,
+                "y": 200,
+                "width": 0,
+                "height": 95,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    -95
+                  ]
+                ],
+                "endBinding": {
+                  "elementId": "rectangle1",
+                  "fixedPoint": [
+                    0.5,
+                    1
+                  ],
+                  "mode": "orbit"
+                }
+              }
+            ]
+          },
+          {
+            "id": "grouped",
+            "status": "published",
+            "created": 2,
+            "elements": [
+              {
+                "id": "ga",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 40,
+                "height": 40,
+                "groupIds": [
+                  "inner",
+                  "outer"
+                ]
+              },
+              {
+                "id": "gb",
+                "type": "rectangle",
+                "x": 50,
+                "y": 0,
+                "width": 40,
+                "height": 40,
+                "groupIds": [
+                  "inner",
+                  "outer"
+                ]
+              },
+              {
+                "id": "gc",
+                "type": "ellipse",
+                "x": 0,
+                "y": 50,
+                "width": 90,
+                "height": 30,
+                "groupIds": [
+                  "outer"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "framed",
+            "status": "published",
+            "created": 3,
+            "elements": [
+              {
+                "id": "fc1",
+                "type": "rectangle",
+                "x": 10,
+                "y": 10,
+                "width": 30,
+                "height": 30,
+                "frameId": "lf"
+              },
+              {
+                "id": "lf",
+                "type": "frame",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 60,
+                "name": "Lib frame"
+              },
+              {
+                "id": "fc2",
+                "type": "rectangle",
+                "x": 50,
+                "y": 10,
+                "width": 30,
+                "height": 30,
+                "frameId": "lf"
+              }
+            ]
+          },
+          {
+            "id": "item1",
+            "status": "published",
+            "created": 1,
+            "elements": [
+              {
+                "id": "elem1",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 50,
+                "height": 50
+              }
+            ]
+          },
+          {
+            "id": "item1b",
+            "status": "published",
+            "created": 1,
+            "elements": [
+              {
+                "id": "elem1",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 50,
+                "height": 50
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "insertLibraryItems",
+      "itemIds": [
+        "bound"
+      ],
+      "x": 0,
+      "y": 0
+    },
+    {
+      "op": "insertLibraryItems",
+      "itemIds": [
+        "item1",
+        "item1b"
+      ],
+      "x": 500,
+      "y": 500
+    },
+    {
+      "op": "insertLibraryItems",
+      "itemIds": [
+        "grouped",
+        "framed"
+      ],
+      "x": 1300,
+      "y": 1300
+    },
+    {
+      "op": "insertLibraryItems",
+      "x": 33,
+      "y": -71,
+      "gridSize": 20
+    }
+  ]
+}

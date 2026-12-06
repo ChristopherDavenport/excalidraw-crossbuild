@@ -1,0 +1,21 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should contains customData if provided\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "x": 100,
+          "y": 100,
+          "customData": {
+            "createdBy": "user01"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

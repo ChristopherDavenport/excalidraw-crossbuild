@@ -1,0 +1,40 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should transform linear elements\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 20
+        },
+        {
+          "type": "arrow",
+          "x": 450,
+          "y": 20,
+          "startArrowhead": "dot",
+          "endArrowhead": "triangle",
+          "strokeColor": "#1971c2",
+          "strokeWidth": 2
+        },
+        {
+          "type": "line",
+          "x": 100,
+          "y": 60
+        },
+        {
+          "type": "line",
+          "x": 450,
+          "y": 60,
+          "strokeColor": "#2f9e44",
+          "strokeWidth": 2,
+          "strokeStyle": "dotted"
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

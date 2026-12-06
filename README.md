@@ -6,7 +6,7 @@ A Rust library that reads, edits and writes [Excalidraw](https://excalidraw.com)
 
 ## Status
 
-Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering with SVG and PNG export, bundled fonts for text measurement, Obsidian `.excalidraw.md` files, undo/redo, the selection with the selection tool's gestures, drawing tools, point editing and binding, and access to the app state and image files.
+Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering with SVG and PNG export, bundled fonts for text measurement, Obsidian `.excalidraw.md` files, undo/redo, the selection with the selection tool's gestures, drawing tools, point editing and binding, access to the app state and image files, libraries and the skeleton API.
 
 | Area | Ported from upstream | Verified by |
 |---|---|---|
@@ -28,6 +28,8 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 | Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
 | Undo/redo, change capture for sync | `packages/history` (`store.ts`, `delta.ts`, `history.ts`), `actionHistory.tsx` | 21 golden cases (193 steps: elements, both stacks, emitted increments), 19 ported tests |
 | Selection, hit testing, tap/drag/box-select/double-tap gestures, transform handles, selection overlay | `App.selection.ts`, `App.selectionTool.ts`, `selection.ts`, `transformHandles.ts`, `resizeTest.ts`, `interactiveScene.ts` | 7 golden cases driving the real editor (184 steps), 1 golden case of handle geometry, 51 ported tests |
+| Libraries (`.excalidrawlib` v1 and v2): load, save, merge, add the selection, insert items | `data/library.ts`, `data/blob.ts`, `data/json.ts`, `restoreLibraryItems`, `actionAddToLibrary.ts`, `App.addElementsFromPasteOrLibrary` | 4 golden cases (38 steps), 11 ported tests, FFI tests |
+| Skeleton API (`convertToExcalidrawElements`): labels, arrows bound to existing or new shapes, frames' children | `packages/element/src/transform.ts` | 47 golden cases (62 steps) from upstream's `transform.test.ts` |
 | Obsidian `.excalidraw.md` | the plugin's file format (no plugin code; it is AGPL) | 29 real vault files round-trip byte for byte; lz-string against the JS package |
 
 ### Not yet supported
@@ -47,6 +49,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Selection tool:** cropping, links, the lasso, Alt-drag duplication, and grid and object snapping. Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
+- **Libraries:** item thumbnails (draw `itemElementsJson`), installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). iOS is untested: `scripts/build-ios.sh` needs a Mac.
 - **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
 
@@ -95,7 +98,9 @@ Other operations:
 - drawing: `setActiveTool` / `activeTool` (rectangle, diamond, ellipse, sticky note, frame, freedraw, line, arrow; `locked` keeps the tool), `setCurrentItem` / `currentItem` (the style of new elements, as the web editor's `currentItem*` keys), `finalizeDrawing` (Enter: finishes a line placed point by point with a mouse), `drawingElement`, `isPlacingPoints`, `pointerCancel`, `setPenMode` / `penMode` (fingers don't draw; turned on by the first pen stroke), `setViewportSize` (a tap with the line tool draws a line 70% of the width, at most 100px), `setBindingPreference` / `bindingPreference` (arrows bind to the shapes their ends are on as they are drawn; on by default, and Ctrl/Cmd flips it for one pointer event), `setMidpointSnapping` (an arrow end snaps to the middle of a shape's side), `suggestedBinding` (the shape the arrow being drawn or dragged would bind to, to highlight);
 - the line editor: `lineEditor` (the selected line or arrow: `isEditing`, `selectedPointsIndices`, `hoverPointIndex`; a mouse `pointerMove` with no button down updates the hover), `lineEditorHandles` (point handles, midpoints and the hover highlight, as the web editor draws them), `enterLineEditor` (Enter), `exitLineEditor` (Escape); in the editor, taps select points (Shift adds), dragging a midpoint adds a point, and `deleteElements()` / `duplicateElements()` delete or duplicate the selected points;
 - `elementAt` / `elementsAt` (hit tests), `elementBounds`, `selectionBounds`, `transformHandleAt`, `setFormFactor` (phone, tablet, desktop handles);
-- `copy` / `paste` (in the web clipboard format);
+- `copy` / `paste` (in the web clipboard format, including skeleton clipboard data; one undo step, the selection tool becomes active);
+- libraries: `ExcalidrawLibrary.fromJson` (v1 or v2 `.excalidrawlib`) / `newEmpty`, `toJson` (v2), `items`, `itemElementsJson` (for previews), `setItemName`, `removeItems`, `merge` (another library's new items first), `hash`; on the document, `addToLibrary(library, ids)` (the selection by default; images and embeds are refused, as on the web) and `insertLibraryItems(library, itemIds, x, y)` (new ids, laid out on a grid as the web's library menu does, one undo step);
+- the skeleton API: `convertToExcalidrawElements(skeletonJson)` (upstream's `convertToExcalidrawElements`, returning element JSON) and `insertSkeleton(skeletonJson, x, y)` (converts and inserts as the web's text-to-diagram dialog does, one undo step);
 - `bindArrow` / `unbindArrow`, `unbindText`;
 - `reconcile` (merge another copy of the scene; never undoable);
 - `canUndo` / `canRedo`, `clearHistory`;
@@ -113,7 +118,7 @@ Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindi
 
 ## Verification
 
-`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 146 scripted cases (1,273 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
+`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 197 scripted cases (1,373 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
 
 That works because randomness and time are injected (`env::DeterministicEnv` mirrors upstream's test mode exactly), and because trigonometry uses a port of V8's math (`rough::jsmath`). The standard library's `sin`/`cos` differ from V8's in the last bit on a few percent of inputs.
 

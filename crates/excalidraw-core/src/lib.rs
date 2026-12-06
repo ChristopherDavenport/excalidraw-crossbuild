@@ -12,10 +12,12 @@
 //! - [`restore`]: normalization of files from the wild (`data/restore.ts`).
 //! - [`embed`]: scenes embedded in `.excalidraw.png` / `.excalidraw.svg`.
 //! - [`files`]: the scene's binary files: ids, data URLs, adding files (`data/blob.ts`).
+//! - [`library`]: `.excalidrawlib` libraries: load, save, merge, add to and insert from.
 //! - [`history`]: the store, deltas and undo/redo (`packages/history`).
 //! - [`render`]: element shapes, a display list for native renderers, SVG export.
 //! - [`obsidian`]: `.excalidraw.md` drawings of the Obsidian Excalidraw plugin.
 //! - [`scene`]: the file-level document.
+//! - [`skeleton`]: elements from skeletons (`convertToExcalidrawElements`, `element/src/transform.ts`).
 
 pub mod actions;
 pub mod embed;
@@ -25,6 +27,7 @@ pub mod fractional_index;
 pub mod geometry;
 pub mod history;
 pub mod json;
+pub mod library;
 pub mod model;
 pub mod mutate;
 pub mod obsidian;
@@ -33,6 +36,7 @@ pub mod render;
 pub mod restore;
 pub mod rough;
 pub mod scene;
+pub mod skeleton;
 pub mod text;
 pub mod transform;
 

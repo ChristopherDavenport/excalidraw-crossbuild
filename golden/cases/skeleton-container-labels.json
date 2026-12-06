@@ -1,0 +1,77 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should transform to text containers when label provided\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "x": 100,
+          "y": 100,
+          "label": {
+            "text": "RECTANGLE TEXT CONTAINER"
+          }
+        },
+        {
+          "type": "ellipse",
+          "x": 500,
+          "y": 100,
+          "width": 200,
+          "label": {
+            "text": "ELLIPSE TEXT CONTAINER"
+          }
+        },
+        {
+          "type": "diamond",
+          "x": 100,
+          "y": 150,
+          "width": 280,
+          "label": {
+            "text": "DIAMOND\nTEXT CONTAINER"
+          }
+        },
+        {
+          "type": "diamond",
+          "x": 100,
+          "y": 400,
+          "width": 300,
+          "backgroundColor": "#fff3bf",
+          "strokeWidth": 2,
+          "label": {
+            "text": "STYLED DIAMOND TEXT CONTAINER",
+            "strokeColor": "#099268",
+            "fontSize": 20
+          }
+        },
+        {
+          "type": "rectangle",
+          "x": 500,
+          "y": 300,
+          "width": 200,
+          "strokeColor": "#c2255c",
+          "label": {
+            "text": "TOP LEFT ALIGNED RECTANGLE TEXT CONTAINER",
+            "textAlign": "left",
+            "verticalAlign": "top",
+            "fontSize": 20
+          }
+        },
+        {
+          "type": "ellipse",
+          "x": 500,
+          "y": 500,
+          "strokeColor": "#f08c00",
+          "backgroundColor": "#ffec99",
+          "width": 200,
+          "label": {
+            "text": "STYLED ELLIPSE TEXT CONTAINER",
+            "strokeColor": "#c2255c"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

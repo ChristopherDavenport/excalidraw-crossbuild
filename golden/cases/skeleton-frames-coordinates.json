@@ -1,0 +1,43 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"Test Frames > should consider user defined frame coordinates calculated when provided\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "x": 10,
+          "y": 10,
+          "strokeWidth": 2,
+          "id": "1"
+        },
+        {
+          "type": "diamond",
+          "x": 120,
+          "y": 20,
+          "backgroundColor": "#fff3bf",
+          "strokeWidth": 2,
+          "label": {
+            "text": "HELLO EXCALIDRAW",
+            "strokeColor": "#099268",
+            "fontSize": 30
+          },
+          "id": "2"
+        },
+        {
+          "type": "frame",
+          "children": [
+            "1",
+            "2"
+          ],
+          "name": "My frame",
+          "x": 100,
+          "y": 300
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

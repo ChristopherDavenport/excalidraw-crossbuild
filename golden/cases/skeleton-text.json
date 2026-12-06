@@ -1,0 +1,27 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should transform text element\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "text",
+          "x": 100,
+          "y": 100,
+          "text": "HELLO WORLD!"
+        },
+        {
+          "type": "text",
+          "x": 100,
+          "y": 150,
+          "text": "STYLED HELLO WORLD!",
+          "fontSize": 20,
+          "strokeColor": "#5f3dc4"
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

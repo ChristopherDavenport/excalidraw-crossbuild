@@ -73,6 +73,8 @@ struct State {
     /// What the last op returned (transformHandles ops), compared with the
     /// step's `result`.
     result: Option<Value>,
+    /// The library of the library ops (`state.library` in the harness).
+    library: Vec<excalidraw_core::library::LibraryItem>,
 }
 
 enum Outcome {
@@ -297,6 +299,25 @@ fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
         | "updateFrameMembership" => frames_ops::run(state, op),
         "updateScene" | "setAppState" | "commit" | "undo" | "redo" => history_ops::run(state, op),
         "transformHandles" => transform_handles_ops::run(state, op),
+        // element/src/transform.ts `convertToExcalidrawElements`
+        "convertToExcalidrawElements" => (|| {
+            let skeleton = op["skeleton"].as_array().ok_or("skeleton")?;
+            let opts = excalidraw_core::skeleton::ConvertOptions {
+                regenerate_ids: op
+                    .get("regenerateIds")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+            };
+            state.elements = excalidraw_core::skeleton::convert_to_excalidraw_elements(
+                skeleton,
+                opts,
+                &TestMeasurer::new(),
+                &mut state.env,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })(),
+        n if library_ops::OPS.contains(&n) => library_ops::run(state, op),
         n if n.starts_with("app") => app_selection_ops::run(state, op),
         other => return Outcome::Unsupported(other.to_owned()),
     };
@@ -394,6 +415,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
         container_cache: Default::default(),
         history: None,
         result: None,
+        library: Vec::new(),
     };
     let ops = case["ops"].as_array().cloned().unwrap_or_default();
     let steps = expected["steps"].as_array().cloned().unwrap_or_default();
@@ -458,6 +480,9 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                 }
                 if let (None, Some(exp_result)) = (&d, step.get("result")) {
                     d = match &state.result {
+                        Some(r) if op_name == "serializeLibrary" => {
+                            library_ops::diff_serialized(r, exp_result)
+                        }
                         Some(r) => diff("result", r, exp_result, false),
                         None => Some("result: expected a result".into()),
                     };
@@ -2638,5 +2663,234 @@ mod app_selection_ops {
             fx.outcome.merge(up);
             Ok(())
         }
+    }
+}
+
+/// Library ops (`.excalidrawlib`): see "Library ops" in golden/README.md.
+/// The library is `State::library`; each op records it, or what it
+/// returned, in the step's `result`.
+mod library_ops {
+    use serde_json::{json, Value};
+
+    use excalidraw_core::actions::{select_groups_for_selected_elements, ElementsState};
+    use excalidraw_core::geometry::frame::HitTestContext;
+    use excalidraw_core::library::{
+        add_to_library, distribute_library_items_on_square_grid, get_library_items_hash,
+        insert_library_items, merge_library_items, parse_library_json, restore_library_items,
+        serialize_library_as_json, LibraryError, LibraryItem, STATUS_UNPUBLISHED,
+    };
+    use excalidraw_core::model::{Element, JsonMap};
+    use excalidraw_core::text::measurements::TestMeasurer;
+
+    use super::{str_list, State};
+
+    pub(super) const OPS: [&str; 8] = [
+        "parseLibrary",
+        "restoreLibraryItems",
+        "serializeLibrary",
+        "addToLibrary",
+        "mergeLibraryItems",
+        "libraryItemsHash",
+        "distributeLibraryItems",
+        "insertLibraryItems",
+    ];
+
+    fn library_json(library: &[LibraryItem]) -> Value {
+        json!({ "library": library.iter().map(LibraryItem::to_json).collect::<Vec<_>>() })
+    }
+
+    /// The harness's `libraryItemsOf`: the items with `itemIds`, in that
+    /// order, or all of them.
+    fn items_of<'a>(
+        library: &'a [LibraryItem],
+        op: &JsonMap,
+    ) -> Result<Vec<&'a LibraryItem>, String> {
+        match op.get("itemIds") {
+            Some(ids) => str_list(ids)?
+                .iter()
+                .map(|id| {
+                    library
+                        .iter()
+                        .find(|item| item.id() == *id)
+                        .ok_or_else(|| format!("no library item with id {id:?}"))
+                })
+                .collect(),
+            None => Ok(library.iter().collect()),
+        }
+    }
+
+    /// Compares a `serializeLibrary` result with upstream's file byte for
+    /// byte, except for the key order inside elements: upstream keeps the
+    /// order restore built, ours is `Element::to_json`'s (as for scenes).
+    /// The expected elements' keys are put in our order (after checking
+    /// that the values match), then both strings must be equal.
+    pub(super) fn diff_serialized(got: &Value, expected: &Value) -> Option<String> {
+        let (Some(got_s), Some(exp_s)) = (got.as_str(), expected.as_str()) else {
+            return super::diff("result", got, expected, false);
+        };
+        let got_v: Value = serde_json::from_str(got_s).ok()?;
+        let Ok(mut exp_v) = serde_json::from_str::<Value>(exp_s) else {
+            return Some("result: expected is not JSON".into());
+        };
+        if let Some(d) = super::diff("result", &got_v, &exp_v, false) {
+            return Some(d);
+        }
+        let got_items = got_v["libraryItems"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if let Some(exp_items) = exp_v["libraryItems"].as_array_mut() {
+            for (exp_item, got_item) in exp_items.iter_mut().zip(&got_items) {
+                let got_elements = got_item["elements"].as_array().cloned().unwrap_or_default();
+                let Some(exp_elements) = exp_item["elements"].as_array_mut() else {
+                    continue;
+                };
+                for (exp_el, got_el) in exp_elements.iter_mut().zip(&got_elements) {
+                    reorder_like(exp_el, got_el);
+                }
+            }
+        }
+        let exp_s = excalidraw_core::json::stringify(&exp_v, 2);
+        (got_s != exp_s).then(|| {
+            let at = got_s
+                .bytes()
+                .zip(exp_s.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(got_s.len().min(exp_s.len()));
+            let from = at.saturating_sub(80);
+            format!(
+                "result: serialized library differs at byte {at}: got {:?}, expected {:?}",
+                &got_s[from..(at + 80).min(got_s.len())],
+                &exp_s[from..(at + 80).min(exp_s.len())]
+            )
+        })
+    }
+
+    /// Puts the keys of `v`'s objects, at every depth, in `like`'s order.
+    fn reorder_like(v: &mut Value, like: &Value) {
+        match (v, like) {
+            (Value::Object(o), Value::Object(l)) => {
+                let mut reordered: JsonMap = l
+                    .iter()
+                    .filter_map(|(k, lv)| {
+                        let mut ov = o.get(k)?.clone();
+                        reorder_like(&mut ov, lv);
+                        Some((k.clone(), ov))
+                    })
+                    .collect();
+                std::mem::swap(o, &mut reordered);
+            }
+            (Value::Array(a), Value::Array(l)) => {
+                for (av, lv) in a.iter_mut().zip(l) {
+                    reorder_like(av, lv);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn default_status(op: &JsonMap) -> &str {
+        op.get("defaultStatus")
+            .and_then(Value::as_str)
+            .unwrap_or(STATUS_UNPUBLISHED)
+    }
+
+    pub(super) fn run(state: &mut State, op: &JsonMap) -> Result<(), String> {
+        let m = TestMeasurer::new();
+        let env = &mut state.env;
+        let name = op["op"].as_str().unwrap_or("");
+        match name {
+            "parseLibrary" => {
+                let json = match &op["json"] {
+                    Value::String(s) => s.clone(),
+                    v => serde_json::to_string(v).map_err(|e| e.to_string())?,
+                };
+                let result = match parse_library_json(&json, default_status(op), &m, env) {
+                    Ok(library) => {
+                        state.library = library;
+                        library_json(&state.library)
+                    }
+                    Err(e) => json!({ "error": e.to_string() }),
+                };
+                state.result = Some(result);
+            }
+            "restoreLibraryItems" => {
+                let items = op["items"].as_array().ok_or("items")?;
+                state.library = restore_library_items(items, default_status(op), &m, env);
+                state.result = Some(library_json(&state.library));
+            }
+            "serializeLibrary" => {
+                let items: Vec<LibraryItem> =
+                    items_of(&state.library, op)?.into_iter().cloned().collect();
+                state.result = Some(Value::String(serialize_library_as_json(
+                    &items,
+                    Some("https://excalidraw.com"),
+                )));
+            }
+            "addToLibrary" => {
+                let selected = match op.get("selectedElementIds") {
+                    Some(v) => str_list(v)?,
+                    None => Vec::new(),
+                };
+                let base = ElementsState {
+                    selected_element_ids: selected.into_iter().collect(),
+                    selected_group_ids: Default::default(),
+                    editing_group_id: op
+                        .get("editingGroupId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    selected_linear_element: None,
+                };
+                let selection = select_groups_for_selected_elements(&base, &state.elements);
+                let result = match add_to_library(
+                    &mut state.library,
+                    &state.elements,
+                    &selection.selected_element_ids,
+                    env,
+                ) {
+                    Ok(_) => library_json(&state.library),
+                    Err(LibraryError::DisabledType(t)) => {
+                        json!({ "error": format!("libraryElementTypeError.{t}") })
+                    }
+                    Err(e) => json!({ "error": e.to_string() }),
+                };
+                state.result = Some(result);
+            }
+            "mergeLibraryItems" => {
+                let items = op["items"].as_array().ok_or("items")?;
+                let other = restore_library_items(items, STATUS_UNPUBLISHED, &m, env);
+                state.library = merge_library_items(&state.library, &other);
+                state.result = Some(library_json(&state.library));
+            }
+            "libraryItemsHash" => {
+                state.result = Some(Value::from(get_library_items_hash(&state.library)));
+            }
+            "distributeLibraryItems" => {
+                let items: Vec<LibraryItem> =
+                    items_of(&state.library, op)?.into_iter().cloned().collect();
+                let distributed = distribute_library_items_on_square_grid(&items);
+                state.result = Some(Value::Array(
+                    distributed.iter().map(Element::to_json).collect(),
+                ));
+            }
+            "insertLibraryItems" => {
+                let items = items_of(&state.library, op)?;
+                let x = op["x"].as_f64().ok_or("x")?;
+                let y = op["y"].as_f64().ok_or("y")?;
+                insert_library_items(
+                    &mut state.elements,
+                    &items,
+                    x,
+                    y,
+                    op.get("gridSize").and_then(Value::as_f64),
+                    &HitTestContext::default(),
+                    &m,
+                    env,
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            other => return Err(format!("not a library op: {other}")),
+        }
+        Ok(())
     }
 }

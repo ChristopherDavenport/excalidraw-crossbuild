@@ -1,0 +1,546 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should transform the elements correctly when linear elements have single point\".",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "convertToExcalidrawElements",
+      "elements": [
+        {
+          "id": "B",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 166.03125,
+          "height": 163,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_B"
+          ],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 48271,
+          "version": 3,
+          "versionNonce": 2034977313,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "type": "text",
+              "id": "id0"
+            },
+            {
+              "id": "Bob_B",
+              "type": "arrow"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false
+        },
+        {
+          "id": "A",
+          "type": "rectangle",
+          "x": 364.546875,
+          "y": 0,
+          "width": 120.265625,
+          "height": 114,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_A"
+          ],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 2,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "type": "text",
+              "id": "id1"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false
+        },
+        {
+          "id": "Alice",
+          "type": "rectangle",
+          "x": 389.546875,
+          "y": 35,
+          "width": 70.265625,
+          "height": 44,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_A"
+          ],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1291342511,
+          "version": 3,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "type": "text",
+              "id": "id2"
+            },
+            {
+              "id": "Bob_Alice",
+              "type": "arrow"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false
+        },
+        {
+          "id": "Bob",
+          "type": "rectangle",
+          "x": 54.76953125,
+          "y": 35,
+          "width": 56.4921875,
+          "height": 44,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_B"
+          ],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1533981633,
+          "version": 4,
+          "versionNonce": 1663711809,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "type": "text",
+              "id": "id3"
+            },
+            {
+              "id": "Bob_Alice",
+              "type": "arrow"
+            },
+            {
+              "id": "Bob_B",
+              "type": "arrow"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false
+        },
+        {
+          "id": "Bob_Alice",
+          "type": "arrow",
+          "x": 117.26171875,
+          "y": 57.004400000000004,
+          "width": 266.28515625,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": {
+            "type": 2
+          },
+          "seed": 1591223503,
+          "version": 7,
+          "versionNonce": 1333621999,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "type": "text",
+              "id": "id4"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              266.28515625,
+              0
+            ]
+          ],
+          "startBinding": {
+            "elementId": "Bob",
+            "mode": "orbit",
+            "fixedPoint": [
+              1.000004978564514,
+              0.5001
+            ]
+          },
+          "endBinding": {
+            "elementId": "Alice",
+            "mode": "orbit",
+            "fixedPoint": [
+              -0.07542628418945944,
+              0.5001
+            ]
+          },
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "Bob_B",
+          "type": "arrow",
+          "x": 77.017,
+          "y": 79,
+          "width": 0,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a5",
+          "roundness": {
+            "type": 2
+          },
+          "seed": 902075297,
+          "version": 6,
+          "versionNonce": 1510622511,
+          "isDeleted": false,
+          "boundElements": [
+            {
+              "type": "text",
+              "id": "id5"
+            }
+          ],
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ]
+          ],
+          "startBinding": {
+            "elementId": "Bob",
+            "mode": "orbit",
+            "fixedPoint": [
+              0.39381496335223337,
+              1
+            ]
+          },
+          "endBinding": {
+            "elementId": "B",
+            "mode": "orbit",
+            "fixedPoint": [
+              0.46387050630528887,
+              0.48466257668711654
+            ]
+          },
+          "startArrowhead": null,
+          "endArrowhead": "arrow",
+          "elbowed": false
+        },
+        {
+          "id": "id0",
+          "type": "text",
+          "x": 78.015625,
+          "y": 5,
+          "width": 10,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_B"
+          ],
+          "frameId": null,
+          "index": "a6",
+          "roundness": null,
+          "seed": 828622159,
+          "version": 3,
+          "versionNonce": 192849007,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "text": "B",
+          "fontSize": 20,
+          "baseFontSize": null,
+          "fontFamily": 5,
+          "textAlign": "center",
+          "verticalAlign": "top",
+          "containerId": "B",
+          "originalText": "B",
+          "autoResize": true,
+          "lineHeight": 1.25,
+          "labelPosition": null
+        },
+        {
+          "id": "id1",
+          "type": "text",
+          "x": 419.6796875,
+          "y": 5,
+          "width": 10,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_A"
+          ],
+          "frameId": null,
+          "index": "a7",
+          "roundness": null,
+          "seed": 377242479,
+          "version": 3,
+          "versionNonce": 1820286465,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "text": "A",
+          "fontSize": 20,
+          "baseFontSize": null,
+          "fontFamily": 5,
+          "textAlign": "center",
+          "verticalAlign": "top",
+          "containerId": "A",
+          "originalText": "A",
+          "autoResize": true,
+          "lineHeight": 1.25,
+          "labelPosition": null
+        },
+        {
+          "id": "id2",
+          "type": "text",
+          "x": 399.6796875,
+          "y": 44.5,
+          "width": 50,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_A"
+          ],
+          "frameId": null,
+          "index": "a8",
+          "roundness": null,
+          "seed": 1545600399,
+          "version": 3,
+          "versionNonce": 607010447,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "text": "Alice",
+          "fontSize": 20,
+          "baseFontSize": null,
+          "fontFamily": 5,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "containerId": "Alice",
+          "originalText": "Alice",
+          "autoResize": true,
+          "lineHeight": 1.25,
+          "labelPosition": null
+        },
+        {
+          "id": "id3",
+          "type": "text",
+          "x": 68.015625,
+          "y": 44.5,
+          "width": 30,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "subgraph_group_B"
+          ],
+          "frameId": null,
+          "index": "a9",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 3,
+          "versionNonce": 734393825,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "text": "Bob",
+          "fontSize": 20,
+          "baseFontSize": null,
+          "fontFamily": 5,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "containerId": "Bob",
+          "originalText": "Bob",
+          "autoResize": true,
+          "lineHeight": 1.25,
+          "labelPosition": null
+        },
+        {
+          "id": "id4",
+          "type": "text",
+          "x": 187.816836560854,
+          "y": 44.504400000000004,
+          "width": 120,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "aA",
+          "roundness": null,
+          "seed": 450569679,
+          "version": 4,
+          "versionNonce": 285146895,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "text": "How are you?",
+          "fontSize": 20,
+          "baseFontSize": null,
+          "fontFamily": 5,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "containerId": "Bob_Alice",
+          "originalText": "How are you?",
+          "autoResize": true,
+          "lineHeight": 1.25,
+          "labelPosition": 0.4902348518371582
+        },
+        {
+          "id": "id5",
+          "type": "text",
+          "x": -50,
+          "y": -12.5,
+          "width": 100,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "aB",
+          "roundness": null,
+          "seed": 1898753633,
+          "version": 2,
+          "versionNonce": 439259585,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "text": "Friendship",
+          "fontSize": 20,
+          "baseFontSize": null,
+          "fontFamily": 5,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "containerId": "Bob_B",
+          "originalText": "Friendship",
+          "autoResize": true,
+          "lineHeight": 1.25,
+          "labelPosition": 0.5
+        }
+      ]
+    }
+  ]
+}

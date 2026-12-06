@@ -1333,9 +1333,189 @@ const applyTransformHandlesOp = (state: State, op: Op) => {
   state.result = result;
 };
 
+// ---------------------------------------------------------------------------
+// skeleton ops (convertToExcalidrawElements): see "Skeleton ops" in
+// golden/README.md. The converted elements replace the state's elements.
+// ---------------------------------------------------------------------------
+
+import { convertToExcalidrawElements } from "@excalidraw/element";
+
+const applySkeletonOp = (state: State, op: Op) => {
+  state.elements = convertToExcalidrawElements(
+    cloneJSON(op.skeleton),
+    op.regenerateIds === undefined
+      ? undefined
+      : { regenerateIds: op.regenerateIds },
+  ) as any;
+};
+
+// ---------------------------------------------------------------------------
+// library ops (.excalidrawlib): see "Library ops" in golden/README.md. The
+// library is `state.library`; each op records it, or what it returned, in
+// the step's `result`.
+// ---------------------------------------------------------------------------
+
+import { LIBRARY_DISABLED_TYPES, randomId } from "@excalidraw/common";
+import { deepCopyElement, duplicateElements } from "@excalidraw/element";
+import { parseLibraryJSON } from "../../data/blob";
+import { serializeLibraryAsJSON } from "../../data/json";
+import {
+  distributeLibraryItemsOnSquareGrid,
+  getLibraryItemsHash,
+  mergeLibraryItems,
+} from "../../data/library";
+import { restoreLibraryItems } from "../../data/restore";
+
+const LIBRARY_OPS = new Set([
+  "parseLibrary",
+  "restoreLibraryItems",
+  "serializeLibrary",
+  "addToLibrary",
+  "mergeLibraryItems",
+  "libraryItemsHash",
+  "distributeLibraryItems",
+  "insertLibraryItems",
+]);
+
+/** the library items with the given ids (all of them without `itemIds`) */
+const libraryItemsOf = (state: State, op: Op): any[] => {
+  const library: any[] = (state as any).library ?? [];
+  return op.itemIds
+    ? op.itemIds.map((id: string) => {
+        const item = library.find((item) => item.id === id);
+        if (!item) {
+          throw new Error(`no library item with id "${id}"`);
+        }
+        return item;
+      })
+    : library;
+};
+
+const applyLibraryOp = (state: State, op: Op) => {
+  // `restoreLibraryItems` and `actionAddToLibrary` stamp `created` with
+  // `Date.now()`: 1, as `DeterministicEnv` does
+  const now = vi.spyOn(Date, "now").mockReturnValue(1);
+  try {
+    const s = state as any;
+    switch (op.op) {
+      // data/blob.ts parseLibraryJSON; a JSON-level error is recorded
+      case "parseLibrary": {
+        const json =
+          typeof op.json === "string" ? op.json : JSON.stringify(op.json);
+        try {
+          s.library = parseLibraryJSON(json, op.defaultStatus);
+        } catch (error: any) {
+          state.result = { error: String(error?.message ?? error) };
+          return;
+        }
+        state.result = { library: cloneJSON(s.library) };
+        return;
+      }
+      case "restoreLibraryItems": {
+        s.library = restoreLibraryItems(
+          cloneJSON(op.items),
+          op.defaultStatus ?? "unpublished",
+        );
+        state.result = { library: cloneJSON(s.library) };
+        return;
+      }
+      // the file as saved; `getExportSource()` is the page's origin on the
+      // web, set to excalidraw.com's here
+      case "serializeLibrary": {
+        (window as any).EXCALIDRAW_EXPORT_SOURCE = "https://excalidraw.com";
+        try {
+          state.result = serializeLibraryAsJSON(libraryItemsOf(state, op));
+        } finally {
+          delete (window as any).EXCALIDRAW_EXPORT_SOURCE;
+        }
+        return;
+      }
+      // actions/actionAddToLibrary.ts perform, with the library at hand
+      // instead of `app.library` (async)
+      case "addToLibrary": {
+        const appState = actionsAppState(state, op);
+        const scene = new Scene(state.elements, { skipValidation: true });
+        const selectedElements = scene.getSelectedElements({
+          selectedElementIds: appState.selectedElementIds,
+          includeBoundTextElement: true,
+          includeElementsInFrames: true,
+        });
+        for (const type of LIBRARY_DISABLED_TYPES) {
+          if (selectedElements.some((element) => element.type === type)) {
+            state.result = { error: `libraryElementTypeError.${type}` };
+            return;
+          }
+        }
+        s.library = [
+          {
+            id: randomId(),
+            status: "unpublished",
+            elements: selectedElements.map(deepCopyElement),
+            created: Date.now(),
+          },
+          ...(s.library ?? []),
+        ];
+        state.result = { library: cloneJSON(s.library) };
+        return;
+      }
+      // `items` (raw) are restored as unpublished, then merged in
+      case "mergeLibraryItems": {
+        const other = restoreLibraryItems(cloneJSON(op.items), "unpublished");
+        s.library = mergeLibraryItems(s.library ?? [], other);
+        state.result = { library: cloneJSON(s.library) };
+        return;
+      }
+      case "libraryItemsHash": {
+        state.result = getLibraryItemsHash(s.library ?? []);
+        return;
+      }
+      case "distributeLibraryItems": {
+        state.result = cloneJSON(
+          distributeLibraryItemsOnSquareGrid(libraryItemsOf(state, op)),
+        );
+        return;
+      }
+      // a click on library items: LibraryMenuItems.getInsertedElements
+      // (each item duplicated on its own), distributeLibraryItemsOnSquareGrid,
+      // then App.onInsertElements -> addElementsFromPasteOrLibrary at the
+      // viewport's centre (x, y): the "paste" op
+      case "insertLibraryItems": {
+        const items = libraryItemsOf(state, op).map((item) => ({
+          ...item,
+          elements: duplicateElements({
+            type: "everything",
+            elements: item.elements,
+            randomizeSeed: true,
+            preserveFrameChildrenOrder: true,
+          }).duplicatedElements,
+        }));
+        applyActionsOp(state, {
+          op: "paste",
+          elements: distributeLibraryItemsOnSquareGrid(items),
+          x: op.x,
+          y: op.y,
+          gridSize: op.gridSize,
+        });
+        return;
+      }
+    }
+  } finally {
+    now.mockRestore();
+  }
+};
+
 /** returns true when the step should carry appState and files */
 const applyOp = (state: State, op: Op): boolean => {
+  if (LIBRARY_OPS.has(op.op)) {
+    applyLibraryOp(state, op);
+    return false;
+  }
   switch (op.op) {
+    // skeleton ops
+    case "convertToExcalidrawElements": {
+      applySkeletonOp(state, op);
+      return false;
+    }
     // data/blob.ts `loadSceneOrLibraryFromBlob`
     case "restore": {
       const localElements = op.localElements ?? null;

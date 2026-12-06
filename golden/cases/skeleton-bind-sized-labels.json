@@ -1,0 +1,75 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should bind arrows to elements sized to fit their labels after them as to those before them\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "id": "arrow",
+          "x": 100,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              300,
+              0
+            ]
+          ],
+          "end": {
+            "id": "B"
+          }
+        },
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 400,
+          "y": 25,
+          "label": {
+            "text": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 400,
+          "y": 25,
+          "label": {
+            "text": "B"
+          }
+        },
+        {
+          "type": "arrow",
+          "id": "arrow",
+          "x": 100,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              300,
+              0
+            ]
+          ],
+          "end": {
+            "id": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

@@ -1,0 +1,191 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should route elbow arrows extended onto elements as to elements sized to fit their labels after them as to those before them\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A",
+          "x": 0,
+          "y": 25,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "type": "arrow",
+          "id": "arrow",
+          "elbowed": true,
+          "x": 150,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              250,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A"
+          },
+          "end": {
+            "id": "B"
+          }
+        },
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 400,
+          "y": 25,
+          "label": {
+            "text": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A",
+          "x": 0,
+          "y": 25,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 400,
+          "y": 25,
+          "label": {
+            "text": "B"
+          }
+        },
+        {
+          "type": "arrow",
+          "id": "arrow",
+          "elbowed": true,
+          "x": 150,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              250,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A"
+          },
+          "end": {
+            "id": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A",
+          "x": 0,
+          "y": 25,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "type": "arrow",
+          "id": "arrow",
+          "elbowed": true,
+          "x": 106,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              224,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A"
+          },
+          "end": {
+            "id": "B"
+          }
+        },
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 400,
+          "y": 25,
+          "label": {
+            "text": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    },
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "rectangle",
+          "id": "A",
+          "x": 0,
+          "y": 25,
+          "width": 100,
+          "height": 50
+        },
+        {
+          "type": "rectangle",
+          "id": "B",
+          "x": 400,
+          "y": 25,
+          "label": {
+            "text": "B"
+          }
+        },
+        {
+          "type": "arrow",
+          "id": "arrow",
+          "elbowed": true,
+          "x": 106,
+          "y": 50,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              224,
+              0
+            ]
+          ],
+          "start": {
+            "id": "A"
+          },
+          "end": {
+            "id": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

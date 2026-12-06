@@ -21,7 +21,9 @@ use excalidraw_core::actions::frame::{
 };
 use excalidraw_core::actions::group::{action_group, action_ungroup};
 use excalidraw_core::actions::history::{action_redo, action_undo, sync_action_result};
-use excalidraw_core::actions::insert::{insert_new_elements, paste_elements, PasteOptions};
+use excalidraw_core::actions::insert::{
+    insert_new_elements, paste_elements_with_context, PasteOptions,
+};
 use excalidraw_core::actions::new_element::new_element_from_json;
 use excalidraw_core::actions::selection::exclude_elements_in_frames_from_selection;
 use excalidraw_core::actions::selection::{
@@ -54,6 +56,9 @@ use excalidraw_core::render::export::{export_to_svg, ExportConfig};
 use excalidraw_core::render::static_svg::FrameRendering;
 use excalidraw_core::restore::{load_scene, restore_elements, RestoreOptions};
 use excalidraw_core::scene::Scene;
+use excalidraw_core::skeleton::{
+    convert_to_excalidraw_elements as convert_to_excalidraw_elements_core, ConvertOptions,
+};
 use excalidraw_core::text::measurements::{CharWidthCache, TextMeasurer as CoreMeasurer};
 use excalidraw_core::transform::bound_text::OriginalContainerCache;
 use excalidraw_core::transform::{
@@ -69,14 +74,17 @@ mod app_state;
 mod drawing;
 mod export;
 mod files;
+mod library;
 mod line_editor;
 mod render;
 mod selection;
+mod skeleton;
 
 pub use app_state::GridSettings;
 pub use drawing::{ActiveTool, PointerUp, Tool};
 pub use export::CanvasExport;
 pub use files::BinaryFileData;
+pub use library::{ExcalidrawLibrary, LibraryItemInfo};
 
 pub use render::{
     path_to_svg, ClipRect, DisplayItem, DisplayList, DrawFill, DrawPrimitive, DrawStroke, FillRule,
@@ -87,6 +95,7 @@ pub use selection::{
     PointerModifiers, Selection, SelectionBorder, SelectionBorderKind, SelectionOverlay,
     TransformHandleRect,
 };
+pub use skeleton::convert_to_excalidraw_elements;
 
 /// Errors carry a `reason` (not `message`, which Kotlin's `Throwable`
 /// already has: UniFFI would generate a conflicting declaration).
@@ -381,6 +390,18 @@ struct Inner {
 }
 
 impl Inner {
+    /// The end of `App.addElementsFromPasteOrLibrary`: the inserted
+    /// elements become the selection (frames' children excepted), then
+    /// `setActiveTool({type: preferredSelectionTool.type}, {keepSelection:
+    /// true})`, which also ends any gesture or drawing session.
+    pub(crate) fn finish_insert(&mut self, new_ids: &[String]) {
+        self.selection = selection_of(new_ids, &self.scene.elements, &self.selection, true);
+        self.gesture = None;
+        self.pointer = None;
+        self.drawing = None;
+        self.active_tool = crate::drawing::Tool::Selection;
+    }
+
     fn new(scene: Scene, env: Box<dyn Env + Send>, obsidian: Option<ObsidianDocument>) -> Self {
         let mut inner = Self {
             scene,
@@ -1151,8 +1172,11 @@ impl ExcalidrawDocument {
     }
 
     /// Paste clipboard JSON (from [`Self::copy`] or excalidraw.com), centred
-    /// on scene coordinates (x, y). The pasted elements become the
-    /// selection. Returns the new ids.
+    /// on scene coordinates (x, y), snapped to the grid when grid mode is
+    /// on. Pasted elements join the frame under (x, y). Skeleton clipboard
+    /// data (`"programmaticAPI": true`) is converted first. The pasted
+    /// elements become the selection and the selection tool becomes active.
+    /// Returns the new ids.
     pub fn paste(
         &self,
         clipboard_json: String,
@@ -1169,29 +1193,51 @@ impl ExcalidrawDocument {
             },
         )?;
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
-        let Inner {
-            scene,
-            env,
-            selection: current,
-            ..
-        } = &mut *guard;
-        if let Some(Value::Object(files)) = v.get("files") {
-            for (k, f) in files {
-                scene.files.insert(k.clone(), f.clone());
+        let grid_size = guard.effective_grid_size();
+        let ctx = guard.hit_test_context();
+        let new_ids = {
+            let Inner { scene, env, .. } = &mut *guard;
+            // `data.programmaticAPI`: the clipboard holds element skeletons
+            let pasted = if v.get("programmaticAPI").and_then(Value::as_bool) == Some(true) {
+                convert_to_excalidraw_elements_core(
+                    &pasted,
+                    ConvertOptions::default(),
+                    &self.measurer,
+                    env.as_mut(),
+                )
+                .map_err(failed)?
+                .iter()
+                .map(Element::to_json)
+                .collect()
+            } else {
+                pasted
+            };
+            // `addMissingFiles`
+            if let Some(Value::Object(files)) = v.get("files") {
+                for (k, f) in files {
+                    scene.files.entry(k.clone()).or_insert_with(|| f.clone());
+                }
             }
-        }
-        let new_ids = paste_elements(
-            &mut scene.elements,
-            &pasted,
-            x,
-            y,
-            PasteOptions::default(),
-            &self.measurer,
-            env.as_mut(),
-        )
-        .map_err(failed)?;
-        // `addElementsFromPasteOrLibrary`
-        *current = selection_of(&new_ids, &scene.elements, current, true);
+            // `App.clipboard.ts`: `addElementsFromPasteOrLibrary({...,
+            // retainSeed: isPlainPaste, preserveFrameChildrenOrder: true})`;
+            // a plain paste is text-only, which this isn't
+            paste_elements_with_context(
+                &mut scene.elements,
+                &pasted,
+                x,
+                y,
+                PasteOptions {
+                    grid_size,
+                    retain_seed: false,
+                    preserve_frame_children_order: true,
+                },
+                &ctx,
+                &self.measurer,
+                env.as_mut(),
+            )
+            .map_err(failed)?
+        };
+        guard.finish_insert(&new_ids);
         Ok(new_ids)
     }
 

@@ -1,0 +1,151 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should transform the elements correctly when linear elements have single point\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "id": "B",
+          "type": "rectangle",
+          "groupIds": [
+            "subgraph_group_B"
+          ],
+          "x": 0,
+          "y": 0,
+          "width": 166.03125,
+          "height": 163,
+          "label": {
+            "groupIds": [
+              "subgraph_group_B"
+            ],
+            "text": "B",
+            "fontSize": 20,
+            "verticalAlign": "top"
+          }
+        },
+        {
+          "id": "A",
+          "type": "rectangle",
+          "groupIds": [
+            "subgraph_group_A"
+          ],
+          "x": 364.546875,
+          "y": 0,
+          "width": 120.265625,
+          "height": 114,
+          "label": {
+            "groupIds": [
+              "subgraph_group_A"
+            ],
+            "text": "A",
+            "fontSize": 20,
+            "verticalAlign": "top"
+          }
+        },
+        {
+          "id": "Alice",
+          "type": "rectangle",
+          "groupIds": [
+            "subgraph_group_A"
+          ],
+          "x": 389.546875,
+          "y": 35,
+          "width": 70.265625,
+          "height": 44,
+          "strokeWidth": 2,
+          "label": {
+            "groupIds": [
+              "subgraph_group_A"
+            ],
+            "text": "Alice",
+            "fontSize": 20
+          },
+          "link": null
+        },
+        {
+          "id": "Bob",
+          "type": "rectangle",
+          "groupIds": [
+            "subgraph_group_B"
+          ],
+          "x": 54.76953125,
+          "y": 35,
+          "width": 56.4921875,
+          "height": 44,
+          "strokeWidth": 2,
+          "label": {
+            "groupIds": [
+              "subgraph_group_B"
+            ],
+            "text": "Bob",
+            "fontSize": 20
+          },
+          "link": null
+        },
+        {
+          "id": "Bob_Alice",
+          "type": "arrow",
+          "groupIds": [],
+          "x": 111.262,
+          "y": 57,
+          "strokeWidth": 2,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              272.985,
+              0
+            ]
+          ],
+          "label": {
+            "text": "How are you?",
+            "fontSize": 20,
+            "groupIds": []
+          },
+          "roundness": {
+            "type": 2
+          },
+          "start": {
+            "id": "Bob"
+          },
+          "end": {
+            "id": "Alice"
+          }
+        },
+        {
+          "id": "Bob_B",
+          "type": "arrow",
+          "groupIds": [],
+          "x": 77.017,
+          "y": 79,
+          "strokeWidth": 2,
+          "points": [
+            [
+              0,
+              0
+            ]
+          ],
+          "label": {
+            "text": "Friendship",
+            "fontSize": 20,
+            "groupIds": []
+          },
+          "roundness": {
+            "type": 2
+          },
+          "start": {
+            "id": "Bob"
+          },
+          "end": {
+            "id": "B"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

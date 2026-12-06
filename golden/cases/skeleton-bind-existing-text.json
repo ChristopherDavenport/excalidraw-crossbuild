@@ -1,0 +1,43 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"Test arrow bindings > should bind arrows to existing text elements when start / end provided with ids\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "x": 100,
+          "y": 239,
+          "type": "text",
+          "text": "HEYYYYY",
+          "id": "text-1",
+          "strokeColor": "#c2255c"
+        },
+        {
+          "type": "text",
+          "id": "text-2",
+          "x": 560,
+          "y": 239,
+          "text": "Whats up ?"
+        },
+        {
+          "type": "arrow",
+          "x": 255,
+          "y": 239,
+          "width": 305,
+          "label": {
+            "text": "HELLO WORLD!!"
+          },
+          "start": {
+            "id": "text-1"
+          },
+          "end": {
+            "id": "text-2"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

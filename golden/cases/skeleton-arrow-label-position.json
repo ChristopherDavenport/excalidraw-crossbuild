@@ -1,0 +1,50 @@
+{
+  "description": "convertToExcalidrawElements (element/src/transform.ts) on the skeletons of upstream's transform.test.ts \"should position arrow labels along the arrow when labelPosition provided\".",
+  "seed": 1,
+  "input": [],
+  "ops": [
+    {
+      "op": "convertToExcalidrawElements",
+      "skeleton": [
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 100,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              200,
+              0
+            ]
+          ],
+          "label": {
+            "text": "QUARTER",
+            "labelPosition": 0.25
+          }
+        },
+        {
+          "type": "arrow",
+          "x": 100,
+          "y": 200,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              200,
+              0
+            ]
+          ],
+          "label": {
+            "text": "HALF"
+          }
+        }
+      ],
+      "regenerateIds": false
+    }
+  ]
+}

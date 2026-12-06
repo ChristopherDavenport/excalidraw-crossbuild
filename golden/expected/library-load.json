@@ -1,0 +1,527 @@
+{
+  "description": "parseLibraryJSON (v1 fixture, v2 with legacy, partial, deleted-only and junk items), isValidLibrary errors, libraryItems || library, restoreLibraryItems, serializeLibraryAsJSON (key order), getLibraryItemsHash",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "library": [
+          {
+            "status": "unpublished",
+            "elements": [
+              {
+                "type": "rectangle",
+                "version": 39,
+                "versionNonce": 48271,
+                "isDeleted": false,
+                "id": "A",
+                "fillStyle": "hachure",
+                "strokeWidth": 1,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "x": 21801,
+                "y": 719.5,
+                "strokeColor": "#c92a2a",
+                "backgroundColor": "#e64980",
+                "width": 50,
+                "height": 30,
+                "seed": 117297479,
+                "groupIds": [],
+                "index": "a0",
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "id0",
+            "created": 1
+          }
+        ]
+      }
+    },
+    {
+      "op": "serializeLibrary",
+      "elements": [],
+      "result": "{\n  \"type\": \"excalidrawlib\",\n  \"version\": 2,\n  \"source\": \"https://excalidraw.com\",\n  \"libraryItems\": [\n    {\n      \"status\": \"unpublished\",\n      \"elements\": [\n        {\n          \"type\": \"rectangle\",\n          \"version\": 39,\n          \"versionNonce\": 48271,\n          \"isDeleted\": false,\n          \"id\": \"A\",\n          \"fillStyle\": \"hachure\",\n          \"strokeWidth\": 1,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"x\": 21801,\n          \"y\": 719.5,\n          \"strokeColor\": \"#c92a2a\",\n          \"backgroundColor\": \"#e64980\",\n          \"width\": 50,\n          \"height\": 30,\n          \"seed\": 117297479,\n          \"groupIds\": [],\n          \"index\": \"a0\",\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ],\n      \"id\": \"id0\",\n      \"created\": 1\n    }\n  ]\n}"
+    },
+    {
+      "op": "libraryItemsHash",
+      "elements": [],
+      "result": 2043329839
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "library": [
+          {
+            "id": "item-full",
+            "status": "published",
+            "elements": [
+              {
+                "id": "A",
+                "type": "rectangle",
+                "x": 10,
+                "y": 20,
+                "width": 100,
+                "height": 100,
+                "seed": 5,
+                "versionNonce": 182605793,
+                "version": 2,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "created": 123,
+            "name": "Full",
+            "custom": {
+              "x": 1
+            }
+          },
+          {
+            "elements": [
+              {
+                "id": "B",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 40,
+                "height": 30,
+                "version": 2,
+                "versionNonce": 1291342511,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              },
+              {
+                "id": "B2",
+                "type": "ellipse",
+                "x": 50,
+                "y": 0,
+                "width": 20,
+                "height": 20,
+                "version": 2,
+                "versionNonce": 1533981633,
+                "index": "a1",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "id1",
+            "status": "published",
+            "created": 1
+          },
+          {
+            "name": "zero",
+            "created": 1,
+            "id": "id2",
+            "status": "published",
+            "elements": [
+              {
+                "id": "C",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "version": 2,
+                "versionNonce": 1591223503,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ]
+          },
+          {
+            "status": "published",
+            "elements": [
+              {
+                "id": "legacy-1",
+                "type": "rectangle",
+                "x": 5,
+                "y": 5,
+                "width": 10,
+                "height": 10,
+                "version": 2,
+                "versionNonce": 902075297,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "id3",
+            "created": 1
+          },
+          {
+            "id": "with-deleted",
+            "status": "unpublished",
+            "created": 9,
+            "elements": [
+              {
+                "id": "E1",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "version": 2,
+                "versionNonce": 773027713,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "serializeLibrary",
+      "elements": [],
+      "result": "{\n  \"type\": \"excalidrawlib\",\n  \"version\": 2,\n  \"source\": \"https://excalidraw.com\",\n  \"libraryItems\": [\n    {\n      \"id\": \"item-full\",\n      \"status\": \"published\",\n      \"elements\": [\n        {\n          \"id\": \"A\",\n          \"type\": \"rectangle\",\n          \"x\": 10,\n          \"y\": 20,\n          \"width\": 100,\n          \"height\": 100,\n          \"seed\": 5,\n          \"versionNonce\": 182605793,\n          \"version\": 2,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ],\n      \"created\": 123,\n      \"name\": \"Full\",\n      \"custom\": {\n        \"x\": 1\n      }\n    },\n    {\n      \"elements\": [\n        {\n          \"id\": \"B\",\n          \"type\": \"rectangle\",\n          \"x\": 0,\n          \"y\": 0,\n          \"width\": 40,\n          \"height\": 30,\n          \"version\": 2,\n          \"versionNonce\": 1291342511,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        },\n        {\n          \"id\": \"B2\",\n          \"type\": \"ellipse\",\n          \"x\": 50,\n          \"y\": 0,\n          \"width\": 20,\n          \"height\": 20,\n          \"version\": 2,\n          \"versionNonce\": 1533981633,\n          \"index\": \"a1\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ],\n      \"id\": \"id1\",\n      \"status\": \"published\",\n      \"created\": 1\n    },\n    {\n      \"name\": \"zero\",\n      \"created\": 1,\n      \"id\": \"id2\",\n      \"status\": \"published\",\n      \"elements\": [\n        {\n          \"id\": \"C\",\n          \"type\": \"rectangle\",\n          \"x\": 0,\n          \"y\": 0,\n          \"width\": 100,\n          \"height\": 100,\n          \"version\": 2,\n          \"versionNonce\": 1591223503,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ]\n    },\n    {\n      \"status\": \"published\",\n      \"elements\": [\n        {\n          \"id\": \"legacy-1\",\n          \"type\": \"rectangle\",\n          \"x\": 5,\n          \"y\": 5,\n          \"width\": 10,\n          \"height\": 10,\n          \"version\": 2,\n          \"versionNonce\": 902075297,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ],\n      \"id\": \"id3\",\n      \"created\": 1\n    },\n    {\n      \"id\": \"with-deleted\",\n      \"status\": \"unpublished\",\n      \"created\": 9,\n      \"elements\": [\n        {\n          \"id\": \"E1\",\n          \"type\": \"rectangle\",\n          \"x\": 0,\n          \"y\": 0,\n          \"width\": 100,\n          \"height\": 100,\n          \"version\": 2,\n          \"versionNonce\": 773027713,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "op": "libraryItemsHash",
+      "elements": [],
+      "result": 263319457
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "error": "Invalid library"
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "error": "Invalid library"
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "error": "Invalid library"
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "library": []
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "library": []
+      }
+    },
+    {
+      "op": "parseLibrary",
+      "elements": [],
+      "result": {
+        "library": [
+          {
+            "status": "unpublished",
+            "elements": [
+              {
+                "id": "v1a",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "version": 2,
+                "versionNonce": 647683937,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "id5",
+            "created": 1
+          },
+          {
+            "status": "unpublished",
+            "elements": [
+              {
+                "id": "v1b",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 30,
+                "height": 30,
+                "version": 2,
+                "versionNonce": 1284375343,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              },
+              {
+                "id": "v1c",
+                "type": "rectangle",
+                "x": 40,
+                "y": 0,
+                "width": 30,
+                "height": 30,
+                "version": 2,
+                "versionNonce": 229264193,
+                "index": "a1",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "id6",
+            "created": 1
+          }
+        ]
+      }
+    },
+    {
+      "op": "serializeLibrary",
+      "elements": [],
+      "result": "{\n  \"type\": \"excalidrawlib\",\n  \"version\": 2,\n  \"source\": \"https://excalidraw.com\",\n  \"libraryItems\": [\n    {\n      \"status\": \"unpublished\",\n      \"elements\": [\n        {\n          \"id\": \"v1a\",\n          \"type\": \"rectangle\",\n          \"x\": 0,\n          \"y\": 0,\n          \"width\": 100,\n          \"height\": 100,\n          \"version\": 2,\n          \"versionNonce\": 647683937,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ],\n      \"id\": \"id5\",\n      \"created\": 1\n    },\n    {\n      \"status\": \"unpublished\",\n      \"elements\": [\n        {\n          \"id\": \"v1b\",\n          \"type\": \"rectangle\",\n          \"x\": 0,\n          \"y\": 0,\n          \"width\": 30,\n          \"height\": 30,\n          \"version\": 2,\n          \"versionNonce\": 1284375343,\n          \"index\": \"a0\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        },\n        {\n          \"id\": \"v1c\",\n          \"type\": \"rectangle\",\n          \"x\": 40,\n          \"y\": 0,\n          \"width\": 30,\n          \"height\": 30,\n          \"version\": 2,\n          \"versionNonce\": 229264193,\n          \"index\": \"a1\",\n          \"isDeleted\": false,\n          \"fillStyle\": \"solid\",\n          \"strokeWidth\": 2,\n          \"strokeStyle\": \"solid\",\n          \"roughness\": 1,\n          \"opacity\": 100,\n          \"angle\": 0,\n          \"strokeColor\": \"#1e1e1e\",\n          \"backgroundColor\": \"transparent\",\n          \"seed\": 1,\n          \"groupIds\": [],\n          \"frameId\": null,\n          \"roundness\": null,\n          \"boundElements\": [],\n          \"updated\": 1,\n          \"created\": null,\n          \"link\": null,\n          \"locked\": false\n        }\n      ],\n      \"id\": \"id6\",\n      \"created\": 1\n    }\n  ]\n}"
+    },
+    {
+      "op": "restoreLibraryItems",
+      "elements": [],
+      "result": {
+        "library": [
+          {
+            "status": "unpublished",
+            "elements": [
+              {
+                "id": "r1",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "version": 2,
+                "versionNonce": 828622159,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "id7",
+            "created": 1
+          },
+          {
+            "elements": [
+              {
+                "id": "r2",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "width": 100,
+                "height": 100,
+                "version": 2,
+                "versionNonce": 1537293089,
+                "index": "a0",
+                "isDeleted": false,
+                "fillStyle": "solid",
+                "strokeWidth": 2,
+                "strokeStyle": "solid",
+                "roughness": 1,
+                "opacity": 100,
+                "angle": 0,
+                "strokeColor": "#1e1e1e",
+                "backgroundColor": "transparent",
+                "seed": 1,
+                "groupIds": [],
+                "frameId": null,
+                "roundness": null,
+                "boundElements": [],
+                "updated": 1,
+                "created": null,
+                "link": null,
+                "locked": false
+              }
+            ],
+            "id": "keep",
+            "status": "unpublished",
+            "created": 1
+          }
+        ]
+      }
+    },
+    {
+      "op": "libraryItemsHash",
+      "elements": [],
+      "result": 1156676626
+    }
+  ]
+}
