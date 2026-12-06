@@ -1,0 +1,178 @@
+{
+  "description": "drawing on the grid (gridModeEnabled, gridSize 20): a rectangle dragged from and to off-grid points snaps both corners; the same with Ctrl held throughout (no grid); Ctrl held only on pointer down (the origin is not snapped, the moves are); Ctrl held only on the moves; a line dragged between off-grid points; a freedraw stroke (never snapped)",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetState",
+      "gridModeEnabled": true,
+      "gridSize": 20
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 13,
+      "y": 27
+    },
+    {
+      "op": "appPointerMove",
+      "x": 51,
+      "y": 63
+    },
+    {
+      "op": "appPointerMove",
+      "x": 77,
+      "y": 91
+    },
+    {
+      "op": "appPointerUp",
+      "x": 77,
+      "y": 91
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 213,
+      "y": 27,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 251,
+      "y": 63,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 277,
+      "y": 91,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 277,
+      "y": 91,
+      "ctrl": true
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 413,
+      "y": 27,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 451,
+      "y": 63
+    },
+    {
+      "op": "appPointerMove",
+      "x": 477,
+      "y": 91
+    },
+    {
+      "op": "appPointerUp",
+      "x": 477,
+      "y": 91
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 613,
+      "y": 27
+    },
+    {
+      "op": "appPointerMove",
+      "x": 651,
+      "y": 63,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 677,
+      "y": 91,
+      "ctrl": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 677,
+      "y": 91,
+      "ctrl": true
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 13,
+      "y": 207
+    },
+    {
+      "op": "appPointerMove",
+      "x": 55,
+      "y": 231
+    },
+    {
+      "op": "appPointerMove",
+      "x": 97,
+      "y": 263
+    },
+    {
+      "op": "appPointerUp",
+      "x": 97,
+      "y": 263
+    },
+    {
+      "op": "appSetTool",
+      "tool": "freedraw"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 13,
+      "y": 407
+    },
+    {
+      "op": "appPointerMove",
+      "x": 27,
+      "y": 411
+    },
+    {
+      "op": "appPointerMove",
+      "x": 39,
+      "y": 423
+    },
+    {
+      "op": "appPointerUp",
+      "x": 39,
+      "y": 423
+    }
+  ]
+}

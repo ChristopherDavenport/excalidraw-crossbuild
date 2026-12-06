@@ -1,0 +1,173 @@
+{
+  "description": "a second finger landing during a touch freedraw stroke: with fewer than 10 points the stroke is discarded; with 10 or more it is kept; both fingers are then lifted",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "freedraw"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 100,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 105,
+      "y": 103,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 110,
+      "y": 106,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 115,
+      "y": 109,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 120,
+      "y": 112,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 300,
+      "y": 300,
+      "pointerType": "touch",
+      "pointerId": 2
+    },
+    {
+      "op": "appPointerUp",
+      "x": 300,
+      "y": 300,
+      "pointerType": "touch",
+      "pointerId": 2
+    },
+    {
+      "op": "appPointerUp",
+      "x": 120,
+      "y": 112,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 500,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 105,
+      "y": 503,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 110,
+      "y": 506,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 115,
+      "y": 509,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 120,
+      "y": 512,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 125,
+      "y": 515,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 130,
+      "y": 518,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 135,
+      "y": 521,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 140,
+      "y": 524,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 145,
+      "y": 527,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 150,
+      "y": 530,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 155,
+      "y": 533,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 160,
+      "y": 536,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 300,
+      "y": 700,
+      "pointerType": "touch",
+      "pointerId": 2
+    },
+    {
+      "op": "appPointerUp",
+      "x": 300,
+      "y": 700,
+      "pointerType": "touch",
+      "pointerId": 2
+    },
+    {
+      "op": "appPointerUp",
+      "x": 160,
+      "y": 536,
+      "pointerType": "touch"
+    }
+  ]
+}

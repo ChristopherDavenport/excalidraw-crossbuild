@@ -1,0 +1,242 @@
+{
+  "description": "drawing shapes with the real editor's tools: a rectangle dragged in several moves; a rectangle dragged toward the top-left (negative size, normalized on pointer up); an ellipse with Shift (aspect ratio); a diamond with Alt (from the center); a click with the rectangle tool (invisibly small, removed, tool stays); non-default currentItem styles (stroke color, background, hachure, bold, dashed, roughness 2, opacity 60, round roundness) on a rectangle and a diamond; the tool lock (two rectangles in a row, the tool stays and each new rectangle is selected alone); the tool reverting to selection when not locked",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 150,
+      "y": 120
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 160
+    },
+    {
+      "op": "appPointerUp",
+      "x": 200,
+      "y": 160
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 400,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 350,
+      "y": 250
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 220
+    },
+    {
+      "op": "appPointerUp",
+      "x": 300,
+      "y": 220
+    },
+    {
+      "op": "appSetTool",
+      "tool": "ellipse"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 400,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 130,
+      "y": 480,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 160,
+      "y": 500,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 160,
+      "y": 500,
+      "shift": true
+    },
+    {
+      "op": "appSetTool",
+      "tool": "diamond"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 400,
+      "y": 500,
+      "alt": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 420,
+      "y": 520,
+      "alt": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 540,
+      "alt": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 450,
+      "y": 540,
+      "alt": true
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appClick",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "op": "appSetState",
+      "currentItemStrokeColor": "#e03131",
+      "currentItemBackgroundColor": "#ffc9c9",
+      "currentItemFillStyle": "hachure",
+      "currentItemStrokeWidthKey": "bold",
+      "currentItemStrokeStyle": "dashed",
+      "currentItemRoughness": 2,
+      "currentItemOpacity": 60,
+      "currentItemRoundness": "round"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 700,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 760,
+      "y": 140
+    },
+    {
+      "op": "appPointerMove",
+      "x": 800,
+      "y": 180
+    },
+    {
+      "op": "appPointerUp",
+      "x": 800,
+      "y": 180
+    },
+    {
+      "op": "appSetTool",
+      "tool": "diamond"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 700,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 760,
+      "y": 340
+    },
+    {
+      "op": "appPointerMove",
+      "x": 800,
+      "y": 380
+    },
+    {
+      "op": "appPointerUp",
+      "x": 800,
+      "y": 380
+    },
+    {
+      "op": "appSetTool",
+      "tool": "rectangle",
+      "locked": true
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 700
+    },
+    {
+      "op": "appPointerMove",
+      "x": 150,
+      "y": 740
+    },
+    {
+      "op": "appPointerMove",
+      "x": 180,
+      "y": 760
+    },
+    {
+      "op": "appPointerUp",
+      "x": 180,
+      "y": 760
+    },
+    {
+      "op": "appPointerDown",
+      "x": 300,
+      "y": 700
+    },
+    {
+      "op": "appPointerMove",
+      "x": 350,
+      "y": 740
+    },
+    {
+      "op": "appPointerMove",
+      "x": 380,
+      "y": 760
+    },
+    {
+      "op": "appPointerUp",
+      "x": 380,
+      "y": 760
+    },
+    {
+      "op": "appSetTool",
+      "tool": "selection"
+    }
+  ]
+}

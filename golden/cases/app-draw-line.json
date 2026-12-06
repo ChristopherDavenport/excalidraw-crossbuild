@@ -1,0 +1,269 @@
+{
+  "description": "lines and arrows dragged out: a line in several moves; a line with Shift (angle locked) through a few moves; arrows with the sharp, round (default) and elbow arrow types and arrowheads from currentItem (start dot, end triangle), all far from any shape (no binding); a mouse click with the line tool, which enters multi-point mode (multiElement) and is then finalized with Escape. Then touch (which turns on editorInterface.isTouchScreen for good): with the viewport 1000 wide, a tap with the line tool and with the arrow tool gives a fixed 100px horizontal line centered on the tap, finalized at once; with the viewport 100 wide the fixed line is 70px (min(width * 0.7 / zoom, 100)); a touch drag with the line tool; and a mouse click with the line tool, which on a touch screen is a fixed-size line too",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 140,
+      "y": 120
+    },
+    {
+      "op": "appPointerMove",
+      "x": 180,
+      "y": 150
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 160
+    },
+    {
+      "op": "appPointerUp",
+      "x": 200,
+      "y": 160
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 300,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 150,
+      "y": 310,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 190,
+      "y": 360,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 230,
+      "y": 380,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 230,
+      "y": 380,
+      "shift": true
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "sharp",
+      "currentItemStartArrowhead": "dot",
+      "currentItemEndArrowhead": "triangle"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 400,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 130
+    },
+    {
+      "op": "appPointerMove",
+      "x": 500,
+      "y": 180
+    },
+    {
+      "op": "appPointerUp",
+      "x": 500,
+      "y": 180
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "round"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 400,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 460,
+      "y": 340
+    },
+    {
+      "op": "appPointerMove",
+      "x": 520,
+      "y": 330
+    },
+    {
+      "op": "appPointerUp",
+      "x": 520,
+      "y": 330
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "elbow"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 400,
+      "y": 500
+    },
+    {
+      "op": "appPointerMove",
+      "x": 470,
+      "y": 560
+    },
+    {
+      "op": "appPointerMove",
+      "x": 560,
+      "y": 620
+    },
+    {
+      "op": "appPointerUp",
+      "x": 560,
+      "y": 620
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "round"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appClick",
+      "x": 100,
+      "y": 700
+    },
+    {
+      "op": "appFinalize",
+      "key": "Escape"
+    },
+    {
+      "op": "appSetState",
+      "width": 1000,
+      "height": 800
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 100,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 300,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appSetState",
+      "width": 100,
+      "height": 800
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 500,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appSetState",
+      "width": 1000,
+      "height": 800
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 700,
+      "y": 600,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 750,
+      "y": 640,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 800,
+      "y": 700,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerUp",
+      "x": 800,
+      "y": 700,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appClick",
+      "x": 900,
+      "y": 100
+    }
+  ]
+}

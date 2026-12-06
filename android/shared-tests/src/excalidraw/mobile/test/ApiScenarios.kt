@@ -36,6 +36,7 @@ import uniffi.excalidraw_ffi.PointerKind
 import uniffi.excalidraw_ffi.PointerModifiers
 import uniffi.excalidraw_ffi.TextAnchor
 import uniffi.excalidraw_ffi.TextMeasurer
+import uniffi.excalidraw_ffi.Tool
 import uniffi.excalidraw_ffi.TransformModifiers
 import uniffi.excalidraw_ffi.UndoCapture
 import uniffi.excalidraw_ffi.ZOrder
@@ -164,7 +165,7 @@ abstract class ApiScenarios {
         val none = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
         fun tap(x: Double, y: Double, mods: PointerModifiers = none): List<String> {
             doc.pointerDown(x, y, PointerKind.TOUCH, mods)
-            return doc.pointerUp(x, y, mods).elementIds
+            return doc.pointerUp(x, y, mods).selection.elementIds
         }
         val a = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}""")
         val b = doc.createElement("rectangle", """{"x":200,"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}""")
@@ -186,7 +187,7 @@ abstract class ApiScenarios {
         doc.pointerMove(0.0, 0.0, none)
         assertEquals(PointerAction.BoxSelect, doc.pointerMove(350.0, 150.0, none))
         assertNotNull(doc.selectionBox())
-        assertEquals(listOf(a, b), doc.pointerUp(350.0, 150.0, none).elementIds)
+        assertEquals(listOf(a, b), doc.pointerUp(350.0, 150.0, none).selection.elementIds)
 
         // actions default to the selection and select their result
         val group = doc.group()
@@ -207,6 +208,52 @@ abstract class ApiScenarios {
         doc.pointerMove(hx + 40.0, hy, none)
         doc.pointerUp(hx + 40.0, hy, none)
         assertEquals(140.0, el(doc, a).num("width"), 0.0)
+    }
+
+    @Test
+    fun drawingWithTools() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val none = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
+        doc.setCurrentItem("""{"currentItemStrokeColor":"#e03131","currentItemRoundness":"sharp"}""")
+
+        // a rectangle dragged out is selected, and the tool reverts
+        doc.setActiveTool(Tool.RECTANGLE, false)
+        val down = doc.pointerDown(100.0, 100.0, PointerKind.TOUCH, none)
+        val id = (down as PointerAction.Draw).elementId!!
+        doc.pointerMove(150.0, 120.0, none)
+        doc.pointerMove(200.0, 160.0, none)
+        val up = doc.pointerUp(200.0, 160.0, none)
+        assertEquals(listOf(id), up.selection.elementIds)
+        assertEquals(Tool.SELECTION, up.activeTool.tool)
+        val r = el(doc, id)
+        assertEquals(100.0, r.num("width"), 0.0)
+        assertEquals(60.0, r.num("height"), 0.0)
+        assertEquals("#e03131", r.getValue("strokeColor").jsonPrimitive.content)
+        assertTrue(doc.undo())
+        assertTrue(json(doc.elementsJson(false)).jsonArray.isEmpty())
+
+        // a freedraw stroke keeps the tool and selects nothing
+        doc.setActiveTool(Tool.FREEDRAW, false)
+        doc.pointerDown(0.0, 0.0, PointerKind.PEN, none, 0.3)
+        doc.pointerMove(10.0, 5.0, none, 0.6)
+        doc.pointerMove(20.0, 15.0, none, 0.8)
+        val stroke = doc.pointerUp(20.0, 15.0, none)
+        assertTrue(stroke.selection.elementIds.isEmpty())
+        assertEquals(Tool.FREEDRAW, stroke.activeTool.tool)
+        assertTrue(doc.penMode())
+        val freedraw = json(doc.elementsJson(false)).jsonArray.single().jsonObject
+        assertEquals(4, freedraw.getValue("points").jsonArray.size)
+        assertEquals(
+            listOf(0.3, 0.6, 0.8, 0.0),
+            freedraw.getValue("pressures").jsonArray.map { it.jsonPrimitive.double },
+        )
+
+        // a sticky note asks the app to edit its label
+        doc.setActiveTool(Tool.STICKY_NOTE, false)
+        doc.pointerDown(300.0, 300.0, PointerKind.PEN, none)
+        val note = doc.pointerUp(300.0, 300.0, none).editTextInContainer
+        assertNotNull(note)
+        assertEquals(250.0, el(doc, note!!).num("width"), 0.0)
     }
 
     /** The listener is called after the document is unlocked: it can call back in. */

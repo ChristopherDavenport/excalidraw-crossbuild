@@ -36,8 +36,11 @@ fn rect(doc: &ExcalidrawDocument, x: f64, y: f64) -> String {
 }
 
 fn tap(doc: &ExcalidrawDocument, x: f64, y: f64, modifiers: PointerModifiers) -> Vec<String> {
-    doc.pointer_down(x, y, PointerKind::Touch, modifiers);
-    doc.pointer_up(x, y, modifiers).unwrap().element_ids
+    doc.pointer_down(x, y, PointerKind::Touch, modifiers, 0.5);
+    doc.pointer_up(x, y, modifiers)
+        .unwrap()
+        .selection
+        .element_ids
 }
 
 fn el(doc: &ExcalidrawDocument, id: &str) -> Value {
@@ -134,17 +137,20 @@ fn groups_select_together_and_double_tap_enters_them() {
 fn dragging_moves_the_selection_in_one_undo_step() {
     let (doc, a, b) = two_squares();
     assert_eq!(
-        doc.pointer_down(50.0, 50.0, PointerKind::Touch, NONE),
+        doc.pointer_down(50.0, 50.0, PointerKind::Touch, NONE, 0.5),
         PointerAction::None
     );
     for x in [60.0, 80.0, 100.0] {
         assert_eq!(
-            doc.pointer_move(x, 70.0, NONE).unwrap(),
+            doc.pointer_move(x, 70.0, NONE, 0.5).unwrap(),
             PointerAction::Drag
         );
     }
     assert_eq!(
-        doc.pointer_up(100.0, 70.0, NONE).unwrap().element_ids,
+        doc.pointer_up(100.0, 70.0, NONE)
+            .unwrap()
+            .selection
+            .element_ids,
         vec![a.clone()]
     );
     assert_eq!(
@@ -161,10 +167,10 @@ fn dragging_moves_the_selection_in_one_undo_step() {
 #[test]
 fn box_selection() {
     let (doc, a, b) = two_squares();
-    doc.pointer_down(-10.0, -10.0, PointerKind::Touch, NONE);
+    doc.pointer_down(-10.0, -10.0, PointerKind::Touch, NONE, 0.5);
     let mut action = PointerAction::None;
     for (x, y) in [(50.0, 50.0), (150.0, 120.0)] {
-        action = doc.pointer_move(x, y, NONE).unwrap();
+        action = doc.pointer_move(x, y, NONE, 0.5).unwrap();
     }
     assert_eq!(action, PointerAction::BoxSelect);
     let band = doc.selection_box().expect("rubber band");
@@ -174,9 +180,12 @@ fn box_selection() {
     );
     assert_eq!(doc.selection().element_ids, vec![a.clone()]);
     // the box only selects what it contains
-    doc.pointer_move(310.0, 120.0, NONE).unwrap();
+    doc.pointer_move(310.0, 120.0, NONE, 0.5).unwrap();
     assert_eq!(
-        doc.pointer_up(310.0, 120.0, NONE).unwrap().element_ids,
+        doc.pointer_up(310.0, 120.0, NONE)
+            .unwrap()
+            .selection
+            .element_ids,
         vec![a, b]
     );
     assert!(doc.selection_box().is_none());
@@ -204,12 +213,12 @@ fn touch_handles_resize_the_selection() {
     );
 
     assert_eq!(
-        doc.pointer_down(cx, cy, PointerKind::Touch, NONE),
+        doc.pointer_down(cx, cy, PointerKind::Touch, NONE, 0.5),
         PointerAction::Transform {
             handle: "se".into()
         }
     );
-    doc.pointer_move(cx + 50.0, cy + 20.0, NONE).unwrap();
+    doc.pointer_move(cx + 50.0, cy + 20.0, NONE, 0.5).unwrap();
     doc.pointer_up(cx + 50.0, cy + 20.0, NONE).unwrap();
     let resized = el(&doc, &a);
     assert_eq!(resized["width"].as_f64(), Some(150.0));

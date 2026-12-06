@@ -41,8 +41,10 @@ use excalidraw_core::transform::resize::get_resize_offset_xy;
 use excalidraw_core::transform::{transform_elements, TransformHandleType, TransformOptions};
 use serde_json::Value;
 
+use crate::drawing::{self, PointerUp};
 use crate::{
-    failed, frame_rendering, Capture, ExcalidrawDocument, ExcalidrawError, Gesture, Inner,
+    failed, frame_rendering, Capture, EditGuard, ExcalidrawDocument, ExcalidrawError, Gesture,
+    Inner,
 };
 
 /// The kind of device, which decides the transform handles: phones resize
@@ -121,6 +123,9 @@ pub enum PointerAction {
     /// Selecting with a rubber band; see
     /// [`ExcalidrawDocument::selection_box`].
     BoxSelect,
+    /// Drawing with the active tool: the element being drawn (`None` once
+    /// a click finished a line).
+    Draw { element_id: Option<String> },
 }
 
 /// The selection.
@@ -243,7 +248,7 @@ pub(crate) enum PointerGesture {
 impl Inner {
     /// The hit-test state of the editor (`appState`'s zoom, selection and
     /// frame clipping).
-    fn hit_test_context(&self) -> HitTestContext {
+    pub(crate) fn hit_test_context(&self) -> HitTestContext {
         let frames = frame_rendering(&self.scene.app_state);
         HitTestContext {
             zoom: self.zoom,
@@ -266,7 +271,7 @@ impl Inner {
         }
     }
 
-    fn selection_record(&self) -> Selection {
+    pub(crate) fn selection_record(&self) -> Selection {
         Selection {
             element_ids: self.selected_ids(),
             group_ids: get_selected_group_ids(&self.selection),
@@ -384,7 +389,9 @@ impl ExcalidrawDocument {
 
     /// Set the kind of device (phone by default).
     pub fn set_form_factor(&self, form_factor: FormFactor) {
-        self.lock().editor_interface = form_factor.into();
+        let mut inner = self.lock();
+        inner.editor_interface = form_factor.into();
+        inner.is_touch_screen = form_factor != FormFactor::Desktop;
     }
 
     /// The selection.
@@ -601,19 +608,57 @@ impl ExcalidrawDocument {
             .map(|h| h.as_str().to_owned())
     }
 
-    /// A pointer went down at scene point (x, y) with the selection tool.
-    /// On a transform handle, a resize/rotate starts; otherwise the
-    /// selection changes as on the web (tap selects, Shift adds, Ctrl/Cmd
-    /// selects inside groups, Alt picks the element below). Follow with
+    /// A pointer went down at scene point (x, y), with `pressure` (0 to 1;
+    /// 0.5, what browsers report for a mouse, means "simulate it").
+    ///
+    /// With the selection tool: on a transform handle, a resize/rotate
+    /// starts; otherwise the selection changes as on the web (tap selects,
+    /// Shift adds, Ctrl/Cmd selects inside groups, Alt picks the element
+    /// below). With a drawing tool (see [`Self::set_active_tool`]), the
+    /// selection is cleared and a new element starts. Follow with
     /// [`Self::pointer_move`] and [`Self::pointer_up`].
+    ///
+    /// A pointer down while another pointer is down (a second finger)
+    /// ends the drawing in progress as its pointer up would, and draws
+    /// nothing; a short freedraw stroke is discarded.
+    #[uniffi::method(default(pressure = 0.5))]
     pub fn pointer_down(
         &self,
         x: f64,
         y: f64,
         pointer: PointerKind,
         modifiers: PointerModifiers,
+        pressure: f64,
     ) -> PointerAction {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        if matches!(pointer, PointerKind::Touch | PointerKind::Pen) {
+            guard.is_touch_screen = true;
+        }
+        let first_pen = drawing::is_first_pen(&guard, pointer);
+        let action = match guard.active_tool.drawing() {
+            Some(tool) => {
+                guard.gesture = None;
+                guard.pointer = None;
+                drawing::pointer_down(&mut guard, tool, x, y, pointer, modifiers, pressure)
+            }
+            _ => selection_pointer_down(&mut guard, x, y, pointer, modifiers),
+        };
+        if first_pen {
+            drawing::pen_detected(&mut guard);
+        }
+        action
+    }
+}
+
+/// The selection tool's pointer down.
+fn selection_pointer_down(
+    guard: &mut EditGuard<'_>,
+    x: f64,
+    y: f64,
+    pointer: PointerKind,
+    modifiers: PointerModifiers,
+) -> PointerAction {
+    {
         guard.gesture = None;
         guard.pointer = None;
         if let Some(handle) = guard.transform_handle_at(x, y, pointer) {
@@ -633,7 +678,7 @@ impl ExcalidrawDocument {
         let ctx = guard.hit_test_context();
         let Inner {
             scene, selection, ..
-        } = &mut *guard;
+        } = &mut **guard;
         let down = handle_selection_on_pointer_down(
             &scene.elements,
             selection,
@@ -653,19 +698,31 @@ impl ExcalidrawDocument {
         });
         PointerAction::None
     }
+}
 
-    /// The pointer moved to scene point (x, y): resizes or rotates, drags
-    /// the selection, or updates the box selection.
+#[uniffi::export]
+impl ExcalidrawDocument {
+    /// The pointer moved to scene point (x, y), with `pressure` (see
+    /// [`Self::pointer_down`]): resizes or rotates, drags the selection, or
+    /// updates the box selection; with a drawing tool, the new element
+    /// follows the pointer. With no pointer down, while a line is placed
+    /// point by point ([`Self::is_placing_points`]), the next point
+    /// follows the pointer (a mouse or pen hovering).
     ///
     /// DEVIATION: an Alt-drag does not duplicate the selection, and nothing
     /// snaps to the grid or to other elements.
+    #[uniffi::method(default(pressure = 0.5))]
     pub fn pointer_move(
         &self,
         x: f64,
         y: f64,
         modifiers: PointerModifiers,
+        pressure: f64,
     ) -> Result<PointerAction, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        if guard.drawing.is_some() {
+            return Ok(drawing::pointer_move(&mut guard, x, y, modifiers, pressure));
+        }
         match &guard.pointer {
             None => return Ok(PointerAction::None),
             Some(PointerGesture::Transform { handle, .. }) => {
@@ -740,13 +797,52 @@ impl ExcalidrawDocument {
     /// (e.g. a tap on a selected element of a multi-selection selects it
     /// alone, a tap on empty canvas clears it). The gesture becomes an undo
     /// step when the web editor makes it one.
+    ///
+    /// With a drawing tool, the drawing ends: the new element is selected
+    /// and the tool returns to the selection tool, unless locked (see
+    /// [`PointerUp`]). A tap or short drag with the line or arrow tool
+    /// draws a fixed-length line on a touch screen and starts placing
+    /// points with a mouse. Browsers report a pressure of 0 on pointer up,
+    /// which a freedraw stroke's last point records.
     pub fn pointer_up(
         &self,
         x: f64,
         y: f64,
         modifiers: PointerModifiers,
-    ) -> Result<Selection, ExcalidrawError> {
+    ) -> Result<PointerUp, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        if drawing::is_drawing(&guard) {
+            return Ok(drawing::pointer_up(&mut guard, x, y, modifiers, true));
+        }
+        let selection = selection_pointer_up(&mut guard, x, y, modifiers)?;
+        Ok(PointerUp {
+            selection,
+            active_tool: guard.active_tool_record(),
+            edit_text_in_container: None,
+        })
+    }
+
+    /// The system took the pointer over (a scroll, a pinch, palm
+    /// rejection): the gesture ends where it is, as a pointer up there
+    /// would end it, except that the tool stays as it is.
+    pub fn pointer_cancel(&self, x: f64, y: f64) -> Result<Selection, ExcalidrawError> {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let none = PointerModifiers::default();
+        if guard.drawing.as_ref().is_some_and(|d| d.is_pointer_down()) {
+            return Ok(drawing::pointer_up(&mut guard, x, y, none, false).selection);
+        }
+        selection_pointer_up(&mut guard, x, y, none)
+    }
+}
+
+/// The selection tool's pointer up.
+fn selection_pointer_up(
+    guard: &mut EditGuard<'_>,
+    x: f64,
+    y: f64,
+    modifiers: PointerModifiers,
+) -> Result<Selection, ExcalidrawError> {
+    {
         match guard.pointer.take() {
             None => {}
             Some(PointerGesture::Transform { .. }) => {
@@ -760,7 +856,7 @@ impl ExcalidrawDocument {
                     env,
                     selection,
                     ..
-                } = &mut *guard;
+                } = &mut **guard;
                 if down.drag_has_occurred {
                     let dropped = update_frame_membership_after_drag(
                         &mut scene.elements,
@@ -777,7 +873,7 @@ impl ExcalidrawDocument {
                 let ctx = guard.hit_test_context();
                 let Inner {
                     scene, selection, ..
-                } = &mut *guard;
+                } = &mut **guard;
                 if handle_selection_on_pointer_up(
                     &scene.elements,
                     selection,
@@ -791,7 +887,10 @@ impl ExcalidrawDocument {
         }
         Ok(guard.selection_record())
     }
+}
 
+#[uniffi::export]
+impl ExcalidrawDocument {
     /// A double tap at scene point (x, y), after its two taps' pointer
     /// events: on an element of a selected group, enters that group (later
     /// taps select inside it). Returns the group entered.

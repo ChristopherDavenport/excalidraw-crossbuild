@@ -70,6 +70,14 @@ val action = doc.pointerDown(x, y, PointerKind.TOUCH, mods)   // a handle starts
 doc.pointerMove(x, y, mods)                             // drags, box-selects or resizes
 doc.pointerUp(x, y, mods)                               // settles the selection; one undo step
 doc.doubleTap(x, y, mods)                               // enters a selected group
+
+// drawing: the same pointer events with a drawing tool active
+doc.setCurrentItem("""{"currentItemStrokeColor":"#e03131","currentItemStrokeWidthKey":"bold"}""")
+doc.setActiveTool(Tool.RECTANGLE, locked = false)       // clears the selection
+doc.pointerDown(x, y, PointerKind.PEN, mods, pressure)  // starts the element: PointerAction.Draw(id)
+doc.pointerMove(x, y, mods, pressure)                   // drags it out (with no pointer down: the next point of a line placed by clicks)
+val up = doc.pointerUp(x, y, mods)                      // selects it, up.activeTool is back to SELECTION; one undo step
+up.editTextInContainer?.let { note -> /* a sticky note: open the text editor for its label */ }
 val overlay = doc.selectionOverlay(PointerKind.TOUCH)   // borders and handles to draw over displayList()
 doc.duplicateElements()                                 // actions default to the selection
 doc.setHistoryListener(object : HistoryListener {       // enable the undo/redo buttons
@@ -81,6 +89,7 @@ val json = doc.toJson(includeDeleted = false)           // a .excalidraw file ex
 Other operations:
 - `deleteElements`, `duplicateElements`, `reorder`, `group`, `ungroup`, `copy`, `setProperty`, `beginTransform`: `ids` default to the selection, and the selection afterwards is what the web app's action leaves (copies, the new group...);
 - `selection`, `select` (optionally `deep`, as Ctrl+click), `addToSelection`, `removeFromSelection`, `clearSelection`, `selectAll`, `selectionBox`; undo/redo restores the selection;
+- drawing: `setActiveTool` / `activeTool` (rectangle, diamond, ellipse, sticky note, frame, freedraw, line, arrow; `locked` keeps the tool), `setCurrentItem` / `currentItem` (the style of new elements, as the web editor's `currentItem*` keys), `finalizeDrawing` (Enter: finishes a line placed point by point with a mouse), `drawingElement`, `isPlacingPoints`, `pointerCancel`, `setPenMode` / `penMode` (fingers don't draw; turned on by the first pen stroke), `setViewportSize` (a tap with the line tool draws a line 70% of the width, at most 100px). Arrows don't bind to shapes while drawn yet;
 - `elementAt` / `elementsAt` (hit tests), `elementBounds`, `selectionBounds`, `transformHandleAt`, `setFormFactor` (phone, tablet, desktop handles);
 - `copy` / `paste` (in the web clipboard format);
 - `bindArrow` / `unbindArrow`, `unbindText`;

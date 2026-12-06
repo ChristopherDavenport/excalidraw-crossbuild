@@ -16,7 +16,7 @@ import path from "path";
 
 import React from "react";
 
-import { cloneJSON, reseed } from "@excalidraw/common";
+import { KEYS, cloneJSON, reseed } from "@excalidraw/common";
 import { syncInvalidIndices } from "@excalidraw/element";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
@@ -26,6 +26,7 @@ import { restoreElements } from "../../data/restore";
 import { Excalidraw } from "../../index";
 import { API } from "../helpers/api";
 import { Keyboard, Pointer } from "../helpers/ui";
+import { TEXT_EDITOR_SELECTOR } from "../queries/dom";
 import { act, render, unmountComponent } from "../test-utils";
 
 const GOLDEN_DIR =
@@ -52,6 +53,8 @@ type GoldenCase = {
   seed: number;
   input: any;
   ops: Op[];
+  /** also record the drawing state (tool, new element, store actions) */
+  recordDrawing?: boolean;
 };
 
 type Step = {
@@ -81,10 +84,47 @@ const selectionState = () => ({
   editingGroupId: h.state.editingGroupId,
 });
 
+/** the appState keys `appSetState` may set */
+const SETTABLE_APP_STATE_KEYS = new Set([
+  "boxSelectionMode",
+  "gridModeEnabled",
+  "gridSize",
+  "gridStep",
+  // the viewport, 0 x 0 in jsdom (a touch tap with a line tool reads width)
+  "width",
+  "height",
+]);
+const isSettableAppStateKey = (key: string) =>
+  SETTABLE_APP_STATE_KEYS.has(key) || key.startsWith("currentItem");
+
+/** the drawing part of the editor's state */
+const drawingState = () => ({
+  activeTool: h.state.activeTool.type,
+  activeToolLocked: h.state.activeTool.locked,
+  newElement: h.state.newElement?.id ?? null,
+  multiElement: h.state.multiElement?.id ?? null,
+  selectedLinearElement: h.state.selectedLinearElement?.elementId ?? null,
+  editingTextElement: h.state.editingTextElement?.id ?? null,
+  penMode: h.state.penMode,
+  // set by the first touch or pen pointer down, and kept
+  isTouchScreen: (h.app as any).editorInterface.isTouchScreen,
+});
+
+/** `Store.getScheduledMacroAction`'s precedence */
+const strongestAction = (actions: Set<string>) =>
+  actions.has("IMMEDIATELY")
+    ? "IMMEDIATELY"
+    : actions.has("NEVER")
+    ? "NEVER"
+    : actions.has("EVENTUALLY")
+    ? "EVENTUALLY"
+    : null;
+
 const runAppCase = async (goldenCase: GoldenCase) => {
   unmountComponent();
   localStorage.clear();
-  await render(<Excalidraw />);
+  // as excalidraw-app renders it: keys reach the editor without focus
+  await render(<Excalidraw handleKeyboardGlobally={true} />);
   // the editor's own draws (render caches) come before the case's
   reseed(goldenCase.seed);
 
@@ -101,7 +141,63 @@ const runAppCase = async (goldenCase: GoldenCase) => {
     return scheduleCapture();
   };
 
-  const mouse = new Pointer("mouse");
+  // the store actions the editor schedules during an op: macro actions
+  // (`scheduleAction`, which `scheduleCapture` and `syncActionResult` go
+  // through) and micro actions (`updateScene` with `captureUpdate`)
+  let macroActions = new Set<string>();
+  let microActions: string[] = [];
+  const scheduleAction = h.store.scheduleAction.bind(h.store);
+  (h.store as any).scheduleAction = (action: string) => {
+    macroActions.add(action);
+    return scheduleAction(action as any);
+  };
+  const scheduleMicroAction = h.store.scheduleMicroAction.bind(h.store);
+  (h.store as any).scheduleMicroAction = (params: any) => {
+    microActions.push(params.action);
+    return scheduleMicroAction(params);
+  };
+
+  // one upstream `Pointer` per pointer type and id. Its events are
+  // pepjs's `PointerEvent`s, which keep a `pressure` only while a button is
+  // down: so events carry `buttons` as a browser's do (1 while pressed, 0 on
+  // pointer up and hover), and the op's `pressure` (0.5 by default, what a
+  // pressed mouse reports) while pressed. Pointer up reports 0.
+  let pressure = 0.5;
+  let buttons = 0;
+  const pointers = new Map<string, Pointer>();
+  const pressed = new Set<string>();
+  const pointerKey = (op: Op) =>
+    `${op.pointerType ?? "mouse"}:${op.pointerId ?? 1}`;
+  const pointerFor = (op: Op) => {
+    const type: "mouse" | "touch" | "pen" = op.pointerType ?? "mouse";
+    const id: number = op.pointerId ?? 1;
+    const key = pointerKey(op);
+    let pointer = pointers.get(key);
+    if (!pointer) {
+      pointer = new Pointer(type, id);
+      const getEvent = (pointer as any).getEvent.bind(pointer);
+      (pointer as any).getEvent = () => ({
+        ...getEvent(),
+        pressure,
+        buttons,
+      });
+      pointers.set(key, pointer);
+    }
+    pressure = op.pressure ?? 0.5;
+    return pointer;
+  };
+  const pointerDown = (op: Op) => {
+    const pointer = pointerFor(op);
+    buttons = 1;
+    pointer.downAt(op.x, op.y);
+    pressed.add(pointerKey(op));
+  };
+  const pointerUp = (op: Op) => {
+    const pointer = pointerFor(op);
+    buttons = 0;
+    pointer.upAt(op.x, op.y);
+    pressed.delete(pointerKey(op));
+  };
   const steps: Step[] = [];
   for (const op of goldenCase.ops) {
     try {
@@ -128,6 +224,8 @@ const runAppCase = async (goldenCase: GoldenCase) => {
       }
 
       captures = 0;
+      macroActions = new Set();
+      microActions = [];
       const extra: Record<string, any> = {};
       switch (op.op) {
         // AppSelection (App.selection.ts)
@@ -150,15 +248,38 @@ const runAppCase = async (goldenCase: GoldenCase) => {
         case "appClear":
           act(() => h.app.selection.clear());
           break;
-        case "appSetState":
-          // only what the selection reads
-          act(() => h.setState({ boxSelectionMode: op.boxSelectionMode }));
+        case "appSetState": {
+          const { op: _op, ...state } = op;
+          for (const key of Object.keys(state)) {
+            if (!isSettableAppStateKey(key)) {
+              throw new Error(`appSetState: unsupported key "${key}"`);
+            }
+          }
+          act(() => h.setState(state as any));
           break;
+        }
+        case "appSetTool":
+          act(() =>
+            h.app.setActiveTool({ type: op.tool, locked: !!op.locked }),
+          );
+          break;
+        case "appFinalize":
+          // Enter or Escape while drawing a multi-point line (`actionFinalize`)
+          Keyboard.keyPress(op.key === "Escape" ? KEYS.ESCAPE : KEYS.ENTER);
+          break;
+        case "appExitTextEditor": {
+          // Escape in the text editor a sticky note opens on pointer up
+          const editor =
+            document.querySelector<HTMLTextAreaElement>(TEXT_EDITOR_SELECTOR);
+          if (!editor) {
+            throw new Error("no text editor open");
+          }
+          Keyboard.exitTextEditor(editor);
+          break;
+        }
         // pointer events at scene coordinates (x, y), with modifiers
         case "appPointerDown":
-          Keyboard.withModifierKeys(modifiersOf(op), () =>
-            mouse.downAt(op.x, op.y),
-          );
+          Keyboard.withModifierKeys(modifiersOf(op), () => pointerDown(op));
           extra.previousSelectedElementIds = Object.fromEntries(
             Object.keys(h.state.previousSelectedElementIds)
               .sort()
@@ -166,26 +287,30 @@ const runAppCase = async (goldenCase: GoldenCase) => {
           );
           break;
         case "appPointerMove":
-          Keyboard.withModifierKeys(modifiersOf(op), () =>
-            mouse.moveTo(op.x, op.y),
-          );
+          Keyboard.withModifierKeys(modifiersOf(op), () => {
+            const pointer = pointerFor(op);
+            // a move without a pointer down is a hover
+            buttons = pressed.has(pointerKey(op)) ? 1 : 0;
+            pointer.moveTo(op.x, op.y);
+          });
           break;
         case "appPointerUp":
-          Keyboard.withModifierKeys(modifiersOf(op), () =>
-            mouse.upAt(op.x, op.y),
-          );
+          Keyboard.withModifierKeys(modifiersOf(op), () => pointerUp(op));
           extra.capture = captures > 0;
           break;
         case "appClick":
-          Keyboard.withModifierKeys(modifiersOf(op), () =>
-            mouse.clickAt(op.x, op.y),
-          );
+          Keyboard.withModifierKeys(modifiersOf(op), () => {
+            pointerDown(op);
+            pointerUp(op);
+          });
           extra.capture = captures > 0;
           break;
         case "appDoubleClick":
-          Keyboard.withModifierKeys(modifiersOf(op), () =>
-            mouse.doubleClickAt(op.x, op.y),
-          );
+          Keyboard.withModifierKeys(modifiersOf(op), () => {
+            const pointer = pointerFor(op);
+            buttons = 0;
+            pointer.doubleClickAt(op.x, op.y);
+          });
           extra.capture = captures > 0;
           break;
         case "appSelectAll":
@@ -195,6 +320,12 @@ const runAppCase = async (goldenCase: GoldenCase) => {
           break;
         default:
           throw new Error(`unknown op "${op.op}"`);
+      }
+      if (goldenCase.recordDrawing) {
+        Object.assign(extra, drawingState(), {
+          storeAction: strongestAction(macroActions),
+          storeMicroActions: microActions,
+        });
       }
       steps.push({
         op: op.op,

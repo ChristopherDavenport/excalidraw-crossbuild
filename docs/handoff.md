@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `CLAUDE.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, at commit `c79fe8b`.
+Last updated: 2026-12-05, with the drawing sessions on top of `26971f4` (commit pending).
 
 ## Where things stand
 
@@ -16,12 +16,13 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `34d2b04` | MIT `LICENSE` |
 | `02610b9` | Undo/redo (`history/`), sync increments |
 | `c79fe8b` | Selection model, selection tool gestures, hit tests, transform handles, selection overlay |
+| (pending) | Drawing sessions: the shape, frame, sticky-note, freedraw, line and arrow tools |
 
-Checks at that commit:
-- **Tests:** `cargo test --workspace` passes 582 tests and clippy is clean.
-- **Golden:** 132 cases and 888 steps, all exact.
-- **Kotlin on the JVM:** 27/27 pass.
-- **Acceptance (`acceptance/run.sh`):** exit 0.
+Checks with the drawing sessions:
+- **Tests:** `cargo test --workspace` passes 604 tests and clippy is clean.
+- **Golden:** 141 cases and 1150 steps exact, with the known gaps listed in `KNOWN_GAPS` (`tests/golden.rs`): `app-draw-arrow-binding` (item 4) and the sticky note's label.
+- **Kotlin on the JVM:** 28/28 pass.
+- **Acceptance (`SKIP_APP=1 acceptance/run.sh`):** exit 0.
 
 ## Decisions the user made
 
@@ -33,8 +34,8 @@ Checks at that commit:
 - **The current milestone is the editor engine:** what an app needs to match the web editor, with the UI itself staying native. Order agreed:
   1. ~~Undo/redo~~ (done).
   2. ~~Hit testing and a selection model~~ (done).
-  3. **Drawing sessions** (next): begin/update/end for new shapes, freedraw strokes and line points, mirroring `begin/update/end_transform`.
-  4. Point editing for lines and arrows, with binding while an arrow end is dragged (upstream `LinearElementEditor`, binding strategies).
+  3. ~~Drawing sessions~~ (done).
+  4. **Point editing and binding** (next): point editing for lines and arrows, with binding while an arrow end is dragged (upstream `LinearElementEditor`, binding strategies), including arrows binding as they are drawn.
   5. Files and appState access (`fileData(id)`, background, grid, name), then PNG export with the scene embedded (`embed::embed_scene_in_png` exists but is not exposed).
   6. Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`).
   7. Display-list caching per element version. The display list takes about 85 ms on 2,000 elements, which caps dragging at about 10 fps.
@@ -59,11 +60,25 @@ Checks at that commit:
   - `selectionOverlay` draws handles at the given pointer size; upstream always draws mouse-sized ones.
   - `Eventually` selection changes (`select`, `clearSelection`) join the next undo step, as upstream's do.
 
-## Next item: drawing sessions
+## Drawing sessions (done): how they fit together
 
-- Begin/update/end for new shapes, freedraw strokes and multi-point lines, mirroring the pointer API: upstream's `handleCanvasPointerDown` for the generic element, linear and freedraw tools (`App.tsx`), `newElement` dragging (`dragNewElement` in `dragElements.ts`) and pointer up (`maybeSuggestBindingAtCursor`, normalizing dimensions, selecting the new element).
-- `create_element` already selects the new element, as the tool's pointer up does. The drawing session should replace it as the app's way to draw.
-- Verify with `app-*` golden cases that draw with the real editor's tools via `UI.createElement` / `Pointer`, recording elements and selection.
+- **Core (`actions/drawing_tool.rs`):** pure functions over the elements, the selection and an `Option<DrawingSession>` (upstream's `newElement`, `multiElement` and the drawing parts of `selectedLinearElement` and `pointerDownState`):
+  - `drawing_pointer_down`, `drawing_pointer_move`, `drawing_hover` (pointer up, placing points), `drawing_pointer_up` and `action_finalize`;
+  - `ItemStyle` holds the `currentItem*` keys. Its default is production's (round edges); upstream's test mode draws sharp edges.
+  - Each call returns a `DrawingOutcome`: the undo capture, whether the tool reverts, the line editor's element, a sticky note to label, and `update_scene_never` (an element removed without a history entry).
+  - The module doc lists what the host must do around the calls: commit after each call and each half of a click, ask `drawing_hover_adds_point` first (upstream commits before that point is added), send removals to the store as a micro action, and prune deleted elements from the selection (`app_selection::drop_deleted`, upstream's `componentDidUpdate`).
+- **FFI (`crates/excalidraw-ffi/src/drawing.rs`):** `setActiveTool`, `setCurrentItem`/`currentItem`, `setViewportSize`, pen mode, `finalizeDrawing`, `pointerCancel`, a `pressure` on pointer down and move, and `pointerUp` returning `PointerUp { selection, activeTool, editTextInContainer }`. The pointer events dispatch to drawing while a drawing tool is active or a drawing gesture is down.
+- **Golden:** `app-draw-*` cases drive the real editor's tools. Cases with `"recordDrawing": true` also record the tool, `newElement`, `multiElement`, `selectedLinearElement`, pen mode, the touch flag and the store's macro and micro actions. The Rust runner keeps a store and history, as the editor commits after each event.
+- **Deviations:**
+  - Arrows don't bind while drawn, and there is no object snapping. Both are item 4 or later; `app-draw-arrow-binding` is ready for item 4.
+  - A sticky note returns `editTextInContainer`: the app edits the label with its own editor (`startTextEditing` is not ported).
+  - The text, image, embeddable, eraser, laser, lasso and autoshape tools are not drawing tools.
+  - FFI: `setActiveTool(Selection)` also drops a drawing session, where upstream leaves a stale `newElement`. The selection tool never changes the line editor's element.
+- **Upstream behaviour that surprised me:**
+  - `Scene.triggerUpdate` draws a random `sceneNonce` on each scene update (`scene::trigger_update` makes the same draw). Loading the scene draws one too, so the first element's seed is the second number drawn.
+  - The store draws an id and a nonce per durable increment, so drawn elements get ids `id0`, `id3`, `id6`…
+  - `selection.clear()` is a batched `setState`. An `actionFinalize` in the same pointer down computes its result from the selection before the clear, and that result wins.
+  - `pointsEqual` defaults to a tolerance of `PRECISION`, and its comparison is strict, so a tolerance of 0 never matches.
 
 ## Known gaps and open questions
 
@@ -114,6 +129,7 @@ acceptance/run.sh                # ~10 min: also the real excalidraw-app with Pl
 - **Agent reports:** verify claims before building on them. Run the checks yourself and look at screenshots. One report said a binary was fixed when the binary was a stale build.
   - `acceptance/corpus-gen` is its own Cargo workspace: rebuild it (`cargo build --release` inside it) after library changes.
 - **Golden runs:** a full `golden/generate.sh` rewrites every expected file. Regenerate only the cases you changed.
+  - When seeds or nonces drift, find upstream's draws rather than guess. Temporarily wrap `randomInteger` in `packages/common/src/random.ts` to log a stack trace per draw, run a copy of the app harness into a scratch `GOLDEN_DIR`, and compare the sequence step by step. Restore `random.ts` afterwards. The harness re-runs each case, so draws logged after a case's last op belong to the re-run.
   - The TypeScript diagnostics the IDE reports in `generate.test.ts` and `upstream.test.ts` are noise: those files are type-checked inside the upstream tree.
 - **UniFFI:**
   - Error fields can't be named `message`, because it clashes with Kotlin's `Throwable.message`. Ours use `reason`.

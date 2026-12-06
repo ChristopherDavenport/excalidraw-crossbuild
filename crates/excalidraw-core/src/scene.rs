@@ -4,8 +4,17 @@
 
 use serde_json::Value;
 
+use crate::env::Env;
 use crate::json::stringify;
 use crate::model::{Element, ElementData, JsonMap};
+
+/// `Scene.triggerUpdate()` (`packages/element/src/Scene.ts`): upstream draws
+/// a new `sceneNonce` for its renderers on every scene update. We keep no
+/// nonce, but make the draw so that the seeds and version nonces drawn
+/// after it come out as upstream's do.
+pub fn trigger_update(env: &mut dyn Env) {
+    let _ = env.random_integer();
+}
 
 pub const EXPORT_TYPE_EXCALIDRAW: &str = "excalidraw";
 pub const EXPORT_TYPE_CLIPBOARD: &str = "excalidraw/clipboard";

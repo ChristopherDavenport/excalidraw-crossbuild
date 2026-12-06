@@ -1,0 +1,223 @@
+{
+  "description": "FOR THE ARROW-BINDING ROADMAP ITEM (binding while drawing is not in the drawing-session port): arrows drawn from one rectangle to another (both ends bind), from empty canvas onto a rectangle (end binds), starting inside a rectangle with Alt (inside binding), an elbow arrow between two rectangles, and a multi-point arrow whose last click lands on a rectangle",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 100,
+        "y": 100,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "B",
+        "type": "rectangle",
+        "x": 400,
+        "y": 100,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "C",
+        "type": "rectangle",
+        "x": 100,
+        "y": 400,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      },
+      {
+        "id": "E",
+        "type": "rectangle",
+        "x": 400,
+        "y": 400,
+        "width": 100,
+        "height": 100,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffc9c9",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "groupIds": [],
+        "frameId": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 150,
+      "y": 150
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 150
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 150
+    },
+    {
+      "op": "appPointerUp",
+      "x": 450,
+      "y": 150
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 300,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 400,
+      "y": 250
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 200
+    },
+    {
+      "op": "appPointerUp",
+      "x": 450,
+      "y": 200
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 150,
+      "y": 450,
+      "alt": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 450,
+      "alt": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 390,
+      "y": 450,
+      "alt": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 390,
+      "y": 450,
+      "alt": true
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "elbow"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 150,
+      "y": 180
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 300
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 420
+    },
+    {
+      "op": "appPointerUp",
+      "x": 450,
+      "y": 420
+    },
+    {
+      "op": "appSetState",
+      "currentItemArrowType": "round"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appClick",
+      "x": 300,
+      "y": 600
+    },
+    {
+      "op": "appPointerMove",
+      "x": 350,
+      "y": 560
+    },
+    {
+      "op": "appClick",
+      "x": 350,
+      "y": 560
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 450
+    },
+    {
+      "op": "appClick",
+      "x": 450,
+      "y": 450
+    },
+    {
+      "op": "appFinalize",
+      "key": "Escape"
+    }
+  ]
+}

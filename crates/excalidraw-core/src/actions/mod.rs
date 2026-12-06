@@ -8,6 +8,7 @@
 //! | [`selection`] | `packages/element/src/selection.ts` (`getSelectedElements`, `getElementsWithinSelection`, ...), `selectGroupsForSelectedElements` (`excalidraw/components/App.selection.ts`) |
 //! | [`app_selection`] | the rest of `excalidraw/components/App.selection.ts` (`getSelectionStateForElements` and friends, `AppSelection`) |
 //! | [`selection_tool`] | the selection tool's selection: `AppSelectionTool` (`excalidraw/components/App.selectionTool.ts`) and the parts of `App.tsx` it relies on, `actionSelectAll` |
+//! | [`drawing_tool`] | drawing with the editor's tools: `handleCanvasPointerDown` and the pointer move and up handlers of `App.tsx` for the shape, frame, sticky-note, freedraw, line and arrow tools, `dragNewElement` (`element/src/dragElements.ts`), the drawing parts of `LinearElementEditor`, `actionFinalize` |
 //! | [`groups`] | `packages/element/src/groups.ts` |
 //! | [`frame`] | membership helpers of `packages/element/src/frame.ts`, `frameChildren.ts` |
 //! | [`sort_elements`] | `packages/element/src/sortElements.ts` |
@@ -35,6 +36,7 @@
 
 pub mod app_selection;
 pub mod delete;
+pub mod drawing_tool;
 pub mod duplicate;
 pub mod frame;
 pub mod group;

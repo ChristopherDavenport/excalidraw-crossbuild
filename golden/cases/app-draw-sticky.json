@@ -1,0 +1,107 @@
+{
+  "description": "sticky notes with the tool locked (upstream skips text editing then): a click (the default size, centered on the pointer), a small drag (grown to the minimum size, kept square), a drag toward the top-left (grows away from the origin), a drag with Shift (proportions freed), the selection cleared after each; then the tool unlocked: a click reverts the tool and starts text editing in the note (upstream creates its empty label, which Rust leaves to the app: a known gap), and appExitTextEditor removes the label and selects the note",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "stickynote",
+      "locked": true
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 200
+    },
+    {
+      "op": "appPointerDown",
+      "x": 500,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 520,
+      "y": 110
+    },
+    {
+      "op": "appPointerMove",
+      "x": 540,
+      "y": 130
+    },
+    {
+      "op": "appPointerUp",
+      "x": 540,
+      "y": 130
+    },
+    {
+      "op": "appPointerDown",
+      "x": 900,
+      "y": 500
+    },
+    {
+      "op": "appPointerMove",
+      "x": 850,
+      "y": 450
+    },
+    {
+      "op": "appPointerMove",
+      "x": 800,
+      "y": 420
+    },
+    {
+      "op": "appPointerUp",
+      "x": 800,
+      "y": 420
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 600,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 640,
+      "shift": true
+    },
+    {
+      "op": "appPointerMove",
+      "x": 400,
+      "y": 660,
+      "shift": true
+    },
+    {
+      "op": "appPointerUp",
+      "x": 400,
+      "y": 660,
+      "shift": true
+    },
+    {
+      "op": "appSetTool",
+      "tool": "stickynote"
+    },
+    {
+      "op": "appClick",
+      "x": 700,
+      "y": 900
+    },
+    {
+      "op": "appExitTextEditor"
+    }
+  ]
+}

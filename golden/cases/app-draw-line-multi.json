@@ -1,0 +1,152 @@
+{
+  "description": "multi-point lines with the mouse (click, hover, click): a line clicked at three points with hovers in between, a hover back within the commit zone of the last committed point (the uncommitted point is removed), a hover out again, then Enter (the uncommitted point is dropped); a second line whose last click is near its first point (closes it as a polygon and finalizes); a multi-point arrow finalized by clicking inside the commit zone of its last point",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appClick",
+      "x": 100,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 120
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 120
+    },
+    {
+      "op": "appPointerMove",
+      "x": 260,
+      "y": 200
+    },
+    {
+      "op": "appPointerMove",
+      "x": 300,
+      "y": 220
+    },
+    {
+      "op": "appClick",
+      "x": 300,
+      "y": 220
+    },
+    {
+      "op": "appPointerMove",
+      "x": 360,
+      "y": 250
+    },
+    {
+      "op": "appPointerMove",
+      "x": 303,
+      "y": 222
+    },
+    {
+      "op": "appPointerMove",
+      "x": 380,
+      "y": 300
+    },
+    {
+      "op": "appFinalize",
+      "key": "Enter"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "line"
+    },
+    {
+      "op": "appClick",
+      "x": 100,
+      "y": 400
+    },
+    {
+      "op": "appPointerMove",
+      "x": 200,
+      "y": 400
+    },
+    {
+      "op": "appClick",
+      "x": 200,
+      "y": 400
+    },
+    {
+      "op": "appPointerMove",
+      "x": 150,
+      "y": 480
+    },
+    {
+      "op": "appClick",
+      "x": 150,
+      "y": 480
+    },
+    {
+      "op": "appPointerMove",
+      "x": 103,
+      "y": 402
+    },
+    {
+      "op": "appClick",
+      "x": 103,
+      "y": 402
+    },
+    {
+      "op": "appSetTool",
+      "tool": "arrow"
+    },
+    {
+      "op": "appClick",
+      "x": 500,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 600,
+      "y": 150
+    },
+    {
+      "op": "appClick",
+      "x": 600,
+      "y": 150
+    },
+    {
+      "op": "appPointerMove",
+      "x": 650,
+      "y": 250
+    },
+    {
+      "op": "appClick",
+      "x": 650,
+      "y": 250
+    },
+    {
+      "op": "appPointerMove",
+      "x": 652,
+      "y": 251
+    },
+    {
+      "op": "appClick",
+      "x": 652,
+      "y": 251
+    }
+  ]
+}

@@ -1,0 +1,5166 @@
+{
+  "description": "freedraw strokes: a mouse stroke with several points including a repeated point (discarded on move, but pointer up always appends its point); a single click (a dot, nudged by 0.0001); a touch stroke; a stroke that ends at its start (a loop: its last point is set to the first); a pen stroke with real pressures (0.3, 0.6, 0.8; pointer up reports 0), whose pointer down turns on pen mode (penMode, penDetected, currentItemStrokeVariability variable); then a touch stroke, which pen mode ignores with drawing tools (nothing is drawn); the freedraw tool stays active and nothing is selected after a stroke",
+  "seed": 1,
+  "upstreamCommit": "597a2c8fcbfba4f99d3a4d3b0758c663eb18657c",
+  "steps": [
+    {
+      "op": "restore",
+      "elements": []
+    },
+    {
+      "op": "syncInvalidIndices",
+      "elements": []
+    },
+    {
+      "op": "appSetTool",
+      "elements": [],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 0,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 2,
+          "versionNonce": 1291342511,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {},
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id0",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 10,
+          "height": 4,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 3,
+          "versionNonce": 1591223503,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id0",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 10,
+          "height": 4,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 3,
+          "versionNonce": 1591223503,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id0",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 25,
+          "height": 12,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 4,
+          "versionNonce": 902075297,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id0",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 5,
+          "versionNonce": 1698214639,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id0",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appClick",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": false,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 0,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 2,
+          "versionNonce": 1335763649,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {},
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id6",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 10,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 3,
+          "versionNonce": 1882071713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id6",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 30,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 4,
+          "versionNonce": 187929583,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id6",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 5,
+          "versionNonce": 577971841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id6",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 0,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 2,
+          "versionNonce": 2034977313,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {},
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id9",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 3,
+          "versionNonce": 1820286465,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id9",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 4,
+          "versionNonce": 607010447,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id9",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 5,
+          "versionNonce": 734393825,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id9",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 6,
+          "versionNonce": 1411749039,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id9",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": false,
+        "isTouchScreen": true,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 0,
+          "height": 0,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 2,
+          "versionNonce": 1510622511,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [
+            0.3
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {},
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id12",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 20,
+          "height": 10,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 3,
+          "versionNonce": 168281935,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id12",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 4,
+          "versionNonce": 1354127649,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6,
+            0.8
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": "id12",
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 60,
+          "height": 40,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 5,
+          "versionNonce": 2135950703,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              60,
+              40
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6,
+            0.8,
+            0
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": "IMMEDIATELY",
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerDown",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 60,
+          "height": 40,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 5,
+          "versionNonce": 2135950703,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              60,
+              40
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6,
+            0.8,
+            0
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "previousSelectedElementIds": {},
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 60,
+          "height": 40,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 5,
+          "versionNonce": 2135950703,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              60,
+              40
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6,
+            0.8,
+            0
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerMove",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 60,
+          "height": 40,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 5,
+          "versionNonce": 2135950703,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              60,
+              40
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6,
+            0.8,
+            0
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    },
+    {
+      "op": "appPointerUp",
+      "elements": [
+        {
+          "id": "id0",
+          "type": "freedraw",
+          "x": 100,
+          "y": 100,
+          "width": 40,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 182605793,
+          "version": 6,
+          "versionNonce": 773027713,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              25,
+              12
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id3",
+          "type": "freedraw",
+          "x": 300,
+          "y": 100,
+          "width": 0.0001,
+          "height": 0.0001,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a1",
+          "roundness": null,
+          "seed": 229264193,
+          "version": 3,
+          "versionNonce": 377242479,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              0.0001,
+              0.0001
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id6",
+          "type": "freedraw",
+          "x": 600,
+          "y": 100,
+          "width": 40,
+          "height": 70,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a2",
+          "roundness": null,
+          "seed": 1166504879,
+          "version": 6,
+          "versionNonce": 1318665743,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              30,
+              50
+            ],
+            [
+              40,
+              70
+            ],
+            [
+              40,
+              70
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        },
+        {
+          "id": "id9",
+          "type": "freedraw",
+          "x": 400,
+          "y": 400,
+          "width": 50,
+          "height": 50,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a3",
+          "roundness": null,
+          "seed": 1734231631,
+          "version": 8,
+          "versionNonce": 215527841,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              50,
+              0
+            ],
+            [
+              50,
+              50
+            ],
+            [
+              0,
+              50
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "pressures": [],
+          "simulatePressure": true,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.5
+          }
+        },
+        {
+          "id": "id12",
+          "type": "freedraw",
+          "x": 100,
+          "y": 300,
+          "width": 60,
+          "height": 40,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "index": "a4",
+          "roundness": null,
+          "seed": 1103068513,
+          "version": 5,
+          "versionNonce": 2135950703,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": 1,
+          "link": null,
+          "locked": false,
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              20,
+              10
+            ],
+            [
+              40,
+              30
+            ],
+            [
+              60,
+              40
+            ]
+          ],
+          "pressures": [
+            0.3,
+            0.6,
+            0.8,
+            0
+          ],
+          "simulatePressure": false,
+          "strokeOptions": {
+            "variability": "constant",
+            "streamline": 0.2
+          }
+        }
+      ],
+      "appState": {
+        "selectedElementIds": {},
+        "selectedGroupIds": {},
+        "editingGroupId": null,
+        "capture": false,
+        "activeTool": "freedraw",
+        "activeToolLocked": false,
+        "newElement": null,
+        "multiElement": null,
+        "selectedLinearElement": null,
+        "editingTextElement": null,
+        "penMode": true,
+        "isTouchScreen": true,
+        "storeAction": null,
+        "storeMicroActions": []
+      }
+    }
+  ]
+}

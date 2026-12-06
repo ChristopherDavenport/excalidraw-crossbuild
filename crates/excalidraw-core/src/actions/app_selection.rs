@@ -364,6 +364,22 @@ pub fn clear(state: &mut ElementsState) {
     *state = ElementsState::default();
 }
 
+/// The selection upkeep of `App.componentDidUpdate` (after the store
+/// commit): the selection may only contain elements that are in the scene
+/// and not deleted. Returns whether any were dropped.
+pub fn drop_deleted(state: &mut ElementsState, elements: &[Element]) -> bool {
+    let live: HashSet<&str> = elements
+        .iter()
+        .filter(|e| !e.is_deleted)
+        .map(|e| e.id.as_str())
+        .collect();
+    let before = state.selected_element_ids.len();
+    state
+        .selected_element_ids
+        .retain(|id| live.contains(id.as_str()));
+    state.selected_element_ids.len() != before
+}
+
 /// `AppSelection.isASelectedElement(hitElement)`.
 pub fn is_a_selected_element(state: &ElementsState, hit_element: Option<&Element>) -> bool {
     hit_element.is_some_and(|e| state.is_selected(&e.id))

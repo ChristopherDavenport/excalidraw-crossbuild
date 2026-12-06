@@ -27,10 +27,38 @@ use excalidraw_core::text::{
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// Steps known to fail because the port is incomplete: (case, step index, reason).
-/// They are reported but don't fail the test. Remove entries as gaps close;
-/// a listed step that passes is reported so the entry can be dropped.
-const KNOWN_GAPS: &[(&str, usize, &str)] = &[];
+/// Steps known to fail because the port is incomplete: (case, step index, reason),
+/// [`EVERY_STEP`] for a whole case. They are reported but don't fail the
+/// test. Remove entries as gaps close; a listed step that passes is reported
+/// so the entry can be dropped.
+const KNOWN_GAPS: &[(&str, usize, &str)] = &[
+    (
+        "app-draw-arrow-binding",
+        EVERY_STEP,
+        "arrows bind to shapes as they are drawn: roadmap item 4",
+    ),
+    (
+        "app-draw-sticky",
+        17,
+        "a sticky note's label (`startTextEditing`) is left to the app",
+    ),
+    (
+        "app-draw-sticky",
+        18,
+        "a sticky note's label (`startTextEditing`) is left to the app",
+    ),
+];
+
+/// A [`KNOWN_GAPS`] step: every step of the case.
+const EVERY_STEP: usize = usize::MAX;
+
+/// The [`KNOWN_GAPS`] entry for a step.
+fn known_gap(case: &str, step: usize) -> Option<&'static str> {
+    KNOWN_GAPS
+        .iter()
+        .find(|(c, s, _)| *c == case && (*s == step || *s == EVERY_STEP))
+        .map(|(_, _, why)| *why)
+}
 
 fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../golden")
@@ -374,6 +402,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
     };
     let ops = case["ops"].as_array().cloned().unwrap_or_default();
     let steps = expected["steps"].as_array().cloned().unwrap_or_default();
+    app_selection_ops::reset(case["recordDrawing"].as_bool() == Some(true));
 
     for (i, (op, step)) in ops.iter().zip(&steps).enumerate() {
         let op = op.as_object().expect("op object");
@@ -445,9 +474,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                         }
                     }
                     Some(d) => {
-                        if let Some((_, _, why)) =
-                            KNOWN_GAPS.iter().find(|(c, s, _)| *c == name && *s == i)
-                        {
+                        if let Some(why) = known_gap(name, i) {
                             tally
                                 .known
                                 .push(format!("{name} step {i} ({op_name}): {d} [known: {why}]"));
@@ -461,10 +488,16 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                 }
             }
             Outcome::Error(e) => {
-                tally.steps_failed += 1;
-                tally
-                    .failures
-                    .push(format!("{name} step {i} ({op_name}): error: {e}"));
+                if let Some(why) = known_gap(name, i) {
+                    tally.known.push(format!(
+                        "{name} step {i} ({op_name}): error: {e} [known: {why}]"
+                    ));
+                } else {
+                    tally.steps_failed += 1;
+                    tally
+                        .failures
+                        .push(format!("{name} step {i} ({op_name}): error: {e}"));
+                }
             }
             Outcome::Unsupported(op) => {
                 tally.steps_unsupported += 1;
@@ -1475,15 +1508,28 @@ mod app_selection_ops {
     use super::{str_list, State};
 
     /// What the editor keeps between ops: the pointer gesture in progress
-    /// and `appState.boxSelectionMode`.
+    /// and `appState.boxSelectionMode`, and in a case that records drawing,
+    /// the drawing state.
     #[derive(Default)]
     struct Session {
         pointer_down: Option<SelectionPointerDown>,
         box_selection_mode: Option<BoxSelectionMode>,
+        drawing: Option<drawing::Drawing>,
     }
 
     thread_local! {
         static SESSION: RefCell<Session> = RefCell::new(Session::default());
+    }
+
+    /// A new editor for the next case; `record_drawing` as the case's
+    /// `"recordDrawing"`.
+    pub(super) fn reset(record_drawing: bool) {
+        SESSION.with(|session| {
+            *session.borrow_mut() = Session {
+                drawing: record_drawing.then(drawing::Drawing::new),
+                ..Session::default()
+            }
+        });
     }
 
     fn ids_of(v: Option<&Value>) -> BTreeSet<String> {
@@ -1597,6 +1643,9 @@ mod app_selection_ops {
     }
 
     fn run_in(session: &mut Session, state: &mut State, op: &JsonMap) -> Result<(), String> {
+        if session.drawing.is_some() {
+            return drawing::run(session, state, op);
+        }
         let name = op.get("op").and_then(Value::as_str).unwrap_or("");
         let mut sel = read_state(&state.app_state);
         let elements = &state.elements;
@@ -1675,5 +1724,552 @@ mod app_selection_ops {
             state.app_state.insert(k.into(), v);
         }
         Ok(())
+    }
+
+    /// Drawing with the editor's tools (`"recordDrawing"` cases): ports in
+    /// `actions::drawing_tool`, with the store and history the editor
+    /// commits to after each op (its captures draw ids, `StoreDelta.create`).
+    mod drawing {
+        use excalidraw_core::actions::app_selection;
+        use excalidraw_core::actions::drawing_tool::{
+            action_finalize, drawing_hover, drawing_hover_adds_point, drawing_pointer_down,
+            drawing_pointer_move, drawing_pointer_up, set_drawing_tool_active, DrawingContext,
+            DrawingOutcome, DrawingPointer, DrawingSession, DrawingTool, ItemStyle,
+        };
+        use excalidraw_core::actions::selection::BoxSelectionMode;
+        use excalidraw_core::actions::selection_tool::{
+            handle_selection_on_pointer_move, SelectionPointerMove,
+        };
+        use excalidraw_core::actions::ElementsState;
+        use excalidraw_core::geometry::frame::HitTestContext;
+        use excalidraw_core::geometry::transform_handles::PointerType;
+        use excalidraw_core::history::types::default_history_app_state;
+        use excalidraw_core::history::{CaptureUpdateAction, History, Store};
+        use excalidraw_core::model::{Element, JsonMap, StrokeVariability};
+        use excalidraw_core::scene::trigger_update;
+        use excalidraw_core::transform::properties::Edges;
+        use serde_json::{json, Value};
+
+        use super::super::State;
+        use super::{
+            id_map, modifiers, point, pointer_down, pointer_up, read_state, write_state, Session,
+        };
+
+        /// The editor state drawing reads and records.
+        pub(in super::super) struct Drawing {
+            tool: Option<DrawingTool>,
+            locked: bool,
+            session: Option<DrawingSession>,
+            style: ItemStyle,
+            grid_mode: bool,
+            grid_size: f64,
+            width: f64,
+            is_touch_screen: bool,
+            pen_mode: bool,
+            pen_detected: bool,
+            selected_linear_element: Option<String>,
+            store: Store,
+            history: History,
+            /// The editor has loaded the case's elements.
+            loaded: bool,
+        }
+
+        impl Drawing {
+            pub(in super::super) fn new() -> Self {
+                Self {
+                    tool: None,
+                    locked: false,
+                    session: None,
+                    // upstream's test mode draws with sharp edges
+                    style: ItemStyle {
+                        roundness: Edges::Sharp,
+                        ..ItemStyle::default()
+                    },
+                    grid_mode: false,
+                    grid_size: 20.0,
+                    // jsdom's viewport is 0 x 0, a desktop with no touch
+                    width: 0.0,
+                    is_touch_screen: false,
+                    pen_mode: false,
+                    pen_detected: false,
+                    selected_linear_element: None,
+                    store: Store::new(),
+                    history: History::new(),
+                    loaded: false,
+                }
+            }
+        }
+
+        fn pointer_of(op: &JsonMap) -> Result<DrawingPointer, String> {
+            let [x, y] = point(op)?;
+            let pointer_type = match op.get("pointerType").and_then(Value::as_str) {
+                None | Some("mouse") => PointerType::Mouse,
+                Some("touch") => PointerType::Touch,
+                Some("pen") => PointerType::Pen,
+                Some(other) => return Err(format!("pointerType {other}")),
+            };
+            Ok(DrawingPointer {
+                x,
+                y,
+                pointer_type,
+                pressure: op.get("pressure").and_then(Value::as_f64).unwrap_or(0.5),
+                modifiers: modifiers(op),
+            })
+        }
+
+        /// What one op did to the store and the recorded keys.
+        #[derive(Default)]
+        struct Effects {
+            outcome: DrawingOutcome,
+            /// `capture` (pointer up, click): `store.scheduleCapture()` called
+            capture_key: Option<bool>,
+            previous: Option<Value>,
+            /// The outcome of a click's pointer down, settled before its
+            /// pointer up.
+            earlier: Option<DrawingOutcome>,
+        }
+
+        pub(in super::super) fn run(
+            session: &mut Session,
+            state: &mut State,
+            op: &JsonMap,
+        ) -> Result<(), String> {
+            let name = op.get("op").and_then(Value::as_str).unwrap_or("");
+            {
+                let d = session.drawing.as_mut().expect("drawing");
+                if !d.loaded {
+                    // `API.setElements`: the scene is replaced
+                    d.loaded = true;
+                    trigger_update(&mut state.env);
+                }
+            }
+            let mut sel = read_state(&state.app_state);
+            let mut before: Vec<Element> = state.elements.clone();
+            let mut fx = Effects::default();
+            let mut hover_captured = false;
+            let tool_is_drawing = session.drawing.as_ref().and_then(|d| d.tool).is_some();
+            match name {
+                "appSetTool" => {
+                    let d = session.drawing.as_mut().expect("drawing");
+                    let tool = op.get("tool").and_then(Value::as_str).ok_or("tool")?;
+                    d.locked = op.get("locked").and_then(Value::as_bool).unwrap_or(false);
+                    if tool == "selection" {
+                        d.tool = None;
+                    } else {
+                        let t = DrawingTool::parse(tool).ok_or_else(|| format!("tool {tool}"))?;
+                        d.tool = Some(t);
+                        fx.outcome = set_drawing_tool_active(&mut sel, &mut d.session);
+                        d.selected_linear_element = None;
+                        if t == DrawingTool::Freedraw {
+                            fx.outcome.capture = Some(CaptureUpdateAction::Immediately);
+                        }
+                    }
+                }
+                "appSetState" => {
+                    let d = session.drawing.as_mut().expect("drawing");
+                    let mut style = JsonMap::new();
+                    for (k, v) in op.iter().filter(|(k, _)| k.as_str() != "op") {
+                        match k.as_str() {
+                            "gridModeEnabled" => d.grid_mode = v.as_bool().ok_or(k.clone())?,
+                            "gridSize" => d.grid_size = v.as_f64().ok_or(k.clone())?,
+                            "gridStep" | "height" => {}
+                            "width" => d.width = v.as_f64().ok_or(k.clone())?,
+                            "boxSelectionMode" => {
+                                session.box_selection_mode = match v.as_str() {
+                                    Some("overlap") => Some(BoxSelectionMode::Overlap),
+                                    _ => Some(BoxSelectionMode::Contain),
+                                }
+                            }
+                            k if k.starts_with("currentItem") => {
+                                style.insert(k.into(), v.clone());
+                            }
+                            other => return Err(format!("appSetState {other}")),
+                        }
+                    }
+                    d.style.apply_json(&style)?;
+                }
+                "appPointerDown" | "appClick" if tool_is_drawing => {
+                    if name == "appPointerDown" {
+                        fx.previous = Some(id_map(&sel.selected_element_ids));
+                    }
+                    draw_down(session, state, &mut sel, op, &mut fx)?;
+                    if name == "appClick" {
+                        // the editor commits between the two events
+                        let d = session.drawing.as_mut().expect("drawing");
+                        settle(d, state, &mut sel, &before, &fx.outcome);
+                        before = state.elements.clone();
+                        fx.earlier = Some(std::mem::take(&mut fx.outcome));
+                        draw_up(session, state, &mut sel, op, &mut fx)?;
+                    } else {
+                        fx.capture_key = None;
+                    }
+                }
+                "appPointerMove" => {
+                    let d = session.drawing.as_mut().expect("drawing");
+                    let pointer = pointer_of(op)?;
+                    if d.session
+                        .as_ref()
+                        .is_some_and(DrawingSession::is_pointer_down)
+                    {
+                        let ctx_parts = context_parts(d);
+                        let ctx = ctx_parts.context(&d.style);
+                        fx.outcome = drawing_pointer_move(
+                            &mut state.elements,
+                            &mut d.session,
+                            pointer,
+                            &ctx,
+                            &mut state.env,
+                        );
+                    } else if d
+                        .session
+                        .as_ref()
+                        .is_some_and(DrawingSession::is_placing_points)
+                    {
+                        if drawing_hover_adds_point(&state.elements, &d.session, &pointer) {
+                            // upstream commits before the point is added
+                            d.store.schedule_capture();
+                            let app_state = history_app_state(&sel, d);
+                            d.store.commit(
+                                Some(&state.elements),
+                                Some(&app_state),
+                                Some(&mut d.history),
+                                &mut state.env,
+                            );
+                            hover_captured = true;
+                        }
+                        let ctx_parts = context_parts(d);
+                        let ctx = ctx_parts.context(&d.style);
+                        fx.outcome = drawing_hover(
+                            &mut state.elements,
+                            &mut d.session,
+                            pointer,
+                            &ctx,
+                            &mut state.env,
+                        );
+                    } else if let Some(pd) = session.pointer_down.as_mut() {
+                        let outcome = handle_selection_on_pointer_move(
+                            &state.elements,
+                            &mut sel,
+                            pd,
+                            point(op)?,
+                            modifiers(op),
+                            session
+                                .box_selection_mode
+                                .unwrap_or(BoxSelectionMode::Contain),
+                            &HitTestContext::default(),
+                        );
+                        if outcome == SelectionPointerMove::DragSelection {
+                            return Err("dragging the selection is not supported".into());
+                        }
+                    }
+                }
+                "appPointerUp"
+                    if session.drawing.as_ref().is_some_and(|d| {
+                        d.session
+                            .as_ref()
+                            .is_some_and(DrawingSession::is_pointer_down)
+                    }) =>
+                {
+                    draw_up(session, state, &mut sel, op, &mut fx)?;
+                }
+                "appPointerUp" if tool_is_drawing => {
+                    // a pointer down that drew nothing (pen mode, a second
+                    // finger): nothing to end
+                    fx.capture_key = Some(false);
+                }
+                "appPointerDown" => {
+                    touch_screen(session, op)?;
+                    fx.previous = Some(pointer_down(session, state, &mut sel, op)?);
+                    pen_detection(session, op)?;
+                }
+                "appPointerUp" | "appClick" => {
+                    if name == "appClick" {
+                        touch_screen(session, op)?;
+                        pointer_down(session, state, &mut sel, op)?;
+                        pen_detection(session, op)?;
+                    }
+                    let capture = pointer_up(session, state, &mut sel, op)?;
+                    fx.capture_key = Some(capture);
+                    if capture {
+                        fx.outcome.capture = Some(CaptureUpdateAction::Immediately);
+                    }
+                }
+                "appFinalize" => {
+                    let d = session.drawing.as_mut().expect("drawing");
+                    if d.session
+                        .as_ref()
+                        .is_some_and(DrawingSession::is_placing_points)
+                    {
+                        let ctx_parts = context_parts(d);
+                        let ctx = ctx_parts.context(&d.style);
+                        fx.outcome = action_finalize(
+                            &mut state.elements,
+                            &mut sel,
+                            &mut d.session,
+                            None,
+                            &ctx,
+                            &mut state.env,
+                        );
+                    }
+                }
+                "appExitTextEditor" => {
+                    return Err(
+                        "text editing is left to the app (startTextEditing is not ported)".into(),
+                    );
+                }
+                other => {
+                    // the selection ops, as without drawing
+                    let mut plain = Session {
+                        pointer_down: session.pointer_down.take(),
+                        box_selection_mode: session.box_selection_mode,
+                        drawing: None,
+                    };
+                    let r = super::run_in(&mut plain, state, op);
+                    session.pointer_down = plain.pointer_down;
+                    r?;
+                    let _ = other;
+                    sel = read_state(&state.app_state);
+                }
+            }
+
+            let d = session.drawing.as_mut().expect("drawing");
+            settle(d, state, &mut sel, &before, &fx.outcome);
+            // the store actions of the whole op
+            let mut outcome = fx.earlier.take().unwrap_or_default();
+            outcome.merge(fx.outcome.clone());
+            let outcome = &outcome;
+            let mut app_state = write_state(&sel);
+            if let Some(previous) = fx.previous {
+                app_state.insert("previousSelectedElementIds".into(), previous);
+            }
+            if let Some(capture) = fx.capture_key {
+                app_state.insert("capture".into(), json!(capture));
+            }
+            let s = d.session.as_ref();
+            let new_element = s.and_then(DrawingSession::element_id);
+            app_state.insert(
+                "activeTool".into(),
+                json!(d.tool.map_or("selection", DrawingTool::as_str)),
+            );
+            app_state.insert("activeToolLocked".into(), json!(d.locked));
+            app_state.insert("newElement".into(), json!(new_element));
+            app_state.insert(
+                "multiElement".into(),
+                json!(s
+                    .filter(|s| s.is_placing_points())
+                    .and_then(DrawingSession::element_id)),
+            );
+            app_state.insert(
+                "selectedLinearElement".into(),
+                json!(d.selected_linear_element),
+            );
+            app_state.insert("editingTextElement".into(), Value::Null);
+            app_state.insert("penMode".into(), json!(d.pen_mode));
+            app_state.insert("isTouchScreen".into(), json!(d.is_touch_screen));
+            app_state.insert(
+                "storeAction".into(),
+                match outcome
+                    .capture
+                    .or(hover_captured.then_some(CaptureUpdateAction::Immediately))
+                {
+                    Some(CaptureUpdateAction::Immediately) => json!("IMMEDIATELY"),
+                    Some(CaptureUpdateAction::Never) => json!("NEVER"),
+                    Some(CaptureUpdateAction::Eventually) => json!("EVENTUALLY"),
+                    None => Value::Null,
+                },
+            );
+            app_state.insert(
+                "storeMicroActions".into(),
+                if outcome.update_scene_never {
+                    json!(["NEVER"])
+                } else {
+                    json!([])
+                },
+            );
+            state.app_state = app_state;
+            Ok(())
+        }
+
+        /// What the editor does after an update: the tool and line editor
+        /// change as the outcome says, the store commits (after the micro
+        /// action of an `updateScene`), and `componentDidUpdate` drops
+        /// deleted elements from the selection.
+        fn settle(
+            d: &mut Drawing,
+            state: &mut State,
+            sel: &mut ElementsState,
+            before: &[Element],
+            outcome: &DrawingOutcome,
+        ) {
+            if outcome.revert_tool {
+                d.tool = None;
+            }
+            if let Some(linear) = &outcome.selected_linear_element {
+                d.selected_linear_element = linear.clone();
+            }
+            let history_app_state = history_app_state(sel, d);
+            if outcome.update_scene_never {
+                // the elements go with it only when one was removed
+                let removed = before.len() != state.elements.len();
+                d.store.schedule_micro_action(
+                    CaptureUpdateAction::Never,
+                    before,
+                    &history_app_state,
+                    removed.then_some(&state.elements[..]),
+                    None,
+                    &mut state.env,
+                );
+                if removed {
+                    trigger_update(&mut state.env);
+                }
+            }
+            if let Some(action) = outcome.capture {
+                d.store.schedule_action(action);
+            }
+            d.store.commit(
+                Some(&state.elements),
+                Some(&history_app_state),
+                Some(&mut d.history),
+                &mut state.env,
+            );
+            app_selection::drop_deleted(sel, &state.elements);
+        }
+
+        /// The app state the history records.
+        fn history_app_state(sel: &ElementsState, d: &Drawing) -> JsonMap {
+            let mut app_state = default_history_app_state();
+            for (k, v) in write_state(sel) {
+                app_state.insert(k, v);
+            }
+            app_state.insert(
+                "selectedLinearElement".into(),
+                d.selected_linear_element.as_ref().map_or(
+                    Value::Null,
+                    |id| json!({"elementId": id, "isEditing": false}),
+                ),
+            );
+            app_state
+        }
+
+        /// The parts of a [`DrawingContext`] that aren't borrowed.
+        struct ContextParts {
+            hit_test: HitTestContext,
+            grid_size: Option<f64>,
+            tool_locked: bool,
+            is_touch_screen: bool,
+            viewport_width: f64,
+            pen_mode: bool,
+        }
+
+        impl ContextParts {
+            fn context<'a>(&'a self, style: &'a ItemStyle) -> DrawingContext<'a> {
+                DrawingContext {
+                    style,
+                    grid_size: self.grid_size,
+                    zoom: 1.0,
+                    tool_locked: self.tool_locked,
+                    is_touch_screen: self.is_touch_screen,
+                    viewport_width: self.viewport_width,
+                    pen_mode: self.pen_mode,
+                    hit_test: &self.hit_test,
+                }
+            }
+        }
+
+        fn context_parts(d: &Drawing) -> ContextParts {
+            ContextParts {
+                hit_test: HitTestContext::default(),
+                grid_size: d.grid_mode.then_some(d.grid_size),
+                tool_locked: d.locked,
+                is_touch_screen: d.is_touch_screen,
+                viewport_width: d.width,
+                pen_mode: d.pen_mode,
+            }
+        }
+
+        /// `editorInterface.isTouchScreen` is set, for good, by a touch or
+        /// pen pointer down.
+        fn touch_screen(session: &mut Session, op: &JsonMap) -> Result<(), String> {
+            let d = session.drawing.as_mut().expect("drawing");
+            if pointer_of(op)?.pointer_type != PointerType::Mouse {
+                d.is_touch_screen = true;
+            }
+            Ok(())
+        }
+
+        /// The first pen pointer down turns on pen mode and variable
+        /// strokes (after the pointer down: the state update is batched).
+        fn pen_detection(session: &mut Session, op: &JsonMap) -> Result<(), String> {
+            let d = session.drawing.as_mut().expect("drawing");
+            if !d.pen_detected && pointer_of(op)?.pointer_type == PointerType::Pen {
+                d.pen_mode = true;
+                d.pen_detected = true;
+                d.style.stroke_variability = StrokeVariability::Variable;
+            }
+            Ok(())
+        }
+
+        fn draw_down(
+            session: &mut Session,
+            state: &mut State,
+            sel: &mut ElementsState,
+            op: &JsonMap,
+            fx: &mut Effects,
+        ) -> Result<(), String> {
+            touch_screen(session, op)?;
+            let d = session.drawing.as_mut().expect("drawing");
+            let pointer = pointer_of(op)?;
+            let tool = d.tool.ok_or("no drawing tool")?;
+            let parts = context_parts(d);
+            let ctx = parts.context(&d.style);
+            fx.outcome = drawing_pointer_down(
+                &mut state.elements,
+                sel,
+                &mut d.session,
+                tool,
+                pointer,
+                &ctx,
+                &mut state.env,
+            );
+            pen_detection(session, op)?;
+            Ok(())
+        }
+
+        fn draw_up(
+            session: &mut Session,
+            state: &mut State,
+            sel: &mut ElementsState,
+            op: &JsonMap,
+            fx: &mut Effects,
+        ) -> Result<(), String> {
+            let d = session.drawing.as_mut().expect("drawing");
+            if !d
+                .session
+                .as_ref()
+                .is_some_and(DrawingSession::is_pointer_down)
+            {
+                fx.capture_key = Some(false);
+                return Ok(());
+            }
+            // browsers report no pressure on pointer up
+            let pointer = DrawingPointer {
+                pressure: 0.0,
+                ..pointer_of(op)?
+            };
+            let parts = context_parts(d);
+            let ctx = parts.context(&d.style);
+            let up = drawing_pointer_up(
+                &mut state.elements,
+                sel,
+                &mut d.session,
+                pointer,
+                &ctx,
+                &mut state.env,
+                true,
+            );
+            fx.capture_key = Some(up.scheduled_capture);
+            fx.outcome.merge(up);
+            Ok(())
+        }
     }
 }

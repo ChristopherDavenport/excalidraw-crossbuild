@@ -1,0 +1,171 @@
+{
+  "description": "freedraw strokes: a mouse stroke with several points including a repeated point (discarded on move, but pointer up always appends its point); a single click (a dot, nudged by 0.0001); a touch stroke; a stroke that ends at its start (a loop: its last point is set to the first); a pen stroke with real pressures (0.3, 0.6, 0.8; pointer up reports 0), whose pointer down turns on pen mode (penMode, penDetected, currentItemStrokeVariability variable); then a touch stroke, which pen mode ignores with drawing tools (nothing is drawn); the freedraw tool stays active and nothing is selected after a stroke",
+  "seed": 1,
+  "recordDrawing": true,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "syncInvalidIndices"
+    },
+    {
+      "op": "appSetTool",
+      "tool": "freedraw"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 100
+    },
+    {
+      "op": "appPointerMove",
+      "x": 110,
+      "y": 104
+    },
+    {
+      "op": "appPointerMove",
+      "x": 110,
+      "y": 104
+    },
+    {
+      "op": "appPointerMove",
+      "x": 125,
+      "y": 112
+    },
+    {
+      "op": "appPointerMove",
+      "x": 140,
+      "y": 130
+    },
+    {
+      "op": "appPointerUp",
+      "x": 140,
+      "y": 130
+    },
+    {
+      "op": "appClick",
+      "x": 300,
+      "y": 100
+    },
+    {
+      "op": "appPointerDown",
+      "x": 600,
+      "y": 100,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 610,
+      "y": 120,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 630,
+      "y": 150,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 640,
+      "y": 170,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerUp",
+      "x": 640,
+      "y": 170,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 400,
+      "y": 400
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 400
+    },
+    {
+      "op": "appPointerMove",
+      "x": 450,
+      "y": 450
+    },
+    {
+      "op": "appPointerMove",
+      "x": 400,
+      "y": 450
+    },
+    {
+      "op": "appPointerMove",
+      "x": 400,
+      "y": 400
+    },
+    {
+      "op": "appPointerUp",
+      "x": 400,
+      "y": 400
+    },
+    {
+      "op": "appPointerDown",
+      "x": 100,
+      "y": 300,
+      "pointerType": "pen",
+      "pressure": 0.3
+    },
+    {
+      "op": "appPointerMove",
+      "x": 120,
+      "y": 310,
+      "pointerType": "pen",
+      "pressure": 0.6
+    },
+    {
+      "op": "appPointerMove",
+      "x": 140,
+      "y": 330,
+      "pointerType": "pen",
+      "pressure": 0.8
+    },
+    {
+      "op": "appPointerUp",
+      "x": 160,
+      "y": 340,
+      "pointerType": "pen"
+    },
+    {
+      "op": "appPointerDown",
+      "x": 600,
+      "y": 300,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 610,
+      "y": 320,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerMove",
+      "x": 630,
+      "y": 350,
+      "pointerType": "touch"
+    },
+    {
+      "op": "appPointerUp",
+      "x": 630,
+      "y": 350,
+      "pointerType": "touch"
+    }
+  ]
+}

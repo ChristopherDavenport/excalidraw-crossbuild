@@ -64,8 +64,11 @@ use serde_json::Value;
 
 uniffi::setup_scaffolding!();
 
+mod drawing;
 mod render;
 mod selection;
+
+pub use drawing::{ActiveTool, PointerUp, Tool};
 
 pub use render::{
     path_to_svg, ClipRect, DisplayItem, DisplayList, DrawFill, DrawPrimitive, DrawStroke, FillRule,
@@ -333,13 +336,34 @@ struct Inner {
     selection: ElementsState,
     /// The editor state history sees (`HistoryAppState`). `name` and
     /// `viewBackgroundColor` mirror the scene's appState, the selection
-    /// keys mirror [`Inner::selection`].
+    /// keys mirror [`Inner::selection`], `selectedLinearElement` mirrors
+    /// [`Inner::selected_linear_element`].
     ///
-    /// DEVIATION: `selectedLinearElement`, `croppingElementId`,
-    /// `activeLockedId` and `lockedMultiSelections` are not modeled and stay
-    /// at their defaults.
+    /// DEVIATION: `croppingElementId`, `activeLockedId` and
+    /// `lockedMultiSelections` are not modeled and stay at their defaults.
     history_app_state: serde_json::Map<String, Value>,
     history_listener: Option<Arc<dyn HistoryListener>>,
+    /// `appState.activeTool.type` and `.locked`.
+    active_tool: drawing::Tool,
+    tool_locked: bool,
+    /// The element being drawn (`newElement`, `multiElement`) and its
+    /// gesture.
+    drawing: Option<excalidraw_core::actions::drawing_tool::DrawingSession>,
+    /// The `currentItem*` style new elements get.
+    item_style: excalidraw_core::actions::drawing_tool::ItemStyle,
+    /// `appState.width` in CSS pixels (the tap line's length).
+    viewport_width: f64,
+    /// `editorInterface.isTouchScreen`.
+    is_touch_screen: bool,
+    /// `appState.penMode`, `appState.penDetected`.
+    pen_mode: bool,
+    pen_detected: bool,
+    /// The line editor's element (`selectedLinearElement.elementId`, never
+    /// editing), as drawing a line or arrow sets it.
+    ///
+    /// DEVIATION: the selection tool does not update it yet (the line
+    /// editor is not ported); it changes only when drawing.
+    selected_linear_element: Option<String>,
 }
 
 impl Inner {
@@ -358,6 +382,15 @@ impl Inner {
             selection: ElementsState::default(),
             history_app_state: default_history_app_state(),
             history_listener: None,
+            active_tool: drawing::Tool::default(),
+            tool_locked: false,
+            drawing: None,
+            item_style: Default::default(),
+            viewport_width: f64::INFINITY,
+            is_touch_screen: FormFactor::default() != FormFactor::Desktop,
+            pen_mode: false,
+            pen_detected: false,
+            selected_linear_element: None,
         };
         // loading a scene is never undoable
         inner.commit(Some(CaptureUpdateAction::Never));
@@ -390,6 +423,12 @@ impl Inner {
             .insert("selectedGroupIds".into(), Value::Object(selected_group_ids));
         self.history_app_state
             .insert("editingGroupId".into(), editing_group_id);
+        let selected_linear_element = match &self.selected_linear_element {
+            Some(id) => serde_json::json!({"elementId": id, "isEditing": false}),
+            None => Value::Null,
+        };
+        self.history_app_state
+            .insert("selectedLinearElement".into(), selected_linear_element);
         let app_state = &self.scene.app_state;
         let name = app_state.get("name").cloned().unwrap_or(Value::Null);
         let background = app_state
@@ -412,6 +451,12 @@ impl Inner {
             Some(&self.history_app_state),
             Some(&mut self.history),
             self.env.as_mut(),
+        );
+        // `componentDidUpdate`: the selection may only hold elements that
+        // are in the scene and not deleted
+        excalidraw_core::actions::app_selection::drop_deleted(
+            &mut self.selection,
+            &self.scene.elements,
         );
     }
 
@@ -444,7 +489,7 @@ impl Inner {
     /// An undo or redo: `actionUndo`/`actionRedo`, `syncActionResult`.
     fn perform_history(&mut self, undo: bool, measurer: &Measurer) -> bool {
         self.sync_history_app_state();
-        let in_gesture = self.gesture.is_some() || self.pointer.is_some();
+        let in_gesture = self.gesture.is_some() || self.pointer.is_some() || self.drawing.is_some();
         let result = if undo {
             action_undo(
                 &mut self.history,
@@ -496,6 +541,11 @@ impl Inner {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         };
+        self.selected_linear_element = app_state
+            .get("selectedLinearElement")
+            .and_then(|l| l.get("elementId"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         // the scene's appState follows the restored name and background
         for key in ["name", "viewBackgroundColor"] {
             match self.history_app_state.get(key) {
