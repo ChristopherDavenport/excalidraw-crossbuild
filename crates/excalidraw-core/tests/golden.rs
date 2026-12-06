@@ -45,6 +45,8 @@ struct State {
     mask_nonce: bool,
     /// `originalContainerCache` (module state upstream), for the transform ops.
     container_cache: excalidraw_core::transform::OriginalContainerCache,
+    /// The store and history, created by the first history op.
+    history: Option<history_ops::HistoryState>,
 }
 
 enum Outcome {
@@ -166,8 +168,15 @@ fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
                 resizing_element_id: get("resizingElementId"),
                 new_element_id: get("newElementId"),
             };
-            state.elements = reconcile_elements(local, remote, &in_progress, &mut state.env)
+            let current = local.clone();
+            let mut reconciled = reconcile_elements(local, remote, &in_progress, &mut state.env)
                 .map_err(|e| e.to_string())?;
+            if let Some(action) = op.get("captureUpdate").and_then(Value::as_str) {
+                // App.updateScene({elements, captureUpdate})
+                history_ops::schedule_update(state, action, &current, &reconciled)?;
+                sync_invalid_indices(&mut reconciled, &mut state.env).map_err(|e| e.to_string())?;
+            }
+            state.elements = reconciled;
             Ok(())
         })(),
         "bumpElementVersions" => (|| {
@@ -260,6 +269,7 @@ fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
         | "resizeFrameMembership"
         | "newFrameMembership"
         | "updateFrameMembership" => frames_ops::run(state, op),
+        "updateScene" | "setAppState" | "commit" | "undo" | "redo" => history_ops::run(state, op),
         other => return Outcome::Unsupported(other.to_owned()),
     };
     match res {
@@ -354,6 +364,7 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
         env: DeterministicEnv::new(seed),
         mask_nonce: false,
         container_cache: Default::default(),
+        history: None,
     };
     let ops = case["ops"].as_array().cloned().unwrap_or_default();
     let steps = expected["steps"].as_array().cloned().unwrap_or_default();
@@ -396,6 +407,12 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
                     &Value::Array(exp_elements.clone()),
                     state.mask_nonce,
                 );
+                if let (None, Some(exp_history)) = (&d, step.get("history")) {
+                    d = match &mut state.history {
+                        Some(h) => diff("history", &h.step(), exp_history, state.mask_nonce),
+                        None => Some("history: expected a history state".into()),
+                    };
+                }
                 if let (None, Some(exp_app_state)) = (&d, step.get("appState")) {
                     // restore steps also carry the persisted appState
                     d = diff(
@@ -1039,6 +1056,176 @@ mod render_golden {
                 got_scene.map(|v| v.to_string()).unwrap_or_default(),
                 exp_scene.map(|v| v.to_string()).unwrap_or_default()
             ));
+        }
+        Ok(())
+    }
+}
+
+/// History ops: see "History ops" in golden/README.md.
+mod history_ops {
+    use super::*;
+    use excalidraw_core::actions::history::{action_redo, action_undo, sync_action_result};
+    use excalidraw_core::history::types::{default_history_app_state, get_observed_app_state};
+    use excalidraw_core::history::{CaptureUpdateAction, History, Store};
+    use excalidraw_core::transform::update::{new_element_with_copy, Updates};
+    use serde_json::json;
+
+    pub(super) struct HistoryState {
+        store: Store,
+        history: History,
+        app_state: JsonMap,
+    }
+
+    impl HistoryState {
+        /// What a step records: observed app state, stacks, and the
+        /// increments since the last step.
+        pub(super) fn step(&mut self) -> Value {
+            let increments: Vec<Value> = self
+                .store
+                .take_increments()
+                .iter()
+                .map(|i| i.to_json())
+                .collect();
+            json!({
+                "appState": get_observed_app_state(&self.app_state),
+                "undoStack": self.history.undo_stack.iter().map(|d| d.to_json()).collect::<Vec<_>>(),
+                "redoStack": self.history.redo_stack.iter().map(|d| d.to_json()).collect::<Vec<_>>(),
+                "increments": increments,
+            })
+        }
+    }
+
+    fn get(state: &mut State) -> &mut HistoryState {
+        state.history.get_or_insert_with(|| {
+            let mut store = Store::new();
+            // the harness collects the increments (an `onIncrement` host)
+            store.set_increments_enabled(true);
+            HistoryState {
+                store,
+                history: History::new(),
+                app_state: default_history_app_state(),
+            }
+        })
+    }
+
+    fn capture_update(name: &str) -> Result<CaptureUpdateAction, String> {
+        CaptureUpdateAction::parse(name).ok_or_else(|| format!("unknown captureUpdate {name}"))
+    }
+
+    pub(super) fn schedule_update(
+        state: &mut State,
+        action: &str,
+        current: &[Element],
+        elements: &[Element],
+    ) -> Result<(), String> {
+        let action = capture_update(action)?;
+        get(state);
+        let h = state.history.as_mut().expect("created");
+        h.store.schedule_micro_action(
+            action,
+            current,
+            &h.app_state,
+            Some(elements),
+            None,
+            &mut state.env,
+        );
+        Ok(())
+    }
+
+    fn commit(state: &mut State) {
+        let h = state.history.as_mut().expect("created");
+        h.store.commit(
+            Some(&state.elements),
+            Some(&h.app_state),
+            Some(&mut h.history),
+            &mut state.env,
+        );
+    }
+
+    pub(super) fn run(state: &mut State, op: &JsonMap) -> Result<(), String> {
+        get(state);
+        match op["op"].as_str().unwrap_or("") {
+            "updateScene" => {
+                let mut next = Vec::new();
+                for entry in op["elements"].as_array().ok_or("elements")? {
+                    match entry.get("with") {
+                        Some(Value::Object(updates)) => {
+                            let id = entry["id"].as_str().ok_or("id")?;
+                            let current = state
+                                .elements
+                                .iter()
+                                .find(|e| e.id == id)
+                                .ok_or_else(|| format!("no element with id {id}"))?;
+                            next.push(new_element_with_copy(
+                                current,
+                                &mut state.env,
+                                &Updates(updates.clone()),
+                                false,
+                            ));
+                        }
+                        _ => next.push(decode_all(std::slice::from_ref(entry))?.remove(0)),
+                    }
+                }
+                if let Some(action) = op.get("captureUpdate").and_then(Value::as_str) {
+                    let current = state.elements.clone();
+                    schedule_update(state, action, &current, &next)?;
+                }
+                sync_invalid_indices(&mut next, &mut state.env).map_err(|e| e.to_string())?;
+                state.elements = next;
+                commit(state);
+            }
+            "setAppState" => {
+                let h = state.history.as_mut().expect("created");
+                for (k, v) in op["appState"].as_object().ok_or("appState")? {
+                    h.app_state.insert(k.clone(), v.clone());
+                }
+            }
+            "commit" => {
+                if let Some(action) = op.get("captureUpdate").and_then(Value::as_str) {
+                    let action = capture_update(action)?;
+                    state
+                        .history
+                        .as_mut()
+                        .expect("created")
+                        .store
+                        .schedule_action(action);
+                }
+                commit(state);
+            }
+            name @ ("undo" | "redo") => {
+                let h = state.history.as_mut().expect("created");
+                let m = TestMeasurer::new();
+                let result = if name == "undo" {
+                    action_undo(
+                        &mut h.history,
+                        &mut h.store,
+                        &state.elements,
+                        &h.app_state,
+                        false,
+                        &m,
+                        &mut state.env,
+                    )
+                } else {
+                    action_redo(
+                        &mut h.history,
+                        &mut h.store,
+                        &state.elements,
+                        &h.app_state,
+                        false,
+                        &m,
+                        &mut state.env,
+                    )
+                };
+                sync_action_result(
+                    result,
+                    &mut h.store,
+                    &mut state.elements,
+                    &mut h.app_state,
+                    &mut state.env,
+                );
+                commit(state);
+            }
+            other => return Err(format!("not a history op: {other}")),
         }
         Ok(())
     }

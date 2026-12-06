@@ -10,6 +10,7 @@ both and check that `excalidraw-core` gets the same result.
 golden/setup.sh              # clone/check out golden/upstream at the pinned commit, pnpm install
 golden/generate.sh           # regenerate every expected/*.json (runs setup.sh first)
 golden/generate.sh frames    # regenerate only cases/frames.json
+golden/generate.sh "history-*"  # regenerate the cases whose names start with history-
 ```
 
 - `setup.sh` is idempotent. It clones into `golden/upstream/` if needed (a
@@ -191,6 +192,34 @@ appState is built as for the actions ops (`actionsAppState`).
 | `newFrameMembership` | `frameId` | The end of drawing a frame (transcribed from `App.handleCanvasPointerUp`): `addElementsToFrame(elementsMap, getElementsInNewFrame(elements, frame, nonDeletedElementsMap), frame)`, then `scene.replaceAllElements`. |
 | `updateFrameMembership` | `selectedElementIds`, `dragging?`, `frameToHighlightId?`, `editingGroupId?` | `updateFrameMembershipOfSelectedElements(elements, appState, app)` (`element/src/frame.ts`) on its own, with exactly that appState and no commit |
 
+### History ops
+
+The store and history (`packages/history`), wired as `App` wires them: a
+`Store` whose host is the case state (its elements, and a `HistoryAppState`
+kept apart from the persisted `appState`), a `History` that records the
+store's durable increments, and a subscriber that collects every store
+increment (as an `onIncrement` host would; it matters because `EVENTUALLY`
+commits do nothing without one). The first history op creates them; the
+history app state starts as `getDefaultAppState()`'s observed keys with
+`name: null`. Cases usually start with `restore` and a `NEVER` commit, which
+makes the loaded scene the baseline, as loading a scene does in the editor.
+
+From the first history op on, every step also records
+`history: {appState, undoStack, redoStack, increments}`: the observed app
+state (`getObservedAppState`), both stacks as `JSON.stringify` writes them
+(`{id, elements: {added, removed, updated}, appState: {delta}}`), and the
+increments emitted since the previous step (`{type, change, delta?}`).
+Rust compares it like `elements`. Delta ids come from `randomId()` (`id0`,
+...), so they also pin down how many deltas were created.
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `commit` | `captureUpdate?` (`IMMEDIATELY`, `NEVER`, `EVENTUALLY`) | `store.scheduleAction(captureUpdate)` if given, then `store.commit(arrayToMap(elements), appState)`: the commit `App.componentDidUpdate` makes after every update. Without `captureUpdate` the commit is `EVENTUALLY`. |
+| `setAppState` | `appState` | `setState(appState)` on the history app state (no commit) |
+| `undo` / `redo` | none | `actionUndo` / `actionRedo` (`actions/actionHistory.tsx`: `history.undo(arrayToMap(elements), appState)`, ordered by fractional index), then `syncActionResult` (`store.scheduleAction(NEVER)`, `scene.replaceAllElements`, which runs `syncInvalidIndices`) and the commit. When there is nothing to undo, `EVENTUALLY` and the commit. |
+| `updateScene` | `elements`, `captureUpdate?` | `API.updateScene({elements, captureUpdate})` (`App.updateScene`): `store.scheduleMicroAction({action, elements, appState: undefined})`, `scene.replaceAllElements(elements)`, then the commit. Each entry of `elements` is an element, or `{id, with}` for `newElementWith(<current element id>, with)`; the list replaces the scene. |
+| `reconcile` | as above, plus `captureUpdate?` | With `captureUpdate`, the result goes through `App.updateScene` like a collaborator's update: a micro action, then `syncInvalidIndices`. Add a `commit` op for the commit that follows. |
+
 ### Render ops
 
 Cases named `render-*.json` run in their own suite (`golden-render`) because
@@ -270,6 +299,15 @@ down. Coverage:
   resizes, edited groups), rotated shapes, lines and arrows at the edges,
   and freedraw hit tests (fill polygon, stroke outline) deciding a paste's
   frame.
+- **History (`history-*`):** commits in the three capture modes (a drag
+  captured with the next `IMMEDIATELY` commit), undo and redo of property
+  changes, creation, deletion, z-order, groups, text edits, duplication and
+  resizes; binding repair on undo (labels, arrows); app state entries
+  (background, name, selection filtered against deleted elements, redo kept
+  on app-state-only entries); and collaboration: remote updates through
+  `NEVER` micro actions, entries skipped because a peer deleted their
+  elements, and `history-multiplayer-*`, ported from the multiplayer tests of
+  `tests/history.test.tsx`.
 - **Rendering (`render-*`):** SVG export of every element type: fill
   styles, stroke styles and widths, roughness 0 to 2, rounded and sharp
   corners, rotation, opacity, lines (curved, closed, filled), every

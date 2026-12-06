@@ -29,10 +29,12 @@ import uniffi.excalidraw_ffi.ArrowEnd
 import uniffi.excalidraw_ffi.DrawPrimitive
 import uniffi.excalidraw_ffi.ExcalidrawDocument
 import uniffi.excalidraw_ffi.ExcalidrawException
+import uniffi.excalidraw_ffi.HistoryListener
 import uniffi.excalidraw_ffi.PathCommand
 import uniffi.excalidraw_ffi.TextAnchor
 import uniffi.excalidraw_ffi.TextMeasurer
 import uniffi.excalidraw_ffi.TransformModifiers
+import uniffi.excalidraw_ffi.UndoCapture
 import uniffi.excalidraw_ffi.ZOrder
 import uniffi.excalidraw_ffi.bundledFonts
 import uniffi.excalidraw_ffi.fontLicenses
@@ -151,6 +153,105 @@ abstract class ApiScenarios {
             it.jsonObject.getValue("index").jsonPrimitive.content
         }
         assertTrue(idx.toString(), idx.zipWithNext().all { (x, y) -> x < y })
+    }
+
+    /** The listener is called after the document is unlocked: it can call back in. */
+    private class Recorder(val doc: ExcalidrawDocument) : HistoryListener {
+        val events = CopyOnWriteArrayList<Pair<Boolean, Boolean>>()
+        override fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean) {
+            assertEquals(canUndo, doc.canUndo())
+            assertEquals(canRedo, doc.canRedo())
+            events += canUndo to canRedo
+        }
+    }
+
+    @Test
+    fun undoRedoEditsAndGestures() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val recorder = Recorder(doc)
+        doc.setHistoryListener(recorder)
+        assertFalse(doc.canUndo() || doc.canRedo())
+
+        val a = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":50}""")
+        assertEquals(true to false, recorder.events.last())
+
+        // a drag is one undo step: the drop captures the moves
+        repeat(3) { doc.moveElements(listOf(a), 10.0, 0.0) }
+        doc.dropElements(listOf(a), 80.0, 25.0)
+        // so is a resize
+        doc.beginTransform(listOf(a))
+        for (x in listOf(150.0, 160.0, 170.0)) {
+            doc.updateTransform("e", x, 25.0, TransformModifiers(false, false, false))
+        }
+        doc.endTransform()
+        val resized = el(doc, a).num("width")
+        doc.setProperty(listOf(a), "changeStrokeColor", """{"color":"#e03131"}""")
+
+        assertTrue(doc.undo())
+        assertEquals("#1e1e1e", el(doc, a).getValue("strokeColor").jsonPrimitive.content)
+        assertEquals(resized, el(doc, a).num("width"), 0.0)
+        assertTrue(doc.undo())
+        assertEquals(100.0, el(doc, a).num("width"), 0.0)
+        assertEquals(30.0, el(doc, a).num("x"), 0.0)
+        assertTrue(doc.undo())
+        assertEquals(0.0, el(doc, a).num("x"), 0.0)
+        assertTrue(doc.undo())
+        assertEquals(JsonPrimitive(true), el(doc, a)["isDeleted"])
+        assertFalse(doc.canUndo())
+        assertFalse(doc.undo())
+        assertEquals(false to true, recorder.events.last())
+
+        assertTrue(doc.redo())
+        assertTrue(doc.redo())
+        assertEquals(30.0, el(doc, a).num("x"), 0.0)
+
+        // a new change clears the redo stack; updateElement defaults to EVENTUALLY
+        doc.updateElement(a, """{"y":40}""", UndoCapture.IMMEDIATELY)
+        assertFalse(doc.canRedo())
+        doc.clearHistory()
+        assertEquals(false to false, recorder.events.last())
+    }
+
+    @Test
+    fun backgroundColorIsUndoable() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        fun background() = json(doc.toJson(false)).jsonObject.getValue("appState").jsonObject
+            .getValue("viewBackgroundColor").jsonPrimitive.content
+        doc.setViewBackgroundColor("#ffc9c9")
+        assertEquals("#ffc9c9", background())
+        assertTrue(doc.undo())
+        assertEquals("#ffffff", background())
+        assertTrue(doc.redo())
+        assertEquals("#ffc9c9", background())
+    }
+
+    @Test
+    fun remoteChangesAreNotUndone() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val a = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":50}""")
+        doc.setProperty(listOf(a), "changeBackgroundColor", """{"color":"#ffc9c9"}""")
+        val remote = JsonObject(el(doc, a) + mapOf(
+            "version" to JsonPrimitive(el(doc, a).getValue("version").jsonPrimitive.long + 1),
+            "y" to JsonPrimitive(300),
+        ))
+        doc.reconcile(JsonArray(listOf(remote)).toString())
+        assertTrue(doc.undo())
+        assertEquals("transparent", el(doc, a).getValue("backgroundColor").jsonPrimitive.content)
+        assertEquals(300.0, el(doc, a).num("y"), 0.0)
+    }
+
+    @Test
+    fun incrementsForSync() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        assertEquals("[]", doc.takeIncrements())
+        doc.enableIncrements(true)
+        val a = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":50}""")
+        doc.moveElements(listOf(a), 5.0, 0.0)
+        val types = json(doc.takeIncrements()).jsonArray.map {
+            it.jsonObject.getValue("type").jsonPrimitive.content
+        }
+        assertEquals(listOf("durable", "ephemeral"), types)
+        assertEquals("[]", doc.takeIncrements())
     }
 
     @Test

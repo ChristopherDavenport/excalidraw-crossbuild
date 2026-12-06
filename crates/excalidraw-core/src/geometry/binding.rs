@@ -1102,3 +1102,279 @@ pub fn calculate_fixed_point_for_elbow_arrow_binding(
             / jsmath::max(hovered_element.height, size_floor),
     ])
 }
+
+// ---------------------------------------------------------------------------
+// Binding repair after history changes (`BoundElement`, `BindableElement`)
+// ---------------------------------------------------------------------------
+
+/// `bindingProperties` (`binding.ts`): the properties that bind elements
+/// together. A history change touching one of them repairs the bindings.
+pub const BINDING_PROPERTIES: [&str; 5] = [
+    "boundElements",
+    "frameId",
+    "containerId",
+    "startBinding",
+    "endBinding",
+];
+
+/// `BindingProp` (`binding.ts`): a property of a bound element that points
+/// to a bindable element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingProp {
+    FrameId,
+    ContainerId,
+    StartBinding,
+    EndBinding,
+}
+
+impl BindingProp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FrameId => "frameId",
+            Self::ContainerId => "containerId",
+            Self::StartBinding => "startBinding",
+            Self::EndBinding => "endBinding",
+        }
+    }
+}
+
+/// The elements binding repair reads and changes, and how it changes them.
+///
+/// Upstream passes element objects around and reads their properties when
+/// it needs them, so what it sees depends on whether the object was
+/// replaced (a stale copy) or mutated in place since it was looked up.
+/// [`BindingRepairScene::reread`] answers that question for the caller.
+pub trait BindingRepairScene {
+    /// `elements.get(id)`.
+    fn get(&self, id: &str) -> Option<Element>;
+    /// What a reference to `held`, looked up earlier, shows now.
+    fn reread(&self, held: &Element) -> Element;
+    /// `updateElementWith(affected, updates)`.
+    fn update(&mut self, affected: &Element, updates: crate::transform::update::Updates);
+}
+
+/// `boundElementsVisitor(elements, element, visit)` (`binding.ts`): the
+/// ids of `boundElements` of a bindable element, copied up front.
+fn bound_elements_ids(element: &Element) -> Vec<String> {
+    if !is_bindable_element(element, true) {
+        return Vec::new();
+    }
+    element
+        .bound_elements
+        .as_ref()
+        .map(|list| list.iter().map(|b| b.id.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// `bindableElementsVisitor(elements, element, visit)` (`binding.ts`): the
+/// properties of `element` pointing to bindable elements, with their ids.
+fn bindable_elements_ids(element: &Element) -> Vec<(BindingProp, String)> {
+    let mut result = Vec::new();
+    if let Some(frame_id) = element.frame_id.as_ref().filter(|id| !id.is_empty()) {
+        result.push((BindingProp::FrameId, frame_id.clone()));
+    }
+    if let Some(container_id) = element.text().and_then(|t| t.container_id.clone()) {
+        result.push((BindingProp::ContainerId, container_id));
+    }
+    if is_arrow_element(element) {
+        for (prop, side) in [
+            (BindingProp::StartBinding, StartOrEnd::Start),
+            (BindingProp::EndBinding, StartOrEnd::End),
+        ] {
+            if let Some(binding) = binding_of(element, side) {
+                result.push((prop, binding.element_id.clone()));
+            }
+        }
+    }
+    result
+}
+
+/// `newBoundElements(boundElements, idsToRemove, elementsToAdd)`
+/// (`binding.ts`): `null` stays `null`.
+fn new_bound_elements(
+    element: &Element,
+    ids_to_remove: &[&str],
+    elements_to_add: &[&Element],
+) -> Value {
+    let Some(list) = &element.bound_elements else {
+        return Value::Null;
+    };
+    let mut next: Vec<Value> = list
+        .iter()
+        .filter(|b| !ids_to_remove.contains(&b.id.as_str()))
+        .map(|b| serde_json::json!({ "id": b.id, "type": b.kind.as_str() }))
+        .collect();
+    next.extend(
+        elements_to_add
+            .iter()
+            .map(|x| serde_json::json!({ "id": x.id, "type": x.data.type_name() })),
+    );
+    Value::Array(next)
+}
+
+fn set_null(prop: BindingProp) -> crate::transform::update::Updates {
+    crate::transform::update::Updates::new().null(prop.as_str())
+}
+
+fn set_bound_elements(value: Value) -> crate::transform::update::Updates {
+    crate::transform::update::Updates::new().set("boundElements", value)
+}
+
+/// `BoundElement.unbindAffected(elements, boundElement, updateElementWith)`
+/// (`binding.ts`): removes `bound_element` from the `boundElements` of the
+/// non-deleted bindable elements it points to.
+pub fn bound_element_unbind_affected(
+    scene: &mut dyn BindingRepairScene,
+    bound_element: Option<&Element>,
+) {
+    let Some(bound_element) = bound_element else {
+        return;
+    };
+    for (_, bindable_id) in bindable_elements_ids(bound_element) {
+        let Some(bindable) = scene.get(&bindable_id) else {
+            continue;
+        };
+        if bindable.is_deleted {
+            continue;
+        }
+        for bound_id in bound_elements_ids(&bindable) {
+            if bound_id == bound_element.id {
+                let held = scene.reread(&bindable);
+                let updates = set_bound_elements(new_bound_elements(&held, &[&bound_id], &[]));
+                scene.update(&held, updates);
+            }
+        }
+    }
+}
+
+/// `BoundElement.rebindAffected(elements, boundElement, updateElementWith)`
+/// (`binding.ts`): adds `bound_element` back to the `boundElements` of the
+/// bindable elements it points to, or unbinds it from deleted ones (and a
+/// text from a container that already has another).
+pub fn bound_element_rebind_affected(
+    scene: &mut dyn BindingRepairScene,
+    bound_element: Option<&Element>,
+) {
+    let Some(bound_element) = bound_element else {
+        return;
+    };
+    if bound_element.is_deleted {
+        return;
+    }
+    for (prop, bindable_id) in bindable_elements_ids(bound_element) {
+        let bindable = scene.get(&bindable_id);
+        let Some(bindable) = bindable.filter(|b| !b.is_deleted) else {
+            let held = scene.reread(bound_element);
+            scene.update(&held, set_null(prop));
+            continue;
+        };
+        if prop == BindingProp::FrameId {
+            continue;
+        }
+        if bindable
+            .bound_elements
+            .as_ref()
+            .is_some_and(|list| list.iter().any(|x| x.id == bound_element.id))
+        {
+            continue;
+        }
+        if is_arrow_element(bound_element) {
+            let updates = set_bound_elements(new_bound_elements(&bindable, &[], &[bound_element]));
+            scene.update(&bindable, updates);
+        }
+        if bound_element.text().is_some() {
+            let bindable = scene.reread(&bindable);
+            let has_text = bindable.bound_elements.as_ref().is_some_and(|list| {
+                list.iter()
+                    .any(|x| x.kind == crate::model::BoundElementType::Text)
+            });
+            if !has_text {
+                let updates =
+                    set_bound_elements(new_bound_elements(&bindable, &[], &[bound_element]));
+                scene.update(&bindable, updates);
+            } else {
+                let held = scene.reread(bound_element);
+                scene.update(&held, set_null(prop));
+            }
+        }
+    }
+}
+
+/// `BindableElement.unbindAffected(elements, bindableElement,
+/// updateElementWith)` (`binding.ts`): resets the binding properties of the
+/// non-deleted elements bound to `bindable_element`. `only_texts` is the
+/// filter `rebindAffected` of history applies (arrows cannot be rebound).
+pub fn bindable_element_unbind_affected(
+    scene: &mut dyn BindingRepairScene,
+    bindable_element: Option<&Element>,
+    only_texts: bool,
+) {
+    let Some(bindable_element) = bindable_element else {
+        return;
+    };
+    for bound_id in bound_elements_ids(bindable_element) {
+        let Some(bound) = scene.get(&bound_id) else {
+            continue;
+        };
+        if bound.is_deleted {
+            continue;
+        }
+        for (prop, bindable_id) in bindable_elements_ids(&bound) {
+            if bindable_id == bindable_element.id {
+                if only_texts && bound.text().is_none() {
+                    continue;
+                }
+                let held = scene.reread(&bound);
+                scene.update(&held, set_null(prop));
+            }
+        }
+    }
+}
+
+/// `BindableElement.rebindAffected(elements, bindableElement,
+/// updateElementWith)` (`binding.ts`): drops deleted elements from
+/// `boundElements`, and binds back its (last) text, unbinding other texts.
+pub fn bindable_element_rebind_affected(
+    scene: &mut dyn BindingRepairScene,
+    bindable_element: Option<&Element>,
+) {
+    let Some(bindable_element) = bindable_element else {
+        return;
+    };
+    if bindable_element.is_deleted {
+        return;
+    }
+    for bound_id in bound_elements_ids(bindable_element) {
+        let bound = scene.get(&bound_id).filter(|b| !b.is_deleted);
+        let Some(bound) = bound else {
+            let held = scene.reread(bindable_element);
+            let updates = set_bound_elements(new_bound_elements(&held, &[&bound_id], &[]));
+            scene.update(&held, updates);
+            continue;
+        };
+        let Some(text) = bound.text() else {
+            continue;
+        };
+        let held = scene.reread(bindable_element);
+        let last_text = held.bound_elements.as_ref().and_then(|list| {
+            list.iter()
+                .rev()
+                .find(|x| x.kind == crate::model::BoundElementType::Text)
+                .map(|x| x.id.clone())
+        });
+        if last_text.as_deref() == Some(bound.id.as_str()) {
+            if text.container_id.as_deref() != Some(bindable_element.id.as_str()) {
+                let updates = crate::transform::update::Updates::new()
+                    .str("containerId", &bindable_element.id);
+                scene.update(&bound, updates);
+            }
+        } else {
+            if text.container_id.is_some() {
+                scene.update(&bound, set_null(BindingProp::ContainerId));
+            }
+            let held = scene.reread(bindable_element);
+            let updates = set_bound_elements(new_bound_elements(&held, &[&bound.id], &[]));
+            scene.update(&held, updates);
+        }
+    }
+}

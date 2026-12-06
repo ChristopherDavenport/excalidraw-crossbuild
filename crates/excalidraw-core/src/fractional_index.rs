@@ -1259,6 +1259,26 @@ pub fn sync_invalid_indices(
     Ok(())
 }
 
+/// `syncInvalidIndicesImmutable(elements)`: like [`sync_invalid_indices`],
+/// but on copies (`newElementWith(element, {index})`); returns the elements
+/// in array order. If a key cannot be generated nothing is re-indexed
+/// (upstream throws).
+pub fn sync_invalid_indices_immutable(elements: &[Element], env: &mut dyn Env) -> Vec<Element> {
+    let mut synced = elements.to_vec();
+    let indices_groups = get_invalid_indices_groups(elements);
+    if let Ok(elements_updates) = generate_indices(elements, indices_groups) {
+        for (i, index) in elements_updates {
+            crate::transform::update::new_element_with(
+                &mut synced[i],
+                env,
+                &crate::transform::update::Updates::new().str("index", &index),
+                false,
+            );
+        }
+    }
+    synced
+}
+
 /// `validateFractionalIndices` without bound text validation, reduced to
 /// "would it throw", over candidate indices.
 fn indices_are_valid(indices: &[Option<&str>]) -> bool {

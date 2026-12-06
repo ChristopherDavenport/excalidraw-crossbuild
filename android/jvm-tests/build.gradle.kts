@@ -33,6 +33,8 @@ val generateBindings by tasks.registering(Exec::class) {
     dependsOn(cargoHostBuild)
     workingDir = repoRoot
     val out = generatedBindings.get().asFile
+    // regenerate whenever the library (and so its API) changes
+    inputs.file(File(hostLibDir, "libexcalidraw_ffi.so"))
     outputs.dir(out)
     doFirst { out.deleteRecursively() }
     val lib = File(hostLibDir, "libexcalidraw_ffi.so").path

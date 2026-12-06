@@ -31,11 +31,11 @@ fn open_png_edit_move_save_reopen() {
 
     let before: Value = serde_json::from_str(&doc.element_json(id.clone()).unwrap()).unwrap();
     assert!(doc
-        .update_element(id.clone(), r##"{"strokeColor": "#e03131"}"##.into())
+        .update_element(id.clone(), r##"{"strokeColor": "#e03131"}"##.into(), None)
         .unwrap());
     // same value again: no change, no version bump
     assert!(!doc
-        .update_element(id.clone(), r##"{"strokeColor": "#e03131"}"##.into())
+        .update_element(id.clone(), r##"{"strokeColor": "#e03131"}"##.into(), None)
         .unwrap());
     doc.move_elements(vec![id.clone()], 10.0, 5.0);
 
@@ -247,8 +247,12 @@ fn elbow_arrow_is_routed_on_update() {
             r#"{"x":0,"y":0,"elbowed":true,"points":[[0,0],[100,100]]}"#.into(),
         )
         .unwrap();
-    doc.update_element(arrow.clone(), r#"{"points":[[0,0],[200,100]]}"#.into())
-        .unwrap();
+    doc.update_element(
+        arrow.clone(),
+        r#"{"points":[[0,0],[200,100]]}"#.into(),
+        None,
+    )
+    .unwrap();
     let points = element(&doc, &arrow)["points"].as_array().unwrap().clone();
     assert!(
         points.len() > 2,
@@ -333,7 +337,7 @@ fn labelled_rect_and_rotated_ellipse() -> (ExcalidrawDocument, String, String, S
         )
         .unwrap();
     assert!(doc
-        .update_element(ellipse.clone(), r#"{"angle":0.5}"#.into())
+        .update_element(ellipse.clone(), r#"{"angle":0.5}"#.into(), None)
         .unwrap());
     (doc, rect, text, ellipse)
 }
@@ -570,4 +574,178 @@ fn copy_includes_labels_and_frame_children() {
     doc.drop_elements(vec![child], 75.0, 375.0).unwrap();
     let pasted = doc.paste(doc.copy(vec![frame]), 600.0, 400.0).unwrap();
     assert_eq!(pasted.len(), 2, "the frame is copied with its child");
+}
+
+#[derive(Default)]
+struct Recorder(std::sync::Mutex<Vec<(bool, bool)>>);
+impl excalidraw_ffi::HistoryListener for Recorder {
+    fn on_history_changed(&self, can_undo: bool, can_redo: bool) {
+        self.0.lock().unwrap().push((can_undo, can_redo));
+    }
+}
+
+#[test]
+fn undo_redo_edits_and_gestures() {
+    use excalidraw_ffi::{TransformModifiers, UndoCapture};
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let recorder = Arc::new(Recorder::default());
+    doc.set_history_listener(Some(recorder.clone()));
+    assert!(!doc.can_undo() && !doc.can_redo());
+
+    let a = doc
+        .create_element(
+            "rectangle".into(),
+            r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+        )
+        .unwrap();
+    assert!(doc.can_undo());
+    assert_eq!(recorder.0.lock().unwrap().last(), Some(&(true, false)));
+
+    // a drag is one undo step: moves are EVENTUALLY, the drop captures them
+    for _ in 0..3 {
+        doc.move_elements(vec![a.clone()], 10.0, 0.0);
+    }
+    doc.drop_elements(vec![a.clone()], 80.0, 25.0).unwrap();
+    assert_eq!(el(&doc, &a)["x"], Value::from(30));
+
+    // so is a resize
+    doc.begin_transform(vec![a.clone()]);
+    for x in [150.0, 160.0, 170.0] {
+        doc.update_transform("e".into(), x, 25.0, TransformModifiers::default())
+            .unwrap();
+    }
+    doc.end_transform().unwrap();
+    let resized = el(&doc, &a)["width"].as_f64().unwrap();
+    assert_ne!(resized, 100.0);
+
+    doc.set_property(
+        vec![a.clone()],
+        "changeStrokeColor".into(),
+        r##"{"color":"#e03131"}"##.into(),
+    )
+    .unwrap();
+
+    assert!(doc.undo());
+    assert_eq!(el(&doc, &a)["strokeColor"], Value::from("#1e1e1e"));
+    assert_eq!(el(&doc, &a)["width"].as_f64(), Some(resized));
+    assert!(doc.undo());
+    assert_eq!(el(&doc, &a)["width"], Value::from(100));
+    assert_eq!(el(&doc, &a)["x"], Value::from(30));
+    assert!(doc.undo());
+    assert_eq!(el(&doc, &a)["x"], Value::from(0));
+    assert!(doc.undo());
+    assert!(el(&doc, &a)["isDeleted"].as_bool().unwrap());
+    assert!(!doc.can_undo() && doc.can_redo());
+    assert!(!doc.undo());
+
+    assert!(doc.redo());
+    assert!(!el(&doc, &a)["isDeleted"].as_bool().unwrap());
+    assert!(doc.redo());
+    assert_eq!(el(&doc, &a)["x"], Value::from(30));
+
+    // a new change clears the redo stack
+    doc.update_element(
+        a.clone(),
+        r#"{"y":40}"#.into(),
+        Some(UndoCapture::Immediately),
+    )
+    .unwrap();
+    assert!(!doc.can_redo());
+    assert_eq!(recorder.0.lock().unwrap().last(), Some(&(true, false)));
+
+    doc.clear_history();
+    assert!(!doc.can_undo() && !doc.can_redo());
+    assert_eq!(recorder.0.lock().unwrap().last(), Some(&(false, false)));
+}
+
+#[test]
+fn background_color_is_undoable_and_saved() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    doc.set_view_background_color("#ffc9c9".into());
+    let saved: Value = serde_json::from_str(&doc.to_json(false)).unwrap();
+    assert_eq!(
+        saved["appState"]["viewBackgroundColor"],
+        Value::from("#ffc9c9")
+    );
+    assert!(doc.undo());
+    let saved: Value = serde_json::from_str(&doc.to_json(false)).unwrap();
+    assert_eq!(
+        saved["appState"]["viewBackgroundColor"],
+        Value::from("#ffffff")
+    );
+    assert!(doc.redo());
+    let saved: Value = serde_json::from_str(&doc.to_json(false)).unwrap();
+    assert_eq!(
+        saved["appState"]["viewBackgroundColor"],
+        Value::from("#ffc9c9")
+    );
+}
+
+#[test]
+fn remote_changes_are_not_undone() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let a = doc
+        .create_element(
+            "rectangle".into(),
+            r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+        )
+        .unwrap();
+    doc.set_property(
+        vec![a.clone()],
+        "changeBackgroundColor".into(),
+        r##"{"color":"#ffc9c9"}"##.into(),
+    )
+    .unwrap();
+
+    // a collaborator moves it
+    let mut remote = el(&doc, &a);
+    remote["version"] = Value::from(remote["version"].as_i64().unwrap() + 1);
+    remote["y"] = Value::from(300);
+    doc.reconcile(Value::Array(vec![remote]).to_string())
+        .unwrap();
+    assert_eq!(el(&doc, &a)["y"], Value::from(300));
+
+    // undo reverts our color, not their move
+    assert!(doc.undo());
+    let now = el(&doc, &a);
+    assert_eq!(now["backgroundColor"], Value::from("transparent"));
+    assert_eq!(now["y"], Value::from(300));
+
+    // and a peer's delete makes our older entries invisible: undo skips them
+    assert!(doc.redo());
+    let mut remote = el(&doc, &a);
+    remote["version"] = Value::from(remote["version"].as_i64().unwrap() + 1);
+    remote["isDeleted"] = Value::from(true);
+    doc.reconcile(Value::Array(vec![remote]).to_string())
+        .unwrap();
+    doc.undo();
+    assert!(!doc.can_undo());
+    assert!(el(&doc, &a)["isDeleted"].as_bool().unwrap());
+}
+
+#[test]
+fn increments_for_sync() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    assert_eq!(doc.take_increments(), "[]");
+    doc.enable_increments(true);
+    let a = doc
+        .create_element(
+            "rectangle".into(),
+            r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+        )
+        .unwrap();
+    doc.move_elements(vec![a.clone()], 5.0, 0.0);
+    let increments: Value = serde_json::from_str(&doc.take_increments()).unwrap();
+    let types: Vec<&str> = increments
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(types, ["durable", "ephemeral"]);
+    let durable = &increments[0];
+    assert_eq!(durable["change"]["elements"][&a]["x"], Value::from(0));
+    assert!(durable["delta"]["elements"]["added"][&a].is_object());
+    assert_eq!(increments[1]["change"]["elements"][&a]["x"], Value::from(5));
+    assert_eq!(doc.take_increments(), "[]");
 }

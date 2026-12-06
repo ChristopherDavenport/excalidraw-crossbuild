@@ -1,0 +1,116 @@
+{
+  "description": "history.test.tsx: should rebind remotely added bound text when it's container is added through the history",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "updateScene",
+      "elements": [
+        {
+          "id": "box",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 200,
+          "height": 100,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 103,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ],
+      "captureUpdate": "IMMEDIATELY"
+    },
+    {
+      "op": "updateScene",
+      "elements": [
+        {
+          "id": "box",
+          "with": {
+            "boundElements": [
+              {
+                "id": "label",
+                "type": "text"
+              }
+            ]
+          }
+        },
+        {
+          "id": "label",
+          "type": "text",
+          "x": 75,
+          "y": 37.5,
+          "width": 50,
+          "height": 25,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 105,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false,
+          "fontSize": 20,
+          "fontFamily": 5,
+          "text": "hello",
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "containerId": "box",
+          "originalText": "hello",
+          "autoResize": true,
+          "lineHeight": 1.25
+        }
+      ],
+      "captureUpdate": "NEVER"
+    },
+    {
+      "op": "undo"
+    },
+    {
+      "op": "redo"
+    },
+    {
+      "op": "undo"
+    },
+    {
+      "op": "redo"
+    }
+  ]
+}

@@ -34,6 +34,16 @@ import type {
   OrderedExcalidrawElement,
 } from "@excalidraw/element/types";
 
+import {
+  CaptureUpdateAction,
+  History,
+  Store,
+  getObservedAppState,
+} from "@excalidraw/history";
+import { orderByFractionalIndex } from "@excalidraw/element";
+
+import type { SceneElementsMap } from "@excalidraw/element/types";
+
 import { cleanAppStateForExport } from "../../appState";
 import { reconcileElements } from "../../data/reconcile";
 import {
@@ -149,6 +159,12 @@ const UPSTREAM_COMMIT = fs
   .readFileSync(path.join(GOLDEN_DIR, "UPSTREAM_COMMIT"), "utf8")
   .trim();
 const ONLY = process.env.GOLDEN_CASE;
+/** GOLDEN_CASE names one case, or several with a trailing `*` (a prefix) */
+const isSelected = (file: string) =>
+  !ONLY ||
+  (ONLY.endsWith("*")
+    ? file.startsWith(ONLY.slice(0, -1))
+    : file === `${ONLY}.json`);
 
 type Op = { op: string; [key: string]: any };
 
@@ -163,6 +179,17 @@ type State = {
   elements: ExcalidrawElement[];
   appState: Record<string, any>;
   files: Record<string, any>;
+  /** created by the first history op (see "History ops" in README.md) */
+  history?: HistoryState;
+};
+
+type HistoryState = {
+  store: Store;
+  history: History;
+  /** the editor's state as the store and history see it (HistoryAppState) */
+  appState: Record<string, any>;
+  /** store increments emitted since the last step */
+  increments: any[];
 };
 
 type Step = {
@@ -170,6 +197,7 @@ type Step = {
   elements?: ExcalidrawElement[];
   appState?: Record<string, any>;
   files?: Record<string, any>;
+  history?: Record<string, any>;
   error?: string;
 };
 
@@ -979,6 +1007,151 @@ const applyFramesOp = (state: State, op: Op) => {
   }
 };
 
+
+// ---------------------------------------------------------------------------
+// history ops (store commits, undo, redo): see "History ops" in
+// golden/README.md
+// ---------------------------------------------------------------------------
+
+/** the observed part of getDefaultAppState() (with a fixed name) */
+const defaultHistoryAppState = () => ({
+  name: null,
+  editingGroupId: null,
+  viewBackgroundColor: "#ffffff",
+  selectedElementIds: {},
+  selectedGroupIds: {},
+  selectedLinearElement: null,
+  croppingElementId: null,
+  activeLockedId: null,
+  lockedMultiSelections: {},
+});
+
+/**
+ * The store and history as App wires them: durable increments are recorded
+ * by history, and every increment is collected (an `onIncrement` host).
+ */
+const getHistory = (state: State): HistoryState => {
+  if (!state.history) {
+    const historyState: any = {
+      appState: defaultHistoryAppState(),
+      increments: [],
+    };
+    historyState.store = new Store({
+      scene: {
+        getElementsMapIncludingDeleted: () =>
+          arrayToMap(state.elements) as SceneElementsMap,
+      },
+      get state() {
+        return historyState.appState;
+      },
+    } as any);
+    historyState.history = new History(historyState.store);
+    historyState.store.onDurableIncrementEmitter.on((increment: any) =>
+      historyState.history.record(increment.delta),
+    );
+    historyState.store.onStoreIncrementEmitter.on((increment: any) =>
+      historyState.increments.push(increment),
+    );
+    state.history = historyState;
+  }
+  return state.history!;
+};
+
+const captureUpdateOf = (name: string) => {
+  const action = (CaptureUpdateAction as any)[name];
+  if (!action) {
+    throw new Error(`unknown captureUpdate "${name}"`);
+  }
+  return action;
+};
+
+/** componentDidUpdate's `store.commit(elementsMap, this.state)` */
+const commitStore = (state: State) => {
+  const historyState = getHistory(state);
+  historyState.store.commit(
+    arrayToMap(state.elements) as SceneElementsMap,
+    historyState.appState as any,
+  );
+};
+
+const applyHistoryOp = (state: State, op: Op) => {
+  const historyState = getHistory(state);
+  switch (op.op) {
+    // API.updateScene({elements, captureUpdate}) (App.updateScene), then the
+    // commit of the update. Each entry of `elements` is an element, or
+    // `{id, with}`: `newElementWith(<current element id>, with)`.
+    case "updateScene": {
+      const nextElements = (op.elements as any[]).map((entry) =>
+        entry.with
+          ? newElementWith(getElement(state, entry.id) as any, cloneJSON(entry.with))
+          : cloneJSON(entry),
+      );
+      if (op.captureUpdate) {
+        historyState.store.scheduleMicroAction({
+          action: captureUpdateOf(op.captureUpdate),
+          elements: nextElements,
+          appState: undefined,
+        });
+      }
+      state.elements = syncInvalidIndices(nextElements);
+      commitStore(state);
+      return;
+    }
+    // this.setState(appState): no commit
+    case "setAppState": {
+      historyState.appState = { ...historyState.appState, ...op.appState };
+      return;
+    }
+    // store.scheduleAction(captureUpdate), then the commit of the update
+    case "commit": {
+      if (op.captureUpdate) {
+        historyState.store.scheduleAction(captureUpdateOf(op.captureUpdate));
+      }
+      commitStore(state);
+      return;
+    }
+    // actionUndo / actionRedo (actionHistory.tsx: executeHistoryAction), then
+    // syncActionResult (scene.replaceAllElements, setState) and the commit
+    case "undo":
+    case "redo": {
+      const result =
+        op.op === "undo"
+          ? historyState.history.undo(
+              arrayToMap(state.elements) as SceneElementsMap,
+              historyState.appState as any,
+            )
+          : historyState.history.redo(
+              arrayToMap(state.elements) as SceneElementsMap,
+              historyState.appState as any,
+            );
+      if (result) {
+        const [nextElementsMap, nextAppState] = result;
+        const nextElements = orderByFractionalIndex(
+          Array.from(nextElementsMap.values()),
+        );
+        historyState.store.scheduleAction(CaptureUpdateAction.NEVER);
+        state.elements = syncInvalidIndices(nextElements);
+        historyState.appState = nextAppState;
+      } else {
+        historyState.store.scheduleAction(CaptureUpdateAction.EVENTUALLY);
+      }
+      commitStore(state);
+      return;
+    }
+  }
+};
+
+/** what a step records of the history state */
+const historyStep = (state: State) => {
+  const historyState = state.history!;
+  return cloneJSON({
+    appState: getObservedAppState(historyState.appState as any),
+    undoStack: historyState.history.undoStack,
+    redoStack: historyState.history.redoStack,
+    increments: historyState.increments.splice(0),
+  });
+};
+
 /** returns true when the step should carry appState and files */
 const applyOp = (state: State, op: Op): boolean => {
   switch (op.op) {
@@ -1092,11 +1265,23 @@ const applyOp = (state: State, op: Op): boolean => {
           ? { id: op.localAppState.newElementId }
           : null,
       } as unknown as AppState;
-      state.elements = reconcileElements(
+      const reconciled = reconcileElements(
         local as OrderedExcalidrawElement[],
         remote,
         localAppState,
       );
+      if (op.captureUpdate) {
+        // App.updateScene({elements, captureUpdate}): a micro action of the
+        // change, then scene.replaceAllElements (syncInvalidIndices)
+        getHistory(state).store.scheduleMicroAction({
+          action: captureUpdateOf(op.captureUpdate),
+          elements: reconciled,
+          appState: undefined,
+        });
+        state.elements = syncInvalidIndices(reconciled);
+      } else {
+        state.elements = reconciled;
+      }
       return false;
     }
     case "bumpElementVersions": {
@@ -1134,6 +1319,15 @@ const applyOp = (state: State, op: Op): boolean => {
     case "group":
     case "ungroup": {
       applyActionsOp(state, op);
+      return false;
+    }
+    // history ops
+    case "updateScene":
+    case "setAppState":
+    case "commit":
+    case "undo":
+    case "redo": {
+      applyHistoryOp(state, op);
       return false;
     }
     // frames ops
@@ -1174,6 +1368,7 @@ const runCase = (goldenCase: GoldenCase) => {
         ...(withAppState
           ? { appState: cloneJSON(state.appState), files: cloneJSON(state.files) }
           : {}),
+        ...(state.history ? { history: historyStep(state) } : {}),
       });
     } catch (error: any) {
       steps.push({ op: op.op, error: String(error?.message ?? error) });
@@ -1249,7 +1444,7 @@ const runRenderCase = async (goldenCase: GoldenCase) => {
 describe.runIf(
   fs.readdirSync(CASES_DIR).some(
     (file) =>
-      file.startsWith(RENDER_CASE_PREFIX) && (!ONLY || file === `${ONLY}.json`),
+      file.startsWith(RENDER_CASE_PREFIX) && isSelected(file),
   ),
 )("golden-render", () => {
   fs.mkdirSync(EXPECTED_DIR, { recursive: true });
@@ -1258,7 +1453,7 @@ describe.runIf(
     .readdirSync(CASES_DIR)
     .filter((file) => file.startsWith(RENDER_CASE_PREFIX))
     .filter((file) => file.endsWith(".json"))
-    .filter((file) => !ONLY || file === `${ONLY}.json`)
+    .filter((file) => isSelected(file))
     .sort();
 
   for (const file of renderCaseFiles) {
@@ -1290,7 +1485,7 @@ const caseFiles = fs
   .readdirSync(CASES_DIR)
   .filter((file) => file.endsWith(".json"))
   .filter((file) => !file.startsWith(RENDER_CASE_PREFIX))
-  .filter((file) => !ONLY || file === `${ONLY}.json`)
+  .filter((file) => isSelected(file))
   .sort();
 
 describe.runIf(caseFiles.length > 0)("golden", () => {

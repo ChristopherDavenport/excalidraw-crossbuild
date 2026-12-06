@@ -13,6 +13,7 @@
 //! | [`delete`] | `actionDeleteSelected` (`excalidraw/actions/actionDeleteSelected.tsx`), `fixBindingsAfterDeletion` (`element/src/binding.ts`) |
 //! | [`zindex`] | `packages/element/src/zindex.ts` and the four actions of `actionZindex.tsx` |
 //! | [`group`] | `actionGroup` / `actionUngroup` (`excalidraw/actions/actionGroup.tsx`) |
+//! | [`history`] | `actionUndo` / `actionRedo` (`excalidraw/actions/actionHistory.tsx`) |
 //!
 //! Functions work on the scene's element array (`&mut Vec<Element>`, array
 //! order is z-order, deleted elements included) and an [`ElementsState`],
@@ -35,6 +36,7 @@ pub mod duplicate;
 pub mod frame;
 pub mod group;
 pub mod groups;
+pub mod history;
 pub mod insert;
 pub mod new_element;
 pub mod selection;

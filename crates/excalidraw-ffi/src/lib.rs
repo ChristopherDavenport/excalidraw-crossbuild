@@ -19,6 +19,7 @@ use excalidraw_core::actions::frame::{
     update_frame_membership_after_drag, update_frame_membership_after_resize,
 };
 use excalidraw_core::actions::group::{action_group, action_ungroup};
+use excalidraw_core::actions::history::{action_redo, action_undo, sync_action_result};
 use excalidraw_core::actions::insert::{insert_new_elements, paste_elements, PasteOptions};
 use excalidraw_core::actions::new_element::new_element_from_json;
 use excalidraw_core::actions::selection::{
@@ -29,12 +30,15 @@ use excalidraw_core::actions::zindex::{
 };
 use excalidraw_core::actions::ElementsState;
 use excalidraw_core::env::{Env, SystemEnv};
+use excalidraw_core::fractional_index::sync_invalid_indices;
 use excalidraw_core::geometry::binding::StartOrEnd;
 use excalidraw_core::geometry::bounds::get_common_bounds_of;
 use excalidraw_core::geometry::drag_elements::drag_selected_elements;
 use excalidraw_core::geometry::drag_elements::get_selected_element_ids;
 use excalidraw_core::geometry::frame::HitTestContext;
 use excalidraw_core::geometry::type_checks::ElementsMap;
+use excalidraw_core::history::types::default_history_app_state;
+use excalidraw_core::history::{CaptureUpdateAction, History, Store};
 use excalidraw_core::json::stringify;
 use excalidraw_core::model::BindMode;
 use excalidraw_core::model::Element;
@@ -85,6 +89,37 @@ pub enum ExcalidrawError {
 #[uniffi::export(with_foreign)]
 pub trait TextMeasurer: Send + Sync {
     fn line_width(&self, text: String, font: String) -> f64;
+}
+
+/// Optionally implemented by the app to follow the undo/redo state, e.g. to
+/// enable its undo and redo buttons. Called after a change to either stack,
+/// on the thread that made the change and after the document is unlocked,
+/// so the listener may call back into the document.
+#[uniffi::export(with_foreign)]
+pub trait HistoryListener: Send + Sync {
+    fn on_history_changed(&self, can_undo: bool, can_redo: bool);
+}
+
+/// When an edit becomes an undo step, as upstream's `CaptureUpdateAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum UndoCapture {
+    /// An undo step of its own, together with any `Eventually` changes
+    /// before it.
+    Immediately,
+    /// Joins the next `Immediately` change (one step for a whole gesture).
+    Eventually,
+    /// Never undoable, e.g. changes from a collaborator.
+    Never,
+}
+
+impl From<UndoCapture> for CaptureUpdateAction {
+    fn from(c: UndoCapture) -> Self {
+        match c {
+            UndoCapture::Immediately => CaptureUpdateAction::Immediately,
+            UndoCapture::Eventually => CaptureUpdateAction::Eventually,
+            UndoCapture::Never => CaptureUpdateAction::Never,
+        }
+    }
 }
 
 /// The process-wide measurer over the bundled Excalidraw fonts, shared by
@@ -224,6 +259,169 @@ struct Inner {
     /// The Obsidian `.excalidraw.md` file the scene was opened from, kept to
     /// write it back with its notes and frontmatter.
     obsidian: Option<ObsidianDocument>,
+    /// Captures changes for undo/redo and sync, as the editor's store does.
+    store: Store,
+    history: History,
+    /// The editor state history sees (`HistoryAppState`). `name` and
+    /// `viewBackgroundColor` mirror the scene's appState.
+    ///
+    /// DEVIATION: the document has no selection, so the selection keys
+    /// (`selectedElementIds`, `selectedGroupIds`, `editingGroupId`, ...)
+    /// stay empty: undo/redo does not restore a selection.
+    history_app_state: serde_json::Map<String, Value>,
+    history_listener: Option<Arc<dyn HistoryListener>>,
+}
+
+impl Inner {
+    fn new(scene: Scene, env: Box<dyn Env + Send>, obsidian: Option<ObsidianDocument>) -> Self {
+        let mut inner = Self {
+            scene,
+            env,
+            container_cache: OriginalContainerCache::default(),
+            gesture: None,
+            obsidian,
+            store: Store::new(),
+            history: History::new(),
+            history_app_state: default_history_app_state(),
+            history_listener: None,
+        };
+        // loading a scene is never undoable
+        inner.commit(Some(CaptureUpdateAction::Never));
+        inner
+    }
+
+    /// `name` and `viewBackgroundColor` of the scene, into the history app
+    /// state.
+    fn sync_history_app_state(&mut self) {
+        let app_state = &self.scene.app_state;
+        let name = app_state.get("name").cloned().unwrap_or(Value::Null);
+        let background = app_state
+            .get("viewBackgroundColor")
+            .cloned()
+            .unwrap_or_else(|| Value::String("#ffffff".into()));
+        self.history_app_state.insert("name".into(), name);
+        self.history_app_state
+            .insert("viewBackgroundColor".into(), background);
+    }
+
+    /// `store.commit(elements, appState)`, after scheduling `action`.
+    fn commit(&mut self, action: Option<CaptureUpdateAction>) {
+        if let Some(action) = action {
+            self.store.schedule_action(action);
+        }
+        self.sync_history_app_state();
+        self.store.commit(
+            Some(&self.scene.elements),
+            Some(&self.history_app_state),
+            Some(&mut self.history),
+            self.env.as_mut(),
+        );
+    }
+
+    /// An undo or redo: `actionUndo`/`actionRedo`, `syncActionResult`.
+    fn perform_history(&mut self, undo: bool, measurer: &Measurer) -> bool {
+        self.sync_history_app_state();
+        let in_gesture = self.gesture.is_some();
+        let result = if undo {
+            action_undo(
+                &mut self.history,
+                &mut self.store,
+                &self.scene.elements,
+                &self.history_app_state,
+                in_gesture,
+                measurer,
+                self.env.as_mut(),
+            )
+        } else {
+            action_redo(
+                &mut self.history,
+                &mut self.store,
+                &self.scene.elements,
+                &self.history_app_state,
+                in_gesture,
+                measurer,
+                self.env.as_mut(),
+            )
+        };
+        let changed = sync_action_result(
+            result,
+            &mut self.store,
+            &mut self.scene.elements,
+            &mut self.history_app_state,
+            self.env.as_mut(),
+        );
+        // the scene's appState follows the restored name and background
+        for key in ["name", "viewBackgroundColor"] {
+            match self.history_app_state.get(key) {
+                Some(Value::Null) | None => {
+                    self.scene.app_state.remove(key);
+                }
+                Some(value) => {
+                    self.scene.app_state.insert(key.into(), value.clone());
+                }
+            }
+        }
+        changed
+    }
+}
+
+/// When an edit is captured: see [`ExcalidrawDocument::edit`].
+#[derive(Clone, Copy)]
+enum Capture {
+    Now(CaptureUpdateAction),
+    /// `EVENTUALLY` during a resize/rotate gesture, else `IMMEDIATELY`.
+    GestureAware,
+}
+
+/// The document locked for an edit. When it goes out of scope the edit is
+/// committed to the store (as the editor commits after each update), the
+/// lock is released, and then the history listener is told if the undo or
+/// redo stacks changed.
+struct EditGuard<'a> {
+    guard: Option<MutexGuard<'a, Inner>>,
+    capture: Option<Capture>,
+}
+
+impl std::ops::Deref for EditGuard<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        self.guard.as_ref().expect("held until drop")
+    }
+}
+
+impl std::ops::DerefMut for EditGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        self.guard.as_mut().expect("held until drop")
+    }
+}
+
+impl Drop for EditGuard<'_> {
+    fn drop(&mut self) {
+        let Some(mut inner) = self.guard.take() else {
+            return;
+        };
+        if std::thread::panicking() {
+            return;
+        }
+        if let Some(capture) = self.capture {
+            let action = match capture {
+                Capture::Now(action) => action,
+                Capture::GestureAware if inner.gesture.is_some() => CaptureUpdateAction::Eventually,
+                Capture::GestureAware => CaptureUpdateAction::Immediately,
+            };
+            inner.commit(Some(action));
+        }
+        let changed = !inner.history.take_events().is_empty();
+        let listener = inner.history_listener.clone();
+        let (can_undo, can_redo) = (
+            !inner.history.is_undo_stack_empty(),
+            !inner.history.is_redo_stack_empty(),
+        );
+        drop(inner);
+        if let (true, Some(listener)) = (changed, listener) {
+            listener.on_history_changed(can_undo, can_redo);
+        }
+    }
 }
 
 /// An open Excalidraw scene. All methods are thread-safe.
@@ -268,14 +466,26 @@ impl ExcalidrawDocument {
 
     fn with_scene(scene: Scene, env: Box<dyn Env + Send>, measurer: Measurer) -> Self {
         Self {
-            inner: Mutex::new(Inner {
-                scene,
-                env,
-                container_cache: OriginalContainerCache::default(),
-                gesture: None,
-                obsidian: None,
-            }),
+            inner: Mutex::new(Inner::new(scene, env, None)),
             measurer,
+        }
+    }
+
+    /// Lock the document for an edit captured as `capture` (see
+    /// [`EditGuard`]).
+    fn edit(&self, capture: Capture) -> EditGuard<'_> {
+        EditGuard {
+            guard: Some(self.lock()),
+            capture: Some(capture),
+        }
+    }
+
+    /// Lock the document for a history operation: no capture of its own,
+    /// but the listener is told about stack changes.
+    fn edit_history(&self) -> EditGuard<'_> {
+        EditGuard {
+            guard: Some(self.lock()),
+            capture: None,
         }
     }
 }
@@ -314,13 +524,7 @@ impl ExcalidrawDocument {
             .filter(|text| is_excalidraw_markdown(text))
             .and_then(|text| parse_excalidraw_md(text).ok());
         Ok(Self {
-            inner: Mutex::new(Inner {
-                scene,
-                env,
-                container_cache: OriginalContainerCache::default(),
-                gesture: None,
-                obsidian,
-            }),
+            inner: Mutex::new(Inner::new(scene, env, obsidian)),
             measurer: fm,
         })
     }
@@ -388,13 +592,19 @@ impl ExcalidrawDocument {
     /// Elbow arrows are re-routed when `points` or `fixedSegments` change. Returns
     /// whether anything changed. Prefer the specific operations for edits a
     /// user makes.
+    ///
+    /// `capture` says when the update becomes an undo step; by default it
+    /// joins the next `Immediately` edit, as part of a gesture would.
+    #[uniffi::method(default(capture = None))]
     pub fn update_element(
         &self,
         id: String,
         updates_json: String,
+        capture: Option<UndoCapture>,
     ) -> Result<bool, ExcalidrawError> {
         let updates = parse_object(&updates_json)?;
-        let mut guard = self.lock();
+        let capture = capture.unwrap_or(UndoCapture::Eventually).into();
+        let mut guard = self.edit(Capture::Now(capture));
         let Inner { scene, env, .. } = &mut *guard;
         let index = scene
             .elements
@@ -412,7 +622,7 @@ impl ExcalidrawDocument {
     /// web: bound text follows, bound arrows are updated, arrows dragged
     /// without their targets are unbound, frames move their children.
     pub fn move_elements(&self, ids: Vec<String>, dx: f64, dy: f64) {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
         let Inner { scene, env, .. } = &mut *guard;
         let original: Vec<Element> = scene
             .elements
@@ -443,7 +653,7 @@ impl ExcalidrawDocument {
         x: f64,
         y: f64,
     ) -> Result<Option<String>, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let state = select_groups_for_selected_elements(
             &ElementsState::with_selected(ids),
@@ -470,8 +680,17 @@ impl ExcalidrawDocument {
     /// elements are restored first, as upstream's collab client does.
     pub fn reconcile(&self, remote_elements_json: String) -> Result<(), ExcalidrawError> {
         let raw = parse_array(&remote_elements_json)?;
-        let mut guard = self.lock();
-        let Inner { scene, env, .. } = &mut *guard;
+        // `updateScene({elements, captureUpdate: NEVER})`, then the commit:
+        // remote changes are never undoable, and entries whose elements a
+        // peer deleted are skipped by undo
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let Inner {
+            scene,
+            env,
+            store,
+            history_app_state,
+            ..
+        } = &mut *guard;
         let remote = restore_elements(
             &raw,
             None,
@@ -486,7 +705,17 @@ impl ExcalidrawDocument {
             &LocalInProgress::default(),
             env.as_mut(),
         ) {
-            Ok(merged) => {
+            Ok(mut merged) => {
+                store.schedule_micro_action(
+                    CaptureUpdateAction::Never,
+                    &local,
+                    history_app_state,
+                    Some(&merged),
+                    None,
+                    env.as_mut(),
+                );
+                // `scene.replaceAllElements`; on failure the order stands
+                let _ = sync_invalid_indices(&mut merged, env.as_mut());
                 scene.elements = merged;
                 Ok(())
             }
@@ -509,7 +738,7 @@ impl ExcalidrawDocument {
         opts_json: String,
     ) -> Result<String, ExcalidrawError> {
         let opts = parse_object(&opts_json)?;
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let el = new_element_from_json(&element_type, &opts, &self.measurer, env.as_mut())
             .map_err(failed)?;
@@ -522,7 +751,7 @@ impl ExcalidrawDocument {
     /// with its container, arrows are unbound, frames take their children).
     /// Returns the ids marked deleted.
     pub fn delete_elements(&self, ids: Vec<String>) -> Result<Vec<String>, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let state = selection(&ids, &scene.elements);
         Ok(
@@ -534,7 +763,7 @@ impl ExcalidrawDocument {
 
     /// Duplicate elements (Cmd+D). Returns the ids of the copies.
     pub fn duplicate_elements(&self, ids: Vec<String>) -> Result<Vec<String>, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let state = selection(&ids, &scene.elements);
         Ok(
@@ -546,7 +775,7 @@ impl ExcalidrawDocument {
 
     /// Change the stacking order of elements. Returns the ids that moved.
     pub fn reorder(&self, ids: Vec<String>, order: ZOrder) -> Result<Vec<String>, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let state = selection(&ids, &scene.elements);
         let els = &mut scene.elements;
@@ -562,7 +791,7 @@ impl ExcalidrawDocument {
 
     /// Group elements. Returns the new group id, or `None` if they can't be grouped.
     pub fn group(&self, ids: Vec<String>) -> Result<Option<String>, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let state = selection(&ids, &scene.elements);
         Ok(action_group(&mut scene.elements, &state, env.as_mut())
@@ -572,7 +801,7 @@ impl ExcalidrawDocument {
 
     /// Ungroup the outermost groups of the given elements. Returns changed ids.
     pub fn ungroup(&self, ids: Vec<String>) -> Result<Vec<String>, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let state = selection(&ids, &scene.elements);
         Ok(action_ungroup(&mut scene.elements, &state, env.as_mut())
@@ -616,7 +845,7 @@ impl ExcalidrawDocument {
                 reason: "no elements".into(),
             },
         )?;
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         if let Some(Value::Object(files)) = v.get("files") {
             for (k, f) in files {
@@ -659,7 +888,7 @@ impl ExcalidrawDocument {
             })?
         };
         let property = Property::from_action(&action, &value).map_err(failed)?;
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner { scene, env, .. } = &mut *guard;
         let target = PropertyTarget {
             selected_ids: &ids,
@@ -680,7 +909,7 @@ impl ExcalidrawDocument {
     /// edit is committed (`handleSubmit`): re-wrapped, and deleted if empty.
     /// Returns whether the element was deleted.
     pub fn set_text(&self, text_id: String, text: String) -> Result<bool, ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner {
             scene,
             env,
@@ -719,7 +948,7 @@ impl ExcalidrawDocument {
 
     /// Put a text element inside a shape (or on an arrow) as its label.
     pub fn bind_text(&self, container_id: String, text_id: String) -> bool {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner {
             scene,
             env,
@@ -737,7 +966,7 @@ impl ExcalidrawDocument {
 
     /// Detach the labels of the given containers. Returns the freed text ids.
     pub fn unbind_text(&self, container_ids: Vec<String>) -> Vec<String> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner {
             scene,
             env,
@@ -768,7 +997,7 @@ impl ExcalidrawDocument {
             ArrowBindMode::Orbit => BindMode::Orbit,
             ArrowBindMode::Inside => BindMode::Inside,
         };
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::GestureAware);
         let Inner { scene, env, .. } = &mut *guard;
         bind_arrow_end(
             &mut scene.elements,
@@ -783,14 +1012,14 @@ impl ExcalidrawDocument {
 
     /// Detach an arrow end. Returns the id of the shape it was bound to.
     pub fn unbind_arrow(&self, arrow_id: String, end: ArrowEnd) -> Option<String> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::GestureAware);
         let Inner { scene, env, .. } = &mut *guard;
         unbind_arrow_end(&mut scene.elements, &arrow_id, end.into(), env.as_mut())
     }
 
     /// Start a resize/rotate gesture on elements (pointer down on a handle).
     pub fn begin_transform(&self, ids: Vec<String>) {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
         let scene = &guard.scene;
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let selected = get_selected_element_ids(&scene.elements, &refs);
@@ -822,7 +1051,7 @@ impl ExcalidrawDocument {
     ) -> Result<bool, ExcalidrawError> {
         let handle = TransformHandleType::parse(&handle)
             .ok_or_else(|| failed(format!("unknown handle {handle}")))?;
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
         let Inner {
             scene,
             env,
@@ -853,7 +1082,7 @@ impl ExcalidrawDocument {
     /// End the current resize/rotate gesture. As on the web, the
     /// transformed elements then join or leave frames by their new geometry.
     pub fn end_transform(&self) -> Result<(), ExcalidrawError> {
-        let mut guard = self.lock();
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
         let Inner {
             scene,
             env,
@@ -869,6 +1098,87 @@ impl ExcalidrawDocument {
         );
         update_frame_membership_after_resize(&mut scene.elements, &state, env.as_mut())
             .map_err(|e| failed(e.to_string()))
+    }
+
+    /// Undo the last change, as Cmd+Z on the web: entries that no longer
+    /// change anything visible (e.g. their elements were deleted by a
+    /// collaborator) are skipped. Ignored during a resize/rotate gesture.
+    /// Returns whether the scene changed.
+    pub fn undo(&self) -> bool {
+        let mut guard = self.edit_history();
+        let changed = guard.perform_history(true, &self.measurer);
+        guard.commit(None);
+        changed
+    }
+
+    /// Redo the last undone change (Cmd+Shift+Z). Returns whether the scene
+    /// changed.
+    pub fn redo(&self) -> bool {
+        let mut guard = self.edit_history();
+        let changed = guard.perform_history(false, &self.measurer);
+        guard.commit(None);
+        changed
+    }
+
+    /// Whether there is something to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.lock().history.is_undo_stack_empty()
+    }
+
+    /// Whether there is something to redo.
+    pub fn can_redo(&self) -> bool {
+        !self.lock().history.is_redo_stack_empty()
+    }
+
+    /// Forget the undo and redo stacks, e.g. after saving (`history.clear()`).
+    pub fn clear_history(&self) {
+        let mut guard = self.edit_history();
+        guard.history.clear();
+        guard.history.take_events();
+        // `clear` triggers no event upstream; the app is told here so its
+        // buttons can follow
+        let listener = guard.history_listener.clone();
+        drop(guard);
+        if let Some(listener) = listener {
+            listener.on_history_changed(false, false);
+        }
+    }
+
+    /// Set the canvas background (`viewBackgroundColor`), an undoable change
+    /// as `changeViewBackgroundColor` on the web.
+    pub fn set_view_background_color(&self, color: String) {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        guard
+            .scene
+            .app_state
+            .insert("viewBackgroundColor".into(), Value::String(color));
+    }
+
+    /// Set (or with `None`, remove) the listener told when undo or redo
+    /// become available or unavailable.
+    pub fn set_history_listener(&self, listener: Option<Arc<dyn HistoryListener>>) {
+        self.lock().history_listener = listener;
+    }
+
+    /// Start (or stop) collecting the store's increments for sync: each
+    /// local change as `{type: "durable"|"ephemeral", change, delta?}`, the
+    /// JSON upstream's `onIncrement` callback receives. Collecting also
+    /// makes `Eventually` edits emit ephemeral increments.
+    pub fn enable_increments(&self, enabled: bool) {
+        self.lock().store.set_increments_enabled(enabled);
+    }
+
+    /// The increments since the last call, as a JSON array (empty when
+    /// collection is off).
+    pub fn take_increments(&self) -> String {
+        let increments: Vec<Value> = self
+            .lock()
+            .store
+            .take_increments()
+            .iter()
+            .map(|i| i.to_json())
+            .collect();
+        stringify(&Value::Array(increments), 0)
     }
 
     /// The scene as a list of drawing commands for a native renderer, in

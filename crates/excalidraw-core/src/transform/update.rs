@@ -145,6 +145,7 @@ pub fn mutate(element: &mut Element, env: &mut dyn Env, updates: &Updates) -> bo
 /// `newElementWith(element, updates, force)` (`mutateElement.ts`): upstream
 /// returns a changed copy; we change the element in place. Any object or
 /// array value counts as a change; `points` do not resize the element.
+/// A `version` or `versionNonce` in `updates` replaces the automatic bump.
 /// Returns whether the element changed.
 pub fn new_element_with(
     element: &mut Element,
@@ -168,8 +169,40 @@ pub fn new_element_with(
     if let Ok(next) = Element::from_json(Value::Object(current)) {
         *element = next;
     }
-    bump_version(element, env, None);
+    // `version: updates.version ?? element.version + 1`,
+    // `versionNonce: updates.versionNonce ?? randomInteger()`
+    match updates.0.get("version").and_then(Value::as_i64) {
+        Some(version) => {
+            element.version = version;
+            element.version_nonce = match updates.0.get("versionNonce").and_then(Value::as_i64) {
+                Some(nonce) => nonce,
+                None => env.random_integer(),
+            };
+            element.updated = env.now_ms();
+        }
+        None => match updates.0.get("versionNonce").and_then(Value::as_i64) {
+            Some(nonce) => {
+                element.version += 1;
+                element.version_nonce = nonce;
+                element.updated = env.now_ms();
+            }
+            None => bump_version(element, env, None),
+        },
+    }
     true
+}
+
+/// [`new_element_with`] on a copy, as upstream returns one: `element`
+/// itself (unchanged) when nothing changed and `force` is false.
+pub fn new_element_with_copy(
+    element: &Element,
+    env: &mut dyn Env,
+    updates: &Updates,
+    force: bool,
+) -> Element {
+    let mut copy = element.clone();
+    new_element_with(&mut copy, env, updates, force);
+    copy
 }
 
 /// JS `===` on JSON primitives.
