@@ -1,0 +1,369 @@
+{
+  "description": "Fixed segments of elbow arrows: moving a segment (handleSegmentMove), moving the ends or the bound shapes with segments fixed (handleEndpointDrag, startIsSpecial / endIsSpecial), renormalization, releasing segments (handleSegmentRelease) and releasing all of them",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1028,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "e1",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "B",
+        "type": "rectangle",
+        "x": 400,
+        "y": 250,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1029,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "e1",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "e1",
+        "type": "arrow",
+        "x": 100,
+        "y": 50.01,
+        "width": 300,
+        "height": 250,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1030,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            0
+          ],
+          [
+            150,
+            250
+          ],
+          [
+            300,
+            250
+          ]
+        ],
+        "startBinding": {
+          "elementId": "A",
+          "fixedPoint": [
+            1,
+            0.5001
+          ],
+          "mode": "orbit"
+        },
+        "endBinding": {
+          "elementId": "B",
+          "fixedPoint": [
+            0,
+            0.5001
+          ],
+          "mode": "orbit"
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": null,
+        "endIsSpecial": null
+      },
+      {
+        "id": "u1",
+        "type": "arrow",
+        "x": 600,
+        "y": 0,
+        "width": 150,
+        "height": 120,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1031,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            75,
+            0
+          ],
+          [
+            75,
+            120
+          ],
+          [
+            150,
+            120
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": null,
+        "endIsSpecial": null
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "mutate",
+      "id": "e1",
+      "updates": {
+        "fixedSegments": [
+          {
+            "index": 2,
+            "start": [
+              180,
+              0
+            ],
+            "end": [
+              180,
+              249.99
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "u1",
+      "updates": {
+        "fixedSegments": [
+          {
+            "index": 2,
+            "start": [
+              100,
+              0
+            ],
+            "end": [
+              100,
+              120
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "B"
+      ],
+      "dx": 0,
+      "dy": 60
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "A"
+      ],
+      "dx": -50,
+      "dy": -80
+    },
+    {
+      "op": "mutate",
+      "id": "u1",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            190,
+            160
+          ]
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "e1",
+      "updates": {}
+    },
+    {
+      "op": "mutate",
+      "id": "u1",
+      "updates": {}
+    },
+    {
+      "op": "mutate",
+      "id": "e1",
+      "updates": {
+        "fixedSegments": [
+          {
+            "index": 1,
+            "start": [
+              0,
+              -40
+            ],
+            "end": [
+              230,
+              -40
+            ]
+          },
+          {
+            "index": 2,
+            "start": [
+              230,
+              0
+            ],
+            "end": [
+              230,
+              390
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "A"
+      ],
+      "dx": 0,
+      "dy": 100
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "B"
+      ],
+      "dx": 0,
+      "dy": -100
+    },
+    {
+      "op": "mutate",
+      "id": "e1",
+      "updates": {
+        "fixedSegments": [
+          {
+            "index": 4,
+            "start": [
+              230,
+              -140
+            ],
+            "end": [
+              230,
+              190
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "e1",
+      "updates": {
+        "fixedSegments": []
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "u1",
+      "updates": {
+        "fixedSegments": []
+      }
+    }
+  ]
+}

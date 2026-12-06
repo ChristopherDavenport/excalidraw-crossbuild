@@ -1,0 +1,22 @@
+# Acceptance corpus generator: drives the public ExcalidrawDocument API (the
+# FFI crate, as a Kotlin/Swift app would) and writes .excalidraw files for the
+# acceptance checks. Not part of the library: this is its own workspace so it
+# stays out of `cargo test --workspace` at the repository root.
+[package]
+name = "acceptance-corpus-gen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+excalidraw-ffi = { path = "../../crates/excalidraw-ffi" }
+# only for PNG embedding, which the FFI does not offer (see README.md)
+excalidraw-core = { path = "../../crates/excalidraw-core" }
+# only for the `measure` subcommand (comparing with a browser)
+excalidraw-fonts = { path = "../../crates/excalidraw-fonts" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+flate2 = "1"
+crc32fast = "1"
+base64 = "0.22"

@@ -1,0 +1,300 @@
+package excalidraw.mobile
+
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import uniffi.excalidraw_ffi.DisplayItem
+import uniffi.excalidraw_ffi.DisplayList
+import uniffi.excalidraw_ffi.DrawFill
+import uniffi.excalidraw_ffi.DrawPrimitive
+import uniffi.excalidraw_ffi.DrawStroke
+import uniffi.excalidraw_ffi.FillRule
+import uniffi.excalidraw_ffi.FrameClip
+import uniffi.excalidraw_ffi.PathCommand
+import uniffi.excalidraw_ffi.TextAnchor
+import kotlin.math.roundToInt
+
+/**
+ * Paints a [DisplayList] (scene coordinates) onto an Android [Canvas],
+ * following the replay rules documented in crates/excalidraw-ffi/src/render.rs:
+ * fill with the background, then per item: save, clip to `frameClip` (scene
+ * coordinates), apply `transform`, cut out `clipOut` (local coordinates),
+ * open a layer with the item's `opacity`, draw the primitives, restore.
+ *
+ * Set up the view (pan/zoom) on the canvas before calling [draw]: scene point
+ * (x, y) is drawn at the canvas' current matrix applied to (x, y).
+ *
+ * Not thread-safe (reuses paints and paths); use one instance per thread.
+ */
+class ExcalidrawCanvasRenderer(
+    private val fonts: ExcalidrawFonts,
+    var images: ImageSource = ImageSource { null },
+) {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        // SVG export: stroke-linecap="round"; the join is the SVG/canvas
+        // default, miter with limit 4 (canvas: 10, which rough paths never hit)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.MITER
+        strokeMiter = 4f
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        isLinearText = true
+        hinting = Paint.HINTING_OFF
+    }
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val path = Path()
+    private val clipPath = Path()
+    private val rectF = RectF()
+    private val rect = Rect()
+    private val matrix = Matrix()
+
+    /** Paints [list]; [drawBackground] fills the whole canvas clip with its background color first. */
+    fun draw(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true) {
+        if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
+        for (item in list.items) drawItem(canvas, item)
+    }
+
+    fun drawItem(canvas: Canvas, item: DisplayItem) {
+        if (item.opacity <= 0.0) return
+        val count = canvas.save()
+        try {
+            item.frameClip?.let { canvas.clipPath(frameClipPath(it, clipPath)) }
+            val t = item.transform
+            canvas.translate(t.x.toFloat(), t.y.toFloat())
+            if (t.angle != 0.0) {
+                canvas.rotate(Math.toDegrees(t.angle).toFloat(), t.cx.toFloat(), t.cy.toFloat())
+            }
+            item.clipOut?.let {
+                rectF.set(it.x.toFloat(), it.y.toFloat(), (it.x + it.width).toFloat(), (it.y + it.height).toFloat())
+                canvas.clipOutRect(rectF)
+            }
+            if (item.opacity < 1.0) {
+                canvas.saveLayerAlpha(null, (item.opacity * 255).roundToInt().coerceIn(0, 255))
+            }
+            for (p in item.primitives) {
+                when (p) {
+                    is DrawPrimitive.Path -> drawPath(canvas, p)
+                    is DrawPrimitive.Text -> drawText(canvas, p)
+                    is DrawPrimitive.Image -> drawImage(canvas, p)
+                }
+            }
+        } finally {
+            canvas.restoreToCount(count)
+        }
+    }
+
+    private fun drawPath(canvas: Canvas, p: DrawPrimitive.Path) {
+        toPath(p.commands, path)
+        val clipCount = p.clip?.let { c ->
+            val n = canvas.save()
+            canvas.clipPath(toPath(c, clipPath))
+            n
+        }
+        p.fill?.let { fill(canvas, path, it) }
+        p.stroke?.let { stroke(canvas, path, it) }
+        clipCount?.let { canvas.restoreToCount(it) }
+    }
+
+    private fun fill(canvas: Canvas, path: Path, f: DrawFill) {
+        path.fillType = if (f.rule == FillRule.EVEN_ODD) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+        fillPaint.color = withAlpha(CssColor.parse(f.color), f.alpha)
+        if (fillPaint.alpha == 0) return
+        canvas.drawPath(path, fillPaint)
+    }
+
+    private fun stroke(canvas: Canvas, path: Path, s: DrawStroke) {
+        strokePaint.color = withAlpha(CssColor.parse(s.color), s.alpha)
+        if (strokePaint.alpha == 0 || s.width <= 0.0) return
+        strokePaint.strokeWidth = s.width.toFloat()
+        strokePaint.pathEffect = dashEffect(s.dash)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private val dashCache = HashMap<List<Double>, DashPathEffect?>()
+
+    /** Canvas `setLineDash` semantics: an odd list is repeated; invalid or all-zero lists draw solid. */
+    private fun dashEffect(dash: List<Double>): DashPathEffect? = dashCache.getOrPut(dash) {
+        if (dash.isEmpty() || dash.any { it < 0 || it.isNaN() || it.isInfinite() } || dash.sum() <= 0.0) {
+            null
+        } else {
+            val d = if (dash.size % 2 == 1) dash + dash else dash
+            DashPathEffect(FloatArray(d.size) { d[it].toFloat() }, 0f)
+        }
+    }
+
+    private fun drawText(canvas: Canvas, p: DrawPrimitive.Text) {
+        if (p.text.isEmpty()) return
+        textPaint.color = CssColor.parse(p.color)
+        textPaint.textSize = p.fontSize.toFloat()
+        val runs = fonts.runs(p.text, p.fontFamily)
+        val widths = FloatArray(runs.size)
+        var total = 0f
+        runs.forEachIndexed { i, r ->
+            textPaint.typeface = r.typeface
+            widths[i] = advance(textPaint, r.text, p.rtl)
+            total += widths[i]
+        }
+        // SVG text-anchor is relative to the writing direction: for
+        // right-to-left text, "start" is the right edge and "end" the left.
+        val x = p.x.toFloat()
+        val left = when (p.anchor) {
+            TextAnchor.MIDDLE -> x - total / 2
+            TextAnchor.START -> if (p.rtl) x - total else x
+            TextAnchor.END -> if (p.rtl) x else x - total
+        }
+        // runs in visual order: right to left for RTL text
+        var cursor = if (p.rtl) left + total else left
+        runs.forEachIndexed { i, r ->
+            textPaint.typeface = r.typeface
+            if (p.rtl) cursor -= widths[i]
+            canvas.drawText(r.text, cursor, p.y.toFloat(), textPaint)
+            if (!p.rtl) cursor += widths[i]
+        }
+    }
+
+    private fun drawImage(canvas: Canvas, p: DrawPrimitive.Image) {
+        val bmp = images.bitmap(p.fileId) ?: return
+        val count = canvas.save()
+        val x = p.x.toFloat()
+        val y = p.y.toFloat()
+        val w = p.width.toFloat()
+        val h = p.height.toFloat()
+        if (p.cornerRadius > 0) {
+            clipPath.rewind()
+            rectF.set(x, y, x + w, y + h)
+            val r = p.cornerRadius.toFloat()
+            clipPath.addRoundRect(rectF, r, r, Path.Direction.CW)
+            canvas.clipPath(clipPath)
+        }
+        if (p.scaleX != 1.0 || p.scaleY != 1.0) {
+            canvas.scale(p.scaleX.toFloat(), p.scaleY.toFloat(), x + w / 2, y + h / 2)
+        }
+        val src = p.crop?.let { c ->
+            // crop is in the natural pixels the crop was made on
+            val fx = if (c.naturalWidth > 0) bmp.width / c.naturalWidth else 1.0
+            val fy = if (c.naturalHeight > 0) bmp.height / c.naturalHeight else 1.0
+            rect.set(
+                (c.x * fx).roundToInt(), (c.y * fy).roundToInt(),
+                ((c.x + c.width) * fx).roundToInt(), ((c.y + c.height) * fy).roundToInt(),
+            )
+            rect
+        }
+        rectF.set(x, y, x + w, y + h)
+        canvas.drawBitmap(bmp, src, rectF, imagePaint)
+        canvas.restoreToCount(count)
+    }
+
+    companion object {
+        /** `commands` as an Android path (replacing [into]'s contents). */
+        fun toPath(commands: List<PathCommand>, into: Path = Path()): Path {
+            into.rewind()
+            for (c in commands) when (c) {
+                is PathCommand.MoveTo -> into.moveTo(c.x.toFloat(), c.y.toFloat())
+                is PathCommand.LineTo -> into.lineTo(c.x.toFloat(), c.y.toFloat())
+                is PathCommand.CubicTo -> into.cubicTo(
+                    c.x1.toFloat(), c.y1.toFloat(), c.x2.toFloat(), c.y2.toFloat(), c.x.toFloat(), c.y.toFloat(),
+                )
+                is PathCommand.QuadTo -> into.quadTo(c.x1.toFloat(), c.y1.toFloat(), c.x.toFloat(), c.y.toFloat())
+                PathCommand.Close -> into.close()
+            }
+            return into
+        }
+
+        /** The frame's rounded rectangle, rotated about its center, in scene coordinates. */
+        fun frameClipPath(c: FrameClip, into: Path = Path()): Path {
+            into.rewind()
+            val r = RectF(c.x.toFloat(), c.y.toFloat(), (c.x + c.width).toFloat(), (c.y + c.height).toFloat())
+            val radius = c.radius.toFloat()
+            if (radius > 0) into.addRoundRect(r, radius, radius, Path.Direction.CW) else into.addRect(r, Path.Direction.CW)
+            if (c.angle != 0.0) {
+                val m = Matrix()
+                m.setRotate(Math.toDegrees(c.angle).toFloat(), r.centerX(), r.centerY())
+                into.transform(m)
+            }
+            return into
+        }
+
+        /**
+         * The exact advance of [text]: Paint.measureText rounds up to whole
+         * pixels, which shifts centered and right-aligned text by up to 1px.
+         */
+        fun advance(paint: Paint, text: String, rtl: Boolean = false): Float =
+            paint.getRunAdvance(text, 0, text.length, 0, text.length, rtl, text.length)
+
+        private fun withAlpha(argb: Int, alpha: Double): Int {
+            val a = ((argb ushr 24) * alpha.coerceIn(0.0, 1.0)).roundToInt()
+            return (a shl 24) or (argb and 0x00FFFFFF)
+        }
+
+        /**
+         * Approximate local-coordinate bounds of what [item] draws (path
+         * control points, text estimated from its length, image rectangles).
+         */
+        fun localBounds(item: DisplayItem, into: RectF = RectF()): RectF {
+            into.setEmpty()
+            var first = true
+            val b = RectF()
+            val tmp = Path()
+            for (p in item.primitives) {
+                when (p) {
+                    is DrawPrimitive.Path -> toPath(p.commands, tmp).computeBounds(b, true)
+                    is DrawPrimitive.Text -> {
+                        val w = (p.text.length * p.fontSize * 0.55).toFloat()
+                        val l = when (p.anchor) {
+                            TextAnchor.MIDDLE -> p.x - w / 2
+                            TextAnchor.START -> if (p.rtl) p.x - w else p.x
+                            TextAnchor.END -> if (p.rtl) p.x else p.x - w
+                        }.toFloat()
+                        b.set(l, (p.y - p.fontSize).toFloat(), l + w, (p.y + p.fontSize * 0.3).toFloat())
+                    }
+                    is DrawPrimitive.Image ->
+                        b.set(p.x.toFloat(), p.y.toFloat(), (p.x + p.width).toFloat(), (p.y + p.height).toFloat())
+                }
+                if (first) into.set(b) else into.set(
+                    minOf(into.left, b.left), minOf(into.top, b.top), maxOf(into.right, b.right), maxOf(into.bottom, b.bottom),
+                )
+                first = false
+            }
+            return into
+        }
+
+        /** [item]'s local-to-scene matrix (its transform). */
+        fun itemMatrix(item: DisplayItem, into: Matrix = Matrix()): Matrix {
+            val t = item.transform
+            into.reset()
+            if (t.angle != 0.0) into.setRotate(Math.toDegrees(t.angle).toFloat(), t.cx.toFloat(), t.cy.toFloat())
+            into.postTranslate(t.x.toFloat(), t.y.toFloat())
+            return into
+        }
+
+        /**
+         * The topmost item whose drawing covers scene point ([x], [y]), within
+         * [tolerance] scene units. Approximate: tests the item's local bounds,
+         * not its outline. The FFI has no hit test, so apps need something
+         * like this.
+         */
+        fun hitTest(list: DisplayList, x: Double, y: Double, tolerance: Double = 4.0): DisplayItem? {
+            val bounds = RectF()
+            val m = Matrix()
+            val inv = Matrix()
+            val pt = FloatArray(2)
+            for (item in list.items.asReversed()) {
+                itemMatrix(item, m).invert(inv)
+                pt[0] = x.toFloat(); pt[1] = y.toFloat()
+                inv.mapPoints(pt)
+                localBounds(item, bounds)
+                if (item.primitives.isEmpty()) continue
+                bounds.inset(-tolerance.toFloat(), -tolerance.toFloat())
+                if (bounds.contains(pt[0], pt[1])) return item
+            }
+            return null
+        }
+    }
+}

@@ -18,8 +18,9 @@
 //! [`crate::mutate`] with upstream's draw order, so `version` and
 //! `versionNonce` come out as the web app's.
 //!
-//! Elbow-arrow routing is not ported: where upstream re-routes elbow arrows
-//! the code carries a `TODO(elbow)`.
+//! Elbow arrows are routed again ([`crate::geometry::elbow_arrow`]) where
+//! upstream's `scene.mutateElement` would route them
+//! ([`update::mutate_in_scene`]).
 
 pub mod arrow_binding;
 pub mod bound_text;

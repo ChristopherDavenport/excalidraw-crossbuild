@@ -148,7 +148,7 @@ hooks.
 |---|---|---|
 | `newElement` | `type`, `opts` | The `newElement.ts` constructor the editor uses for `type`. Text uses `newTextElement`, line uses `newLinearElement`, and arrow uses `newArrowElement`. Freedraw uses `newFreeDrawElement` (`simulatePressure` defaults to `false`). Image, frame, magicframe, embeddable, iframe and stickynote use their own constructors, and every other type uses `newElement`. The element is then inserted as `App.insertNewElements` does: `scene.insertElementsAtIndex([element], frameId ? getFrameChildrenInsertionIndex(elements, frameId) : null)`. |
 | `insertElements` | `elements`, `index?` (default `null`, meaning on top) | `scene.insertElementsAtIndex(elements, index)` (`element/src/Scene.ts`) |
-| `paste` | `elements`, `x`, `y`, `gridSize?`, `retainSeed?`, `preserveFrameChildrenOrder?` | `App.addElementsFromPasteOrLibrary` at scene coords (`x`, `y`): `restoreElements(elements, null, {deleteInvisibleElements: true})`, then `AppDuplicate.duplicateAtSceneCoords` (`components/App.duplicate.ts`), then `scene.replaceAllElements`. No frame lies under the paste position. |
+| `paste` | `elements`, `x`, `y`, `gridSize?`, `retainSeed?`, `preserveFrameChildrenOrder?` | `App.addElementsFromPasteOrLibrary` at scene coords (`x`, `y`): `restoreElements(elements, null, {deleteInvisibleElements: true})`, then `AppDuplicate.duplicateAtSceneCoords` (`components/App.duplicate.ts`), then, as `duplicateAtSceneCoords` does after positioning, the pasted elements that `filterElementsEligibleAsFrameChildren` accepts join the frame under (`x`, `y`) (`addElementsToFrame`; the frame is found with the transcribed `getTopLayerFrameAtSceneCoords` of "Frames ops", at zoom 1 with nothing selected), then `scene.replaceAllElements`. |
 | `deleteSelected` | `selectedElementIds`, `editingGroupId?`, `withFrameChildren?` | `actionDeleteSelected` (`actions/actionDeleteSelected.tsx`) with `formData = {withFrameChildren}` |
 | `duplicateSelection` | `selectedElementIds`, `editingGroupId?` | `actionDuplicateSelection` (`actions/actionDuplicateSelection.tsx`). HARNESS DEVIATION: `app.duplicate.advanceListMarkers` is a no-op. In the app it is a separate, later step. |
 | `zindex` | `action` (`sendBackward`, `bringForward`, `sendToBack` or `bringToFront`), `selectedElementIds`, `editingGroupId?` | The matching action in `actions/actionZindex.tsx` (`moveOneLeft`, `moveOneRight`, `moveAllLeft` or `moveAllRight` in `element/src/zindex.ts`) |
@@ -171,6 +171,47 @@ objects. `runCase` empties `originalContainerCache` (module state in
 | `bindArrow` | `arrowId`, `targetId`, `startOrEnd`, `mode` (`orbit`, `inside`), `focusPoint?` | `bindBindingElement(arrow, target, mode, startOrEnd, scene, {value: 1}, focusPoint)` (`element/src/binding.ts`) |
 | `bindArrowEnd` | as `bindArrow`, `focusPoint` required | `bindArrow`, then the point move of `bindOrUnbindBindingElement`'s focus-point branch: `LinearElementEditor.movePoints(arrow, scene, {index: {point: updateBoundPoint(...) ?? current point}})` |
 | `unbindArrow` | `arrowId`, `startOrEnd` | `unbindBindingElement(arrow, startOrEnd, scene)` |
+
+### Frames ops
+
+Frame membership by geometry, ported in
+`crates/excalidraw-core/src/geometry/frame.rs` and
+`crates/excalidraw-core/src/actions/frame.rs`. The editor runs these after
+the user releases the pointer. `App.getTopLayerFrameAtSceneCoords` and the
+App methods it calls (`getElementsAtPosition`, `hitElement`,
+`isClippedByFrameAt`) are TRANSCRIBED as `topLayerFrameAt`, with the appState
+at zoom 1 on a desktop. HARNESS DEVIATION: frame name labels are not hit
+tested, because `frameNameBoundsCache` depends on the rendered view. The
+appState is built as for the actions ops (`actionsAppState`).
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `dropSelection` | `selectedElementIds`, `editingGroupId?`, `pointer: [x, y]` | The end of a selection drag. Run it after a `moveElements` of the same selection. It calls `AppSelectionTool.handleSelectionDragOnPointerUp` (`components/App.selectionTool.ts`) on the real class, with an App stub that has `scene`, `state` and `getTopLayerFrameAtSceneCoords`. The viewport sits at the origin, so `pointer` is in scene coords. The state is what the drag leaves behind: `selectedElementsAreBeingDragged: true`, and `frameToHighlight` set to the frame under `pointer` (as the last pointermove's `getTopLayerFrameAtSceneCoords` sets it), or `null` if a frame is selected. |
+| `resizeFrameMembership` | `selectedElementIds`, `editingGroupId?` | The end of a resize. Run it after a `transform`. It mirrors the `isResizing` branch of `App.handleCanvasPointerUp` (transcribed): `updateFrameMembershipOfSelectedElements`, then `replaceAllElementsInFrame(…, getElementsInResizingFrame(scene.getElementsIncludingDeleted(), frame, appState, nonDeletedElementsMap), frame)` for each selected frame, then `scene.replaceAllElements`. |
+| `newFrameMembership` | `frameId` | The end of drawing a frame (transcribed from `App.handleCanvasPointerUp`): `addElementsToFrame(elementsMap, getElementsInNewFrame(elements, frame, nonDeletedElementsMap), frame)`, then `scene.replaceAllElements`. |
+| `updateFrameMembership` | `selectedElementIds`, `dragging?`, `frameToHighlightId?`, `editingGroupId?` | `updateFrameMembershipOfSelectedElements(elements, appState, app)` (`element/src/frame.ts`) on its own, with exactly that appState and no commit |
+
+### Render ops
+
+Cases named `render-*.json` run in their own suite (`golden-render`) because
+exports are async. Other ops can precede the export and record elements as
+usual.
+
+| Op | Fields | Upstream call |
+|---|---|---|
+| `exportToSvg` | `config?`, `exportingFrameId?` | `exportScene({ type: "svg", data: { elements, appState, files }, config: { ...config, exportingFrame, skipInliningFonts: true } })` (`scene/export.ts`), recorded as `{ op, svg: serializeSvg(svg) }`. `config` takes the JSON-able options (`theme`, `canvasBackgroundColor`, `padding`, `scale` as a number, `x`, `y`, `width`, `height`, `maxWidthOrHeight`, `widthOrHeight`, `fit`, `origin`, `position`, `frames`, `embedScene`, `reuseImages`, `renderEmbeddables`). |
+
+HARNESS DEVIATION: fonts are never inlined (`skipInliningFonts: true`), so
+`<style class="style-fonts">` holds only its leading whitespace. The SVG is
+jsdom's `outerHTML`, with `data-id` attributes (`isTestEnv()`). Sticky-note
+date labels depend on `Date.now()` (the year) and run with `TZ=UTC`: cases use
+`created` dates in 2020. The embedded scene's `source` is jsdom's
+`window.location.origin` (`http://localhost:3000`).
+
+Rust (`tests/golden.rs`, `render_golden`) compares the SVG text exactly, except
+inside `<metadata>`. The embedded scene is compressed with zlib rather than
+pako, so its base64 differs. Both payloads are decoded and compared as JSON
+instead.
 
 ## Comparing in Rust
 
@@ -223,6 +264,22 @@ down. Coverage:
   freedraw, images, groups), rotation (single, multiple, discrete, frames),
   style and text property actions, text edit commits (wrapping, container
   growth, deletion), bind/unbind text, arrow binding, sticky notes.
+- **Frames geometry (`frames-geometry-*`):** pasting into the frame under
+  the paste position, resizing a frame over elements, dragging into, between
+  and out of frames, nested groups crossing a frame's edge (new frames,
+  resizes, edited groups), rotated shapes, lines and arrows at the edges,
+  and freedraw hit tests (fill polygon, stroke outline) deciding a paste's
+  frame.
+- **Rendering (`render-*`):** SVG export of every element type: fill
+  styles, stroke styles and widths, roughness 0 to 2, rounded and sharp
+  corners, rotation, opacity, lines (curved, closed, filled), every
+  arrowhead (straight, curved and short segments), elbow arrows, text
+  (alignment, fonts, line height, RTL, escaping), container and arrow labels
+  (masks), frames (clipping, outlines, names, truncation, magic frames,
+  `exportingFrame`), images (crop, mirroring, roundness, missing files,
+  `reuseImages`, dark mode), freedraw (simulated and real pressure, constant
+  width, closed fills), sticky notes, embeddable and iframe placeholders,
+  links, the export size options, backgrounds, dark theme and `embedScene`.
 
 ## Adding a case
 

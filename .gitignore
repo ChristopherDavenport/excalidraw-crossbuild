@@ -3,3 +3,9 @@ node_modules/
 /golden/upstream/
 /bindings/
 /.claude/
+/dist/
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/*/build/
+/android/local.properties

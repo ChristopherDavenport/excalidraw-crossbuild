@@ -6,7 +6,7 @@ A Rust library that reads, edits and writes [Excalidraw](https://excalidraw.com)
 
 ## Status
 
-Milestone 1 is done: the model and the editing core. Rendering is not part of it.
+Milestone 1 (the model and the editing core) is done, along with elbow arrows, frames, rendering and SVG export, bundled fonts for text measurement, and Obsidian `.excalidraw.md` files.
 
 | Area | Ported from upstream | Verified by |
 |---|---|---|
@@ -20,30 +20,42 @@ Milestone 1 is done: the model and the editing core. Rendering is not part of it
 | Geometry, arrow binding, dragging | `bounds.ts`, `binding.ts`, `linearElementEditor.ts`, `dragElements.ts` | golden |
 | Create, insert, paste, delete, duplicate, z-order, group | `newElement.ts`, actions, `zindex.ts`, `duplicate.ts` | golden, ported tests |
 | Resize, rotate, style properties, text editing, bind text and arrows | `resizeElements.ts`, `actionProperties.tsx`, `textWysiwyg.tsx`, `actionBoundText.tsx` | golden, ported tests |
+| Elbow arrows (routing, fixed segments) | `elbowArrow.ts` | 8 golden cases (70 steps), ported tests |
+| Frame membership, freedraw hit-testing | `frame.ts`, `collision.ts`, `App.tsx` pointer-up logic | 6 golden cases (83 steps), 34 ported tests |
+| Shapes, display list, SVG export | `shape.ts`, `renderElement.ts`, `staticSvgScene.ts`, `scene/export.ts`, perfect-freehand | 17 golden cases: SVG identical byte for byte |
+| Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | 11,580 widths measured in real browsers: 99.97% exact in Chromium, 99.99% in WebKit |
+| Obsidian `.excalidraw.md` | the plugin's file format (no plugin code; it is AGPL) | 29 real vault files round-trip byte for byte; lz-string against the JS package |
 
 ### Not yet supported
 
-- **Elbow arrows:** routing (`elbowArrow.ts`) is not ported. Elbow arrows load, save and keep their data, but operations that would re-route them leave them as they are. Look for `TODO(elbow)` in the code.
-- **Rendering:** the shape generator is ported, but there is no canvas or SVG renderer yet.
-- **Obsidian `.excalidraw.md`** files.
-- **Smaller gaps:**
-  - hit-testing freedraw;
-  - working out frame membership from geometry (when pasting into a frame, or ungrouping inside one);
-  - the binding strategies used while dragging an arrow end in the UI.
-- **Packaging:** no Android or iOS cross-builds yet (cargo-ndk / xcframework). Bindings generate, but haven't been compiled in a Kotlin or Swift project.
+- **Interactive arrow dragging:** the binding strategies and elbow-arrow options used while an arrow end is being dragged (`isDragging`, ...). Finished edits are supported.
+- **Rendering details:**
+  - SVG export doesn't inline font data (apps get the font files from `excalidraw-fonts`);
+  - embeddables are exported as links, not iframes;
+  - sticky-note dates use UTC.
+- **Fonts:**
+  - CJK (Xiaolai) is an optional feature (`cjk`, 13 MB);
+  - emoji and scripts the fonts don't cover use an estimate unless the app supplies a measurer;
+  - Safari on macOS/iOS was not measured directly, only Playwright's WebKit on Linux.
+- **Obsidian:**
+  - CRLF files;
+  - adding new embedded images to the vault.
+- **Packaging:** `scripts/build-android.sh` and `scripts/build-ios.sh` exist but haven't been run yet (they need the NDK and a Mac). The bindings generate but haven't been compiled in a Kotlin or Swift project.
+- **Licences:** `excalidraw-fonts` bundles Liberation Sans 1.05 (GPL-2 with font exception) as upstream does. See `crates/excalidraw-fonts/README.md` before shipping an app.
 
 ## Using it from Kotlin or Swift
 
-`ExcalidrawDocument` is the whole API. Elements cross the boundary as Excalidraw JSON, exactly what the web app would produce. The app supplies text measurement through `TextMeasurer`, using the platform's text APIs and the Excalidraw font files.
+`ExcalidrawDocument` is the whole API. Elements cross the boundary as Excalidraw JSON, exactly what the web app would produce. Text is measured with the bundled Excalidraw fonts, the same way desktop Chrome measures it, so layout matches on every platform. An app can pass its own `TextMeasurer` instead, and can add fonts with `registerFont`.
 
 ```kotlin
-val doc = ExcalidrawDocument.open(bytes, measurer)      // .excalidraw, .excalidraw.png, .excalidraw.svg
+val doc = ExcalidrawDocument.open(bytes)                // .excalidraw, .excalidraw.png, .excalidraw.svg, .excalidraw.md
 val box = doc.createElement("rectangle", """{"x":0,"y":0,"width":200,"height":80}""")
 val label = doc.createElement("text", """{"x":0,"y":0,"text":""}""")
 doc.bindText(box, label)
 doc.setText(label, "Hello")                             // wraps, grows the box like the web editor
 doc.setProperty(listOf(box), "changeStrokeColor", """{"color":"#e03131"}""")
 doc.moveElements(listOf(box), 10.0, 0.0)                // bound text and arrows follow
+doc.dropElements(listOf(box), px, py)                   // on pointer up: join or leave frames
 doc.beginTransform(listOf(box)); doc.updateTransform("se", 300.0, 120.0, TransformModifiers(false, false, false)); doc.endTransform()
 val json = doc.toJson(includeDeleted = false)           // a .excalidraw file excalidraw.com opens
 ```
@@ -53,13 +65,17 @@ Other operations:
 - `copy` / `paste` (in the web clipboard format);
 - `bindArrow` / `unbindArrow`, `unbindText`;
 - `reconcile` (merge another copy of the scene);
-- `updateElement` (a raw `mutateElement`).
+- `updateElement` (a raw `scene.mutateElement`; elbow arrows are re-routed);
+- `toObsidianMarkdown` (saves an opened `.excalidraw.md` with its notes and frontmatter intact);
+- `displayList` (what to draw, for Canvas / CoreGraphics) and `exportSvg`.
 
-Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`.
+Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`. To build for devices:
+- `scripts/build-android.sh`: `.so` files for each ABI plus Kotlin, using cargo-ndk;
+- `scripts/build-ios.sh`: an XCFramework plus a Swift package, on macOS.
 
 ## Verification
 
-`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 71 scripted cases and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
+`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 102 scripted cases (500 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
 
 That works because randomness and time are injected (`env::DeterministicEnv` mirrors upstream's test mode exactly), and because trigonometry uses a port of V8's math (`rough::jsmath`). The standard library's `sin`/`cos` differ from V8's in the last bit on a few percent of inputs.
 
@@ -72,6 +88,11 @@ golden/setup.sh && golden/generate.sh [case]             # regenerate expected o
 ## Layout
 
 - `crates/excalidraw-core`: the library. Module overview in `src/lib.rs`.
+- `crates/excalidraw-fonts`: the Excalidraw fonts and a browser-compatible text measurer.
 - `crates/excalidraw-ffi`: UniFFI bindings.
 - `golden/`: harness that runs upstream code, with its cases and expected outputs.
 - `docs/`: [format and semantics spec](docs/format-spec.md) and [prior-art evaluation](docs/prior-art.md).
+
+## Licence
+
+MIT. The code ports Excalidraw and several smaller libraries, whose notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bundled fonts are OFL-1.1 or MIT (see `crates/excalidraw-fonts`).

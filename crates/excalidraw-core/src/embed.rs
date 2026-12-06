@@ -73,6 +73,9 @@ pub enum EmbedError {
     /// [`detect_and_extract`] does not recognize the bytes.
     #[error("unrecognized file format")]
     UnknownFormat,
+    /// An `.excalidraw.md` drawing that cannot be read.
+    #[error(transparent)]
+    Obsidian(#[from] crate::obsidian::ObsidianError),
 }
 
 pub type Result<T, E = EmbedError> = std::result::Result<T, E>;
@@ -852,6 +855,8 @@ pub enum SourceFormat {
     Json,
     Png,
     Svg,
+    /// `.excalidraw.md` of the Obsidian Excalidraw plugin.
+    ObsidianMarkdown,
 }
 
 /// Sniff the file type from its contents. Upstream decides by MIME type or
@@ -866,19 +871,24 @@ pub fn detect_format(bytes: &[u8]) -> Option<SourceFormat> {
         Some(SourceFormat::Json)
     } else if text.starts_with(b"<") && text.windows(4).any(|w| w == b"<svg") {
         Some(SourceFormat::Svg)
+    } else if crate::obsidian::is_excalidraw_markdown(&String::from_utf8_lossy(text)) {
+        Some(SourceFormat::ObsidianMarkdown)
     } else {
         None
     }
 }
 
 /// `parseFileContents` (`data/blob.ts`) for bytes of unknown type: the scene
-/// JSON from a PNG or SVG with an embedded scene, or the text of a JSON file
-/// as is. Parse the result with [`crate::scene::RawScene::parse`].
+/// JSON from a PNG or SVG with an embedded scene or from an `.excalidraw.md`
+/// drawing, or the text of a JSON file as is. Parse the result with [`crate::scene::RawScene::parse`].
 pub fn detect_and_extract(bytes: &[u8]) -> Result<String> {
     match detect_format(bytes) {
         Some(SourceFormat::Png) => decode_png_metadata(bytes),
         Some(SourceFormat::Svg) => decode_svg_base64_payload(&utf8_decode(bytes)),
         Some(SourceFormat::Json) => Ok(utf8_decode(bytes)),
+        Some(SourceFormat::ObsidianMarkdown) => {
+            Ok(crate::obsidian::extract_scene_json(&utf8_decode(bytes))?)
+        }
         None => Err(EmbedError::UnknownFormat),
     }
 }

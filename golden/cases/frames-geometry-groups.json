@@ -1,0 +1,392 @@
+{
+  "description": "nested groups crossing a frame's edge: a new frame takes only whole groups (getElementsInNewFrame, omitPartialGroups), resizing keeps groups with a member in it and adds groups wholly inside, ungrouping inside a frame, dragging a member of an edited group out of the frame and back in",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "F",
+        "type": "frame",
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 300,
+        "angle": 0,
+        "strokeColor": "#bbb",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1203,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "name": null
+      },
+      {
+        "id": "I1",
+        "type": "rectangle",
+        "x": 50,
+        "y": 50,
+        "width": 40,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "inner",
+          "outer"
+        ],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1210,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "I2",
+        "type": "rectangle",
+        "x": 120,
+        "y": 50,
+        "width": 40,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "inner",
+          "outer"
+        ],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1217,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "O1",
+        "type": "ellipse",
+        "x": 280,
+        "y": 50,
+        "width": 60,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "outer"
+        ],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1224,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "K1",
+        "type": "rectangle",
+        "x": 50,
+        "y": 200,
+        "width": 40,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "k"
+        ],
+        "frameId": "F",
+        "roundness": null,
+        "index": null,
+        "seed": 1231,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "K2",
+        "type": "rectangle",
+        "x": 270,
+        "y": 200,
+        "width": 60,
+        "height": 40,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "k"
+        ],
+        "frameId": "F",
+        "roundness": null,
+        "index": null,
+        "seed": 1238,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "M1",
+        "type": "rectangle",
+        "x": 50,
+        "y": 120,
+        "width": 30,
+        "height": 30,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "m"
+        ],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1245,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "M2",
+        "type": "rectangle",
+        "x": 100,
+        "y": 120,
+        "width": 30,
+        "height": 30,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [
+          "m"
+        ],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1252,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "newFrameMembership",
+      "frameId": "F"
+    },
+    {
+      "op": "resizeFrameMembership",
+      "selectedElementIds": [
+        "F"
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "F"
+      ],
+      "handle": "e",
+      "pointer": [
+        400,
+        150
+      ]
+    },
+    {
+      "op": "resizeFrameMembership",
+      "selectedElementIds": [
+        "F"
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "I1"
+      ],
+      "dx": 0,
+      "dy": 400
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "I1"
+      ],
+      "editingGroupId": "inner",
+      "pointer": [
+        70,
+        470
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "I2"
+      ],
+      "dx": 0,
+      "dy": 400
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "I2"
+      ],
+      "editingGroupId": "outer",
+      "pointer": [
+        140,
+        470
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "I1"
+      ],
+      "dx": 0,
+      "dy": -350
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "I1"
+      ],
+      "pointer": [
+        70,
+        120
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "F"
+      ],
+      "handle": "e",
+      "pointer": [
+        290,
+        150
+      ]
+    },
+    {
+      "op": "resizeFrameMembership",
+      "selectedElementIds": [
+        "F"
+      ]
+    },
+    {
+      "op": "ungroup",
+      "selectedElementIds": [
+        "K1"
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "M1",
+        "M2"
+      ],
+      "dx": 0,
+      "dy": 500
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "M1"
+      ],
+      "pointer": [
+        70,
+        640
+      ]
+    }
+  ]
+}

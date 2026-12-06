@@ -5,10 +5,11 @@
 //! Upstream caches the decomposition per element object and version; we
 //! compute on demand.
 
-use super::bounds::get_diamond_points;
+use super::binding::{get_binding_gap, max_binding_distance_simple};
+use super::bounds::{element_center_point, get_diamond_points};
 use super::math::{
-    curve, curve_catmull_rom_cubic_approx_points, curve_offset_points, line_segment,
-    point_distance, Curve, LineSegment, Point,
+    bezier_equation, clamp, curve, curve_catmull_rom_cubic_approx_points, curve_offset_points,
+    line_segment, point_distance, point_rotate_rads, Curve, LineSegment, Point,
 };
 use super::shape::generate_linear_collision_shape;
 use super::type_checks::{is_elbow_arrow, ElementsMap};
@@ -37,8 +38,8 @@ pub enum LinearPathSegment {
 }
 
 /// `deconstructLinearOrFreeDrawElement(element, elementsMap)` (`utils.ts`):
-/// the **rotated** segments and curves of a line, arrow (or, not ported,
-/// freedraw) outline, in scene coordinates.
+/// the **rotated** segments and curves of a line, arrow or freedraw
+/// outline, in scene coordinates.
 pub fn deconstruct_linear_or_free_draw_element(
     element: &Element,
     elements_map: ElementsMap<'_>,
@@ -304,4 +305,132 @@ pub fn get_corner_radius(x: f64, element: &Element) -> f64 {
         return fixed_radius_size;
     }
     0.0
+}
+
+/// `getAllMidpoints(element, elementsMap)` (`utils.ts`): the midpoints of
+/// the element's sides (a diamond's corners), rotated, as
+/// `[right, bottom, left, top]`.
+pub fn get_all_midpoints(element: &Element, elements_map: ElementsMap<'_>) -> [Point; 4] {
+    let center = element_center_point(element, elements_map, 0.0, 0.0);
+
+    if matches!(element.data, ElementData::Diamond) {
+        return get_diamond_base_corners(element)
+            .map(|c| point_rotate_rads(bezier_equation(&c, 0.5), center, element.angle));
+    }
+
+    [
+        [element.width, element.height / 2.0],
+        [element.width / 2.0, element.height],
+        [0.0, element.height / 2.0],
+        [element.width / 2.0, 0.0],
+    ]
+    .map(|[x, y]| point_rotate_rads([element.x + x, element.y + y], center, element.angle))
+}
+
+/// The midpoint an elbow arrow end snaps to, and whether it lies on the
+/// element's axes (see [`get_elbow_arrow_snap_mid_point`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElbowArrowSnap {
+    pub point: Point,
+    pub on_axis: bool,
+}
+
+/// `getSnappedMidpointForElbowArrow(element, point, elementsMap, center,
+/// horizontalThreshold, verticalThreshold)` (`utils.ts`).
+fn get_snapped_midpoint_for_elbow_arrow(
+    element: &Element,
+    point: Point,
+    elements_map: ElementsMap<'_>,
+    center: Point,
+    horizontal_threshold: f64,
+    vertical_threshold: f64,
+) -> Option<ElbowArrowSnap> {
+    let (x, y, width, height, angle) = (
+        element.x,
+        element.y,
+        element.width,
+        element.height,
+        element.angle,
+    );
+    let non_rotated = point_rotate_rads(point, center, -angle);
+
+    let binding_gap = get_binding_gap(element);
+
+    if point_distance(center, non_rotated) < binding_gap {
+        return None;
+    }
+
+    let [right, bottom, left, top] = get_all_midpoints(element, elements_map);
+    let on_axis = |point| {
+        Some(ElbowArrowSnap {
+            point,
+            on_axis: true,
+        })
+    };
+
+    if non_rotated[0] <= x + width / 2.0
+        && non_rotated[1] > center[1] - vertical_threshold
+        && non_rotated[1] < center[1] + vertical_threshold
+    {
+        return on_axis(left);
+    } else if non_rotated[1] <= y + height / 2.0
+        && non_rotated[0] > center[0] - horizontal_threshold
+        && non_rotated[0] < center[0] + horizontal_threshold
+    {
+        return on_axis(top);
+    } else if non_rotated[0] >= x + width / 2.0
+        && non_rotated[1] > center[1] - vertical_threshold
+        && non_rotated[1] < center[1] + vertical_threshold
+    {
+        return on_axis(right);
+    } else if non_rotated[1] >= y + height / 2.0
+        && non_rotated[0] > center[0] - horizontal_threshold
+        && non_rotated[0] < center[0] + horizontal_threshold
+    {
+        return on_axis(bottom);
+    } else if matches!(element.data, ElementData::Diamond) {
+        // Elbow arrows can also snap to the midpoints of a diamond's edges
+        let threshold = jsmath::max(horizontal_threshold, vertical_threshold);
+        let edge_midpoints = [
+            // top-left, top-right, bottom-left, bottom-right
+            [x + width / 4.0, y + height / 4.0, -1.0, -1.0],
+            [x + (3.0 * width) / 4.0, y + height / 4.0, 1.0, -1.0],
+            [x + width / 4.0, y + (3.0 * height) / 4.0, -1.0, 1.0],
+            [x + (3.0 * width) / 4.0, y + (3.0 * height) / 4.0, 1.0, 1.0],
+        ];
+        for [edge_x, edge_y, dir_x, dir_y] in edge_midpoints {
+            // the snap zone sits a binding gap outside the edge
+            let zone_center = [edge_x + dir_x * binding_gap, edge_y + dir_y * binding_gap];
+            if point_distance(zone_center, non_rotated) < threshold {
+                return Some(ElbowArrowSnap {
+                    point: point_rotate_rads([edge_x, edge_y], center, angle),
+                    on_axis: false,
+                });
+            }
+        }
+    }
+
+    None
+}
+
+/// `getElbowArrowSnapMidPoint(point, element, elementsMap, zoom)`
+/// (`utils.ts`): the side midpoint an elbow arrow end at `point` snaps to.
+/// `zoom` is `zoom.value`.
+pub fn get_elbow_arrow_snap_mid_point(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+    zoom: Option<f64>,
+) -> Option<ElbowArrowSnap> {
+    const TOLERANCE: f64 = 0.05;
+    let max_distance = max_binding_distance_simple(zoom) + element.stroke_width / 2.0;
+
+    get_snapped_midpoint_for_elbow_arrow(
+        element,
+        point,
+        elements_map,
+        element_center_point(element, elements_map, 0.0, 0.0),
+        clamp(TOLERANCE * element.width, 5.0, max_distance),
+        clamp(TOLERANCE * element.height, 5.0, max_distance),
+    )
 }

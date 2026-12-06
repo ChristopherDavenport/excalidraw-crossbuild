@@ -193,11 +193,9 @@ pub fn action_group(
 /// `actionUngroup.perform` (Ctrl/Cmd+Shift+G), then the app's commit:
 /// removes the selected groups from their members; frames that held
 /// selected elements have their membership re-evaluated
-/// (`replaceAllElementsInFrame`, which takes the children out of the frame
-/// and puts them back, reordering them below the frame).
-///
-/// DEVIATION: the re-evaluation keeps the current children instead of
-/// testing geometry, see [`get_elements_in_resizing_frame`].
+/// (`replaceAllElementsInFrame` with [`get_elements_in_resizing_frame`],
+/// which takes the children out of the frame and puts back those its
+/// geometry holds, reordering them below the frame).
 pub fn action_ungroup(
     elements: &mut Vec<Element>,
     state: &ElementsState,

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::f64::consts::PI;
 
 use crate::env::Env;
+use crate::geometry::binding::get_arrow_local_fixed_points;
 use crate::geometry::math::{normalize_radians, point_rotate_rads, Point};
 use crate::geometry::type_checks::{
     get_bound_text_element, get_bound_text_element_id, is_arrow_element, is_elbow_arrow,
@@ -18,6 +19,7 @@ use crate::mutate::mutate_element;
 use crate::text::{compute_bound_text_position, TextMeasurer};
 
 use super::js::atan2;
+use super::update::{mutate_in_scene, Updates};
 
 /// `SHIFT_LOCKING_ANGLE` (`common/src/constants.ts`): the step of a
 /// rotation with Shift held.
@@ -98,10 +100,8 @@ pub fn rotate_single_element(
 /// pointerY, shouldRotateWithDiscreteAngle, centerX, centerY)`
 /// (`resizeElements.ts`): turns the selection about `center` (the center of
 /// its bounds at pointer down). Arrows bound to elements outside the
-/// selection are unbound at that end.
-///
-/// TODO(elbow): upstream re-routes selected elbow arrows (through their
-/// fixed points) instead of turning them; they are left as they are here.
+/// selection are unbound at that end. Elbow arrows are not turned but routed
+/// again between their (turned) bound ends.
 #[allow(clippy::too_many_arguments)]
 pub fn rotate_multiple_elements(
     elements: &mut [Element],
@@ -130,10 +130,6 @@ pub fn rotate_multiple_elements(
         if is_frame_like_element(element) {
             continue;
         }
-        if is_elbow_arrow(element) {
-            // TODO(elbow): `points: getArrowLocalFixedPoints(element)`, re-routed
-            continue;
-        }
         let [x1, y1, x2, y2, _, _] = get_element_absolute_coords(element, map, false);
         let cx = (x1 + x2) / 2.0;
         let cy = (y1 + y2) / 2.0;
@@ -149,11 +145,17 @@ pub fn rotate_multiple_elements(
         let x = element.x + (rotated_cx - cx);
         let y = element.y + (rotated_cy - cy);
         let angle = normalize_radians(center_angle + orig_angle);
-        mutate_element(&mut elements[ei], env, |e| {
-            e.x = x;
-            e.y = y;
-            e.angle = angle;
-        });
+        if is_elbow_arrow(element) {
+            // Needed to re-route the arrow
+            let points = get_arrow_local_fixed_points(element, map);
+            mutate_in_scene(elements, ei, env, &Updates::new().points("points", &points));
+        } else {
+            mutate_element(&mut elements[ei], env, |e| {
+                e.x = x;
+                e.y = y;
+                e.angle = angle;
+            });
+        }
 
         update_bound_elements(elements, id, Some(&rotated), m, env);
 

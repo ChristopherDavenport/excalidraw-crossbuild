@@ -18,7 +18,7 @@ use excalidraw_core::geometry::{
     drag_selected_elements, get_selected_element_ids, update_bound_elements,
 };
 use excalidraw_core::model::{Element, JsonMap};
-use excalidraw_core::mutate::{bump_version, mutate_element_json};
+use excalidraw_core::mutate::{bump_version, scene_mutate_element};
 use excalidraw_core::reconcile::{bump_element_versions, reconcile_elements, LocalInProgress};
 use excalidraw_core::restore::{restore_app_state, restore_elements, RestoreOptions};
 use excalidraw_core::text::{
@@ -106,8 +106,14 @@ fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
         "mutate" => (|| {
             let id = op["id"].as_str().ok_or("id")?;
             let updates = op["updates"].as_object().ok_or("updates")?;
-            let el = find(&mut state.elements, id)?;
-            mutate_element_json(el, &mut state.env, updates).map_err(|e| e.to_string())?;
+            // mutateElement(element, getNonDeletedElements(elements).elementsMap, updates)
+            let index = state
+                .elements
+                .iter()
+                .position(|e| e.id == id)
+                .ok_or_else(|| format!("no element {id}"))?;
+            scene_mutate_element(&mut state.elements, index, &mut state.env, updates)
+                .map_err(|e| e.to_string())?;
             Ok(())
         })(),
         "bumpVersion" => (|| {
@@ -248,8 +254,12 @@ fn run_op(state: &mut State, op: &JsonMap) -> Outcome {
         })(),
         "transform" | "changeProperty" | "updateText" | "bindText" | "unbindText" | "bindArrow"
         | "bindArrowEnd" | "unbindArrow" => transform_ops::run(state, op),
-        "newElement" | "insertElements" | "paste" | "deleteSelected" | "duplicateSelection"
-        | "zindex" | "group" | "ungroup" => actions_ops::run(state, op),
+        "newElement" | "insertElements" | "paste" | "copyPaste" | "deleteSelected"
+        | "duplicateSelection" | "zindex" | "group" | "ungroup" => actions_ops::run(state, op),
+        "dropSelection"
+        | "resizeFrameMembership"
+        | "newFrameMembership"
+        | "updateFrameMembership" => frames_ops::run(state, op),
         other => return Outcome::Unsupported(other.to_owned()),
     };
     match res {
@@ -351,6 +361,24 @@ fn run_case(name: &str, case: &Value, expected: &Value, tally: &mut Tally) {
     for (i, (op, step)) in ops.iter().zip(&steps).enumerate() {
         let op = op.as_object().expect("op object");
         let op_name = op["op"].as_str().unwrap_or("?");
+        // render ops (render-*.json): compare the exported SVG
+        if op_name == "exportToSvg" {
+            let files = case["input"]
+                .get("files")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            match render_golden::check_export_to_svg(&mut state, &files, op, step) {
+                Ok(()) => tally.steps_ok += 1,
+                Err(e) => {
+                    tally.steps_failed += 1;
+                    tally
+                        .failures
+                        .push(format!("{name} step {i} ({op_name}): {e}"));
+                }
+            }
+            continue;
+        }
         let Some(exp_elements) = step.get("elements").and_then(Value::as_array) else {
             // upstream threw; we don't replay error steps yet
             tally.steps_unsupported += 1;
@@ -690,11 +718,13 @@ mod actions_ops {
         insert_elements_at_index, insert_new_element, paste_elements, PasteOptions,
     };
     use excalidraw_core::actions::new_element::new_element_from_json;
+    use excalidraw_core::actions::selection::{get_selected_elements, SelectedElementsOpts};
     use excalidraw_core::actions::{
         action_bring_forward, action_bring_to_front, action_delete_selected,
         action_duplicate_selection, action_group, action_send_backward, action_send_to_back,
         action_ungroup, select_groups_for_selected_elements, ElementsState,
     };
+    use excalidraw_core::scene::clipboard_json;
     use excalidraw_core::text::measurements::TestMeasurer;
 
     use super::{decode_all, str_list, State};
@@ -725,8 +755,25 @@ mod actions_ops {
         op: &serde_json::Map<String, Value>,
     ) -> Result<(), String> {
         let m = TestMeasurer::new();
-        let env = &mut state.env;
         let name = op["op"].as_str().unwrap_or("");
+        // "copyPaste": actionCopy's selection, then serializeAsClipboardJSON
+        let copied: Option<Vec<Value>> = if name == "copyPaste" {
+            let selection = action_state(state, op)?;
+            let positions = get_selected_elements(
+                &state.elements,
+                &selection.selected_element_ids,
+                SelectedElementsOpts {
+                    include_bound_text_element: true,
+                    include_elements_in_frames: true,
+                },
+            );
+            let json = clipboard_json(&state.elements, &Default::default(), &positions);
+            let v: Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            Some(v["elements"].as_array().cloned().unwrap_or_default())
+        } else {
+            None
+        };
+        let env = &mut state.env;
         match name {
             "newElement" => {
                 let type_name = op["type"].as_str().ok_or("type")?;
@@ -741,8 +788,11 @@ mod actions_ops {
                 insert_elements_at_index(&mut state.elements, elements, index, env)
                     .map_err(|e| e.to_string())
             }
-            "paste" => {
-                let pasted = op["elements"].as_array().ok_or("elements")?;
+            "copyPaste" | "paste" => {
+                let pasted = match &copied {
+                    Some(copied) => copied,
+                    None => op["elements"].as_array().ok_or("elements")?,
+                };
                 let opts = PasteOptions {
                     grid_size: op.get("gridSize").and_then(Value::as_f64),
                     retain_seed: op
@@ -796,5 +846,200 @@ mod actions_ops {
                 res.map_err(|e| e.to_string())
             }
         }
+    }
+}
+
+/// Frames ops (frame membership by geometry): see "Frames ops" in
+/// golden/README.md.
+mod frames_ops {
+    use serde_json::Value;
+
+    use excalidraw_core::actions::frame::{
+        add_elements_in_new_frame, update_frame_membership_after_drag,
+        update_frame_membership_after_resize, update_frame_membership_of_selected_elements,
+    };
+    use excalidraw_core::actions::{select_groups_for_selected_elements, ElementsState};
+    use excalidraw_core::geometry::frame::{FrameMembershipState, HitTestContext};
+
+    use super::{str_list, State};
+
+    /// The harness's `actionsAppState`: the selection extended to groups.
+    fn action_state(
+        state: &State,
+        op: &serde_json::Map<String, Value>,
+    ) -> Result<ElementsState, String> {
+        let selected = match op.get("selectedElementIds") {
+            Some(v) => str_list(v)?,
+            None => Vec::new(),
+        };
+        let base = ElementsState {
+            selected_element_ids: selected.into_iter().collect(),
+            selected_group_ids: Default::default(),
+            editing_group_id: op
+                .get("editingGroupId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        };
+        Ok(select_groups_for_selected_elements(&base, &state.elements))
+    }
+
+    pub(super) fn run(
+        state: &mut State,
+        op: &serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        match op["op"].as_str().unwrap_or("") {
+            "dropSelection" => {
+                let selection = action_state(state, op)?;
+                let pointer = op["pointer"].as_array().ok_or("pointer")?;
+                let x = pointer.first().and_then(Value::as_f64).ok_or("pointer")?;
+                let y = pointer.get(1).and_then(Value::as_f64).ok_or("pointer")?;
+                update_frame_membership_after_drag(
+                    &mut state.elements,
+                    &selection,
+                    [x, y],
+                    &HitTestContext::default(),
+                    &mut state.env,
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+            }
+            "resizeFrameMembership" => {
+                let selection = action_state(state, op)?;
+                update_frame_membership_after_resize(
+                    &mut state.elements,
+                    &selection,
+                    &mut state.env,
+                )
+                .map_err(|e| e.to_string())
+            }
+            "newFrameMembership" => {
+                let frame_id = op["frameId"].as_str().ok_or("frameId")?;
+                add_elements_in_new_frame(&mut state.elements, frame_id, &mut state.env)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            }
+            "updateFrameMembership" => {
+                let membership = FrameMembershipState {
+                    selected_element_ids: match op.get("selectedElementIds") {
+                        Some(v) => str_list(v)?.into_iter().collect(),
+                        None => Default::default(),
+                    },
+                    selected_elements_are_being_dragged: op
+                        .get("dragging")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    frame_to_highlight: op
+                        .get("frameToHighlightId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    editing_group_id: op
+                        .get("editingGroupId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                };
+                update_frame_membership_of_selected_elements(
+                    &mut state.elements,
+                    &membership,
+                    &mut state.env,
+                );
+                Ok(())
+            }
+            other => Err(format!("unknown frames op {other}")),
+        }
+    }
+}
+
+/// The `exportToSvg` render op (see "Render ops" in golden/README.md).
+mod render_golden {
+    use super::State;
+    use excalidraw_core::embed::decode_svg_base64_payload;
+    use excalidraw_core::model::{Element, JsonMap};
+    use excalidraw_core::render::{export_to_svg, ExportConfig};
+    use excalidraw_core::text::measurements::TestMeasurer;
+    use serde_json::Value;
+
+    /// `window.location.origin` in the harness' jsdom, the embedded scene's
+    /// `source`.
+    const HARNESS_ORIGIN: &str = "http://localhost:3000";
+
+    /// The SVG with its `<metadata>` contents removed, and the scene
+    /// embedded there (decoded) if any. Our zlib output differs from pako's
+    /// byte for byte, so embedded scenes are compared decoded.
+    fn split_metadata(svg: &str) -> Result<(String, Option<Value>), String> {
+        let (Some(start), Some(end)) = (svg.find("<metadata>"), svg.find("</metadata>")) else {
+            return Ok((svg.to_owned(), None));
+        };
+        let inner = &svg[start + "<metadata>".len()..end];
+        let rest = format!("{}{}", &svg[..start + "<metadata>".len()], &svg[end..]);
+        if inner.is_empty() {
+            return Ok((rest, None));
+        }
+        let json = decode_svg_base64_payload(inner).map_err(|e| e.to_string())?;
+        let scene = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        Ok((rest, Some(scene)))
+    }
+
+    pub fn check_export_to_svg(
+        state: &mut State,
+        files: &JsonMap,
+        op: &JsonMap,
+        step: &Value,
+    ) -> Result<(), String> {
+        let expected = step
+            .get("svg")
+            .and_then(Value::as_str)
+            .ok_or("upstream threw")?;
+        let mut config = ExportConfig {
+            test_data_ids: true,
+            source: Some(HARNESS_ORIGIN.into()),
+            now_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0.0, |d| d.as_millis() as f64),
+            ..ExportConfig::default()
+        };
+        if let Some(c) = op.get("config").and_then(Value::as_object) {
+            config.apply_json(c);
+        }
+        if let Some(id) = op.get("exportingFrameId").and_then(Value::as_str) {
+            config.exporting_frame = state.elements.iter().find(|e| e.id == id).cloned();
+        }
+        let elements: Vec<Value> = state.elements.iter().map(Element::to_json).collect();
+        let got = export_to_svg(
+            &elements,
+            &state.app_state,
+            files,
+            &config,
+            &TestMeasurer::new(),
+            &mut state.env,
+        )
+        .to_svg_string();
+
+        let (got_svg, got_scene) = split_metadata(&got)?;
+        let (exp_svg, exp_scene) = split_metadata(expected)?;
+        if got_svg != exp_svg {
+            let at = got_svg
+                .bytes()
+                .zip(exp_svg.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(got_svg.len().min(exp_svg.len()));
+            let from = at.saturating_sub(120);
+            return Err(format!(
+                "svg differs at byte {at}:\n    got: …{}…\n    exp: …{}…",
+                got_svg
+                    .get(from..(at + 200).min(got_svg.len()))
+                    .unwrap_or(""),
+                exp_svg
+                    .get(from..(at + 200).min(exp_svg.len()))
+                    .unwrap_or(""),
+            ));
+        }
+        if got_scene != exp_scene {
+            return Err(format!(
+                "embedded scene differs:\n    got: {}\n    exp: {}",
+                got_scene.map(|v| v.to_string()).unwrap_or_default(),
+                exp_scene.map(|v| v.to_string()).unwrap_or_default()
+            ));
+        }
+        Ok(())
     }
 }

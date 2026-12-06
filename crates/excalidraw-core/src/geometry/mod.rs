@@ -10,9 +10,14 @@
 //! | [`distance`] | `packages/element/src/distance.ts` |
 //! | [`collision`] | `packages/element/src/collision.ts` (hit tests, outline intersections) |
 //! | [`heading`] | `packages/element/src/heading.ts` (axis directions) |
+//! | [`elbow_arrow`] | `packages/element/src/elbowArrow.ts` (elbow-arrow routing) |
 //! | [`linear_element_editor`] | static helpers of `LinearElementEditor` (`linearElementEditor.ts`) |
 //! | [`binding`] | `packages/element/src/binding.ts` (keeping bound arrows attached) |
 //! | [`drag_elements`] | `dragSelectedElements` (`packages/element/src/dragElements.ts`) |
+//! | [`frame`] | geometric frame membership of `packages/element/src/frame.ts`, `elementsOverlappingBBox` / `getElementLineSegments` (`bounds.ts`), `App.getTopLayerFrameAtSceneCoords` and its hit tests |
+//! | [`freedraw`] | freedraw stroke outline, fill and collision shape (`shape.ts`) |
+//! | [`perfect_freehand`] | the `perfect-freehand` package (variable-width stroke outlines) |
+//! | [`laser_pointer`] | `@excalidraw/laser-pointer` (constant-width stroke outlines) |
 //!
 //! Linear elements are measured on their rough (hand-drawn) curve, so their
 //! bounds depend on [`crate::rough`]. Upstream caches shapes and bounds per
@@ -21,18 +26,20 @@
 //! Lookups take an [`ElementsMap`] (upstream's `Map<id, element>`) over a
 //! slice of elements; mutating functions take the scene's elements as
 //! `&mut [Element]` and treat them as `scene.getNonDeletedElementsMap()`.
-//!
-//! Elbow-arrow routing (`elbowArrow.ts`) is not ported: functions that
-//! branch on elbow arrows upstream carry a `TODO(elbow)`.
 
 pub mod binding;
 pub mod bounds;
 pub mod collision;
 pub mod distance;
 pub mod drag_elements;
+pub mod elbow_arrow;
+pub mod frame;
+pub mod freedraw;
 pub mod heading;
+pub mod laser_pointer;
 pub mod linear_element_editor;
 pub mod math;
+pub mod perfect_freehand;
 pub mod shape;
 pub mod type_checks;
 pub mod utils;

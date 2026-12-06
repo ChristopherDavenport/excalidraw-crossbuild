@@ -14,6 +14,10 @@ use serde_json::Value;
 use super::element::normalize_sticky_note_stroke_color;
 use crate::env::Env;
 use crate::fractional_index::sync_moved_indices;
+use crate::geometry::elbow_arrow::{
+    update_elbow_arrow_points, validate_elbow_points_default, ElbowArrowPointsUpdates,
+};
+use crate::geometry::ElementsMap;
 use crate::model::{BoundElement, BoundElementType, Element, ElementData};
 use crate::rough::shape::is_transparent;
 use crate::text::element::{get_bound_text_element_id, refresh_text_dimensions};
@@ -375,15 +379,6 @@ fn repair_bound_text_element_order(elements: &mut Vec<Element>, env: &mut dyn En
     }
 }
 
-/// `validateElbowPoints` (`element/src/elbowArrow.ts`): every segment is
-/// (nearly) horizontal or vertical.
-fn validate_elbow_points(points: &[[f64; 2]]) -> bool {
-    const DEDUP_TRESHOLD: f64 = 1.0;
-    points.windows(2).all(|w| {
-        (w[1][0] - w[0][0]).abs() < DEDUP_TRESHOLD || (w[1][1] - w[0][1]).abs() < DEDUP_TRESHOLD
-    })
-}
-
 /// The final pass of `restoreElements`: temporary fixes for invalid and
 /// self-bound elbow arrows. Upstream replaces the elements by spread copies,
 /// without bumping their versions.
@@ -398,11 +393,18 @@ fn repair_elbow_arrows(elements: &mut [Element]) {
         }
         let linear = &arrow.linear;
         let bound = linear.start_binding.is_some() || linear.end_binding.is_some();
-        if !bound && !validate_elbow_points(&linear.points) {
-            // TODO(elbow): upstream re-routes the arrow with
-            // `updateElbowArrowPoints(element, elementsMap, {points: [[0, 0],
-            // last point]})`; elbow routing is not ported yet, so the arrow
-            // is kept as it is.
+        if !bound && !validate_elbow_points_default(&linear.points) {
+            let last = linear.points.last().copied().unwrap_or([0.0, 0.0]);
+            let update = update_elbow_arrow_points(
+                &elements[i],
+                ElementsMap::new(elements),
+                &ElbowArrowPointsUpdates {
+                    points: Some(vec![[0.0, 0.0], last]),
+                    ..Default::default()
+                },
+            );
+            // `{...element, ...update, index: element.index}`
+            update.assign_to(&mut elements[i]);
             continue;
         }
         let self_bound = match (&linear.start_binding, &linear.end_binding) {

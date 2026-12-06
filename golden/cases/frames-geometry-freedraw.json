@@ -1,0 +1,797 @@
+{
+  "description": "freedraw elements and frames: pasting onto freedraw elements above a frame (freedraw hit tests: a filled loop's fill polygon, the ink of a variable-width stroke, a rotated constant-width stroke, points within their bounds but off the ink) decides whether the paste joins the frame; a new frame takes strokes inside it; dragging a constant-width stroke in and strokes out",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "F",
+        "type": "frame",
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 300,
+        "angle": 0,
+        "strokeColor": "#bbb",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 2007,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "name": null
+      },
+      {
+        "id": "FD1",
+        "type": "freedraw",
+        "x": 50,
+        "y": 50,
+        "width": 70,
+        "height": 23,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": "F",
+        "roundness": null,
+        "index": null,
+        "seed": 2014,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            5
+          ],
+          [
+            20,
+            12
+          ],
+          [
+            35,
+            15
+          ],
+          [
+            50,
+            10
+          ],
+          [
+            60,
+            0
+          ],
+          [
+            70,
+            -8
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true
+      },
+      {
+        "id": "FD2",
+        "type": "freedraw",
+        "x": 240.0,
+        "y": 200.0,
+        "width": 80.0,
+        "height": 80.0,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#b2f2bb",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": "F",
+        "roundness": null,
+        "index": null,
+        "seed": 2021,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            -3.045,
+            15.307
+          ],
+          [
+            -11.716,
+            28.284
+          ],
+          [
+            -24.693,
+            36.955
+          ],
+          [
+            -40.0,
+            40.0
+          ],
+          [
+            -55.307,
+            36.955
+          ],
+          [
+            -68.284,
+            28.284
+          ],
+          [
+            -76.955,
+            15.307
+          ],
+          [
+            -80.0,
+            0.0
+          ],
+          [
+            -76.955,
+            -15.307
+          ],
+          [
+            -68.284,
+            -28.284
+          ],
+          [
+            -55.307,
+            -36.955
+          ],
+          [
+            -40.0,
+            -40.0
+          ],
+          [
+            -24.693,
+            -36.955
+          ],
+          [
+            -11.716,
+            -28.284
+          ],
+          [
+            -3.045,
+            -15.307
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true
+      },
+      {
+        "id": "FD3",
+        "type": "freedraw",
+        "x": 500,
+        "y": 100,
+        "width": 60,
+        "height": 30,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 2028,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            15,
+            10
+          ],
+          [
+            30,
+            25
+          ],
+          [
+            45,
+            30
+          ],
+          [
+            60,
+            28
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true,
+        "strokeOptions": {
+          "variability": "constant",
+          "streamline": 0.5
+        }
+      },
+      {
+        "id": "Cover",
+        "type": "freedraw",
+        "x": 150.0,
+        "y": 160.0,
+        "width": 60.0,
+        "height": 60.0,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "#ffec99",
+        "fillStyle": "solid",
+        "strokeWidth": 1,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 2035,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            -4.019,
+            15.0
+          ],
+          [
+            -15.0,
+            25.981
+          ],
+          [
+            -30.0,
+            30.0
+          ],
+          [
+            -45.0,
+            25.981
+          ],
+          [
+            -55.981,
+            15.0
+          ],
+          [
+            -60.0,
+            0.0
+          ],
+          [
+            -55.981,
+            -15.0
+          ],
+          [
+            -45.0,
+            -25.981
+          ],
+          [
+            -30.0,
+            -30.0
+          ],
+          [
+            -15.0,
+            -25.981
+          ],
+          [
+            -4.019,
+            -15.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true
+      },
+      {
+        "id": "Stroke",
+        "type": "freedraw",
+        "x": 20,
+        "y": 250,
+        "width": 100,
+        "height": 2,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 2042,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            20,
+            1
+          ],
+          [
+            40,
+            0
+          ],
+          [
+            60,
+            -1
+          ],
+          [
+            80,
+            0
+          ],
+          [
+            100,
+            1
+          ]
+        ],
+        "pressures": [
+          0.5,
+          0.6,
+          0.7,
+          0.6,
+          0.5,
+          0.4
+        ],
+        "simulatePressure": false
+      },
+      {
+        "id": "Thin",
+        "type": "freedraw",
+        "x": 200,
+        "y": 40,
+        "width": 60,
+        "height": 60,
+        "angle": 0.6,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 1,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 2049,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            20,
+            20
+          ],
+          [
+            40,
+            40
+          ],
+          [
+            60,
+            60
+          ]
+        ],
+        "pressures": [],
+        "simulatePressure": true,
+        "strokeOptions": {
+          "variability": "constant",
+          "streamline": 0.5
+        }
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "paste",
+      "x": 120,
+      "y": 160,
+      "elements": [
+        {
+          "id": "p1",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2056,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "paste",
+      "x": 70,
+      "y": 250,
+      "elements": [
+        {
+          "id": "p2",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2063,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "paste",
+      "x": 70,
+      "y": 262,
+      "elements": [
+        {
+          "id": "p3",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2070,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "paste",
+      "x": 226,
+      "y": 74,
+      "elements": [
+        {
+          "id": "p4",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2077,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "paste",
+      "x": 240,
+      "y": 50,
+      "elements": [
+        {
+          "id": "p5",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2084,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "paste",
+      "x": 200,
+      "y": 270,
+      "elements": [
+        {
+          "id": "p6",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2091,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "paste",
+      "x": 210,
+      "y": 205,
+      "elements": [
+        {
+          "id": "p7",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#1e1e1e",
+          "backgroundColor": "transparent",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [],
+          "frameId": null,
+          "roundness": null,
+          "index": null,
+          "seed": 2098,
+          "version": 1,
+          "versionNonce": 0,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1,
+          "created": null,
+          "link": null,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "op": "newFrameMembership",
+      "frameId": "F"
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "FD3"
+      ],
+      "dx": -400,
+      "dy": 0
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "FD3"
+      ],
+      "pointer": [
+        120,
+        115
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "FD1"
+      ],
+      "dx": 220,
+      "dy": 0
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "FD1"
+      ],
+      "pointer": [
+        290,
+        60
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "FD1"
+      ],
+      "dx": 100,
+      "dy": 0
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "FD1"
+      ],
+      "pointer": [
+        390,
+        60
+      ]
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "FD2"
+      ],
+      "dx": 0,
+      "dy": 90
+    },
+    {
+      "op": "dropSelection",
+      "selectedElementIds": [
+        "FD2"
+      ],
+      "pointer": [
+        200,
+        290
+      ]
+    }
+  ]
+}

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::env::Env;
 use crate::json::number;
 use crate::model::{Binding, BoundElement, Element, JsonMap, Point};
-use crate::mutate::{bump_version, mutate_element_json};
+use crate::mutate::{bump_version, mutate_element_json, scene_mutate_element};
 
 /// An upstream `ElementUpdate`: JSON property name → value. Keys that
 /// upstream would set to `undefined` are simply left out.
@@ -110,11 +110,28 @@ pub(crate) fn bound_elements_json(list: &[BoundElement]) -> Value {
     )
 }
 
-/// `mutateElement(element, elementsMap, updates)` / `scene.mutateElement`
-/// (`mutateElement.ts`): applies `updates` in place with upstream's change
-/// detection, bumping the version if anything changed.
+/// `scene.mutateElement(element, updates)` (`mutateElement.ts`) on
+/// `elements[index]`: [`mutate`], routing elbow arrows (when the update has
+/// `points` or `fixedSegments`, or is empty) among the scene's non-deleted
+/// elements.
+pub fn mutate_in_scene(
+    elements: &mut [Element],
+    index: usize,
+    env: &mut dyn Env,
+    updates: &Updates,
+) -> bool {
+    if updates.is_empty() && !elements[index].is_elbow_arrow() {
+        return false;
+    }
+    scene_mutate_element(elements, index, env, &updates.0).unwrap_or(false)
+}
+
+/// `mutateElement(element, elementsMap, updates)` (`mutateElement.ts`):
+/// applies `updates` in place with upstream's change detection, bumping the
+/// version if anything changed.
 ///
-/// TODO(elbow): upstream re-routes elbow arrows here when their points change.
+/// Elbow arrows are only normalized here, as with an empty `elementsMap`;
+/// use [`mutate_in_scene`] to route them.
 pub fn mutate(element: &mut Element, env: &mut dyn Env, updates: &Updates) -> bool {
     if updates.is_empty() {
         return false;

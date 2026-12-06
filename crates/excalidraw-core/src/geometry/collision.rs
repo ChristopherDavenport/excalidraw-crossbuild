@@ -1,5 +1,5 @@
 //! Hit testing and outline intersection. Port of the parts of
-//! `packages/element/src/collision.ts` binding needs.
+//! `packages/element/src/collision.ts` binding and frames need.
 //!
 //! Upstream memoizes the last `hitElementItself` result; we don't (the
 //! result is the same).
@@ -8,17 +8,18 @@ use super::bounds::{
     do_bounds_intersect, element_center_point, get_center_for_bounds, get_element_bounds, Bounds,
 };
 use super::distance::distance_to_element;
+use super::freedraw::{get_freedraw_fill_polygon, get_freedraw_max_stroke_radius};
 use super::linear_element_editor as lee;
 use super::math::{
     curve_intersect_line_segment, ellipse, ellipse_segment_intercept_points,
     is_point_within_bounds, line_segment, line_segment_intersection_points, point_from_vector,
-    point_rotate_rads, points_equal_default, vector_from_point_with, vector_normalize,
-    vector_scale, Curve, LineSegment, Point,
+    point_rotate_rads, points_equal_default, polygon_includes_point, vector_from_point_with,
+    vector_normalize, vector_scale, Curve, LineSegment, Point,
 };
 use super::type_checks::{
-    get_container_element, has_background, has_bound_text_element, is_arrow_element,
-    is_free_draw_element, is_iframe_like_element, is_image_element, is_linear_element,
-    is_text_element, ElementsMap,
+    get_bound_text_element, get_container_element, has_background, has_bound_text_element,
+    is_arrow_element, is_free_draw_element, is_iframe_like_element, is_image_element,
+    is_linear_element, is_text_element, ElementsMap,
 };
 use super::utils::{
     deconstruct_diamond_element, deconstruct_linear_or_free_draw_element,
@@ -73,9 +74,6 @@ pub struct HitTestArgs<'a> {
 /// `hitElementItself(args)` (`collision.ts`): whether `point` hits the
 /// element: its outline within `threshold`, or its inside if it is
 /// filled (or `override_should_test_inside`), or the frame's name.
-///
-/// DEVIATION: freedraw bounds are not widened by the stroke radius
-/// (`getFreedrawMaxStrokeRadius` is not ported).
 pub fn hit_element_itself(args: HitTestArgs<'_>) -> bool {
     let HitTestArgs {
         point,
@@ -96,7 +94,17 @@ pub fn hit_element_itself(args: HitTestArgs<'_>) -> bool {
 
     // Hit test against the extended, rotated bounding box of the element first
     let bounds = get_element_bounds(element, elements_map, true);
-    let hit_bounds = is_point_in_rotated_bounds(point, bounds, element.angle, threshold);
+    let hit_bounds = is_point_in_rotated_bounds(
+        point,
+        bounds,
+        element.angle,
+        // Freedraw bounds follow the centerline points, but the ink extends past them
+        if is_free_draw_element(element) {
+            threshold + get_freedraw_max_stroke_radius(element)
+        } else {
+            threshold
+        },
+    );
     if !hit_bounds && !hit_frame_name {
         return false;
     }
@@ -158,6 +166,20 @@ pub fn hit_element_bounding_box(
 ) -> bool {
     let bounds = get_element_bounds(element, elements_map, true);
     is_point_in_rotated_bounds(point, bounds, element.angle, tolerance)
+}
+
+/// `hitElementBoundText(point, element, elementsMap)` (`collision.ts`):
+/// whether `point` is inside the element's bound text.
+pub fn hit_element_bound_text(
+    point: Point,
+    element: &Element,
+    elements_map: ElementsMap<'_>,
+) -> bool {
+    let Some(candidate) = get_bound_text_element(element, elements_map) else {
+        return false;
+    };
+    let bound_text_element = get_text_element_with_accurate_position(candidate, elements_map);
+    is_point_in_element(point, &bound_text_element, elements_map)
 }
 
 /// `intersectElementWithLineSegment(element, elementsMap, line, offset,
@@ -417,9 +439,8 @@ fn is_point_on_element_outline(
 }
 
 /// `isPointInElement(point, element, elementsMap)` (`collision.ts`):
-/// strictly inside the element's outline (odd number of crossings).
-///
-/// Not ported: freedraw elements (their fill polygon); returns `false`.
+/// strictly inside the element's outline (odd number of crossings); for a
+/// closed freedraw stroke, inside its fill.
 pub fn is_point_in_element(point: Point, element: &Element, elements_map: ElementsMap<'_>) -> bool {
     if (is_linear_element(element) || is_free_draw_element(element))
         && !is_path_a_loop(element.points().unwrap_or(&[]), 1.0)
@@ -428,8 +449,18 @@ pub fn is_point_in_element(point: Point, element: &Element, elements_map: Elemen
         return false;
     }
     if is_free_draw_element(element) {
-        // TODO: freedraw fill polygon (`getFreedrawFillPolygon`)
-        return false;
+        // Test before the rotated-bounds check below: the smoothed fill can
+        // bulge past the recorded points, and how much of it those bounds
+        // would clip depends on the angle. An asymmetric loop's rotated
+        // bounds center is also not its rotation pivot.
+        let [x1, y1, x2, y2] = get_element_bounds(element, elements_map, true);
+        let [px, py] = point_rotate_rads(point, [(x1 + x2) / 2.0, (y1 + y2) / 2.0], -element.angle);
+        // The fill follows the centerline rather than the stroke outline, and
+        // uses the same even-odd rule as RoughJS's filled curves.
+        return polygon_includes_point(
+            [px - element.x, py - element.y],
+            &get_freedraw_fill_polygon(element),
+        );
     }
 
     let [x1, y1, x2, y2] = get_element_bounds(element, elements_map, false);

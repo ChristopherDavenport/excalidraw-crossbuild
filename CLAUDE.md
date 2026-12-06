@@ -6,8 +6,10 @@ A Rust library for reading, normalizing, editing and writing Excalidraw scenes t
 
 - `crates/excalidraw-core`: the library. Module map in `src/lib.rs`.
   - Foundation: `model`, `json`, `env`, `mutate`, `scene`.
-  - Ported upstream modules: `fractional_index`, `reconcile`, `text/`, `rough/`, `geometry/`, `restore/`, `embed`, and the editing operations `actions/` and `transform/`.
-- `crates/excalidraw-ffi`: UniFFI bindings (`ExcalidrawDocument`). `scripts/gen-bindings.sh` generates Kotlin and Swift.
+  - Ported upstream modules: `fractional_index`, `reconcile`, `text/`, `rough/`, `geometry/` (including `elbow_arrow`, `frame`, `freedraw`), `restore/`, `embed`, `render/` (display list, SVG export), and the editing operations `actions/` and `transform/`.
+  - `obsidian`: the Obsidian plugin's `.excalidraw.md` format, implemented from the format only because the plugin is AGPL.
+- `crates/excalidraw-fonts`: bundled Excalidraw fonts and `FontMeasurer`, verified against real browsers (`tests/browser/`).
+- `crates/excalidraw-ffi`: UniFFI bindings (`ExcalidrawDocument`). `scripts/gen-bindings.sh` generates Kotlin and Swift; `scripts/build-{android,ios}.sh` package them.
 - `golden/`: harness that runs the official JS packages to produce expected outputs. Rust tests compare against them.
 - `docs/`: specification and research.
 
@@ -21,7 +23,7 @@ A Rust library for reading, normalizing, editing and writing Excalidraw scenes t
 - **Text widths come from a `TextMeasurer`.** Upstream's test mode measures a line as its UTF-16 length × 10px, and `text::TestMeasurer` reproduces that so golden tests can compare.
 - **The model is lossless.** Unknown JSON properties stay in `Element::extra`; unknown enum values become `Unknown(String)`. `Element::from_json` never rejects a malformed or missing known field: it substitutes a fallback and keeps the original in `Element::shadow`, written back until the field is edited, because upstream's restore passes junk through. Legacy data is migrated in `restore`.
 - **Tests:** port upstream's unit tests for the code you port, and add golden cases under `golden/cases/`. Regenerate one case with `golden/generate.sh <case>`.
-- **Unfinished work is marked:** `TODO(elbow)` for elbow-arrow routing, `DEVIATION:` for known differences from upstream, and `DUP(...)` for code duplicated until it can be deduplicated.
+- **Unfinished work is marked:** `DEVIATION:` for known differences from upstream, and `DUP(...)` for code duplicated until it can be deduplicated.
 
 ## Commands
 

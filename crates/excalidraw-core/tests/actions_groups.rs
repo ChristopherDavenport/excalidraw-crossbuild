@@ -2,8 +2,8 @@
 //! (`selectGroupsFromGivenElements`).
 //!
 //! Not ported: "does not repeatedly scan already selected groups during frame
-//! dragging" counts property reads inside `getElementsInResizingFrame`, whose
-//! geometric part is not ported (see `actions::frame`).
+//! dragging" counts property reads (a JS `Proxy`) inside
+//! `getElementsInResizingFrame`; there is nothing to count in Rust.
 
 use std::collections::BTreeMap;
 

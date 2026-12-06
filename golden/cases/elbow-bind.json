@@ -1,0 +1,167 @@
+{
+  "description": "bindBindingElement on an elbow arrow (calculateFixedPointForElbowArrowBinding) and routing it, as in elbowArrow.test.tsx 'can generate proper points for bound elbow arrow'; then duplicating it with and without its shapes",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "r1",
+        "type": "rectangle",
+        "x": -150,
+        "y": -150,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "r2",
+        "type": "rectangle",
+        "x": 50,
+        "y": 50,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "a",
+        "type": "arrow",
+        "x": -45,
+        "y": -100.1,
+        "width": 90,
+        "height": 200,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            90,
+            200
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": null,
+        "endIsSpecial": null
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "bindArrow",
+      "arrowId": "a",
+      "targetId": "r1",
+      "mode": "orbit",
+      "startOrEnd": "start"
+    },
+    {
+      "op": "bindArrow",
+      "arrowId": "a",
+      "targetId": "r2",
+      "mode": "orbit",
+      "startOrEnd": "end"
+    },
+    {
+      "op": "mutate",
+      "id": "a",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            90,
+            200
+          ]
+        ]
+      }
+    },
+    {
+      "op": "duplicateSelection",
+      "selectedElementIds": [
+        "r1",
+        "r2",
+        "a"
+      ]
+    },
+    {
+      "op": "duplicateSelection",
+      "selectedElementIds": [
+        "a"
+      ]
+    }
+  ]
+}

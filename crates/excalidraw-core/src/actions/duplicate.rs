@@ -12,9 +12,10 @@ use super::sort_elements::normalize_element_order;
 use super::ElementsState;
 use crate::env::Env;
 use crate::fractional_index::{sync_moved_indices, OrderKeyError};
+use crate::geometry::elbow_arrow::{update_elbow_arrow_points, ElbowArrowPointsUpdates};
 use crate::geometry::type_checks::{
     get_bound_text_element, get_container_element, has_bound_text_element, is_bound_to_container,
-    is_frame_like_element, ElementsMap,
+    is_elbow_arrow, is_frame_like_element, ElementsMap,
 };
 use crate::model::{Element, Field};
 use crate::mutate::bump_version;
@@ -182,9 +183,8 @@ struct Slot {
 /// `elements_with_duplicates` may also reorder existing elements. Indices
 /// are not touched; callers sync them.
 ///
-/// DEVIATION: elbow arrows are re-routed upstream after their bindings are
-/// remapped (`updateElbowArrowPoints`); elbow routing is not ported, so their
-/// points are copied as they are.
+/// Duplicated elbow arrows are routed again among the duplicates once their
+/// bindings are remapped.
 pub fn duplicate_elements(
     elements: &[Element],
     kind: DuplicateKind<'_>,
@@ -380,6 +380,27 @@ pub fn duplicate_elements(
 
     for &i in &duplicate_positions {
         fix_duplicated_bindings_after_duplication(&mut next[i], &orig_id_to_duplicate_id);
+        if is_elbow_arrow(&next[i]) {
+            // routed among the duplicates (`duplicateElementsMap`), as they are
+            // at this point
+            let duplicates: Vec<Element> = duplicate_positions
+                .iter()
+                .map(|&j| next[j].clone())
+                .collect();
+            let points = next[i].points().unwrap_or(&[]);
+            if let (Some(&first), Some(&last)) = (points.first(), points.last()) {
+                let update = update_elbow_arrow_points(
+                    &next[i],
+                    ElementsMap::new(&duplicates),
+                    &ElbowArrowPointsUpdates {
+                        points: Some(vec![first, last]),
+                        ..Default::default()
+                    },
+                );
+                // `Object.assign`: no version bump
+                update.assign_to(&mut next[i]);
+            }
+        }
     }
 
     bind_elements_to_frames_after_duplication(
@@ -466,7 +487,6 @@ fn fix_duplicated_bindings_after_duplication(
             }
         }
     }
-    // TODO(elbow): `updateElbowArrowPoints` for elbow arrows.
 }
 
 /// Result of [`action_duplicate_selection`].

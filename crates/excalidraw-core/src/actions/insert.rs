@@ -9,10 +9,14 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use super::duplicate::{duplicate_elements, DuplicateKind, DuplicateOptions};
-use super::frame::get_frame_children_insertion_index;
+use super::frame::{add_elements_to_frame, get_frame_children_insertion_index};
 use crate::env::Env;
 use crate::fractional_index::{sync_invalid_indices, sync_moved_indices, OrderKeyError};
 use crate::geometry::bounds::{get_common_bounds, get_grid_point};
+use crate::geometry::frame::{
+    filter_elements_eligible_as_frame_children, get_top_layer_frame_at_scene_coords,
+    HitTestContext, TopLayerFrameOptions,
+};
 use crate::model::Element;
 use crate::mutate::mutate_element;
 use crate::restore::{restore_elements, RestoreOptions};
@@ -108,19 +112,46 @@ pub struct PasteOptions {
 /// top-left corner by half their size (snapped to the grid, as
 /// `duplicateAtSceneCoords` does), duplicates them (new ids, groups and
 /// bindings remapped, new seeds unless `retain_seed`), appends them on top
-/// with fresh indices and commits. Returns the ids of the pasted elements.
+/// with fresh indices, adds those that overlap the frame under the paste
+/// position to it (`getTopLayerFrameAtSceneCoords`,
+/// `filterElementsEligibleAsFrameChildren`, `addElementsToFrame`) and
+/// commits. Returns the ids of the pasted elements.
 ///
-/// DEVIATION: upstream also adds the pasted elements to the frame under the
-/// paste position (`getTopLayerFrameAtSceneCoords`,
-/// `filterElementsEligibleAsFrameChildren`); those hit tests are not ported.
-/// Use [`super::frame::add_elements_to_frame`] to do it yourself.
-/// `props.onDuplicate` (host veto) and the image-file bookkeeping are UI.
+/// The frame is found with the hit tests of an editor at zoom 1 with
+/// nothing selected ([`HitTestContext::default`]); see
+/// [`paste_elements_with_context`]. `props.onDuplicate` (host veto) and the
+/// image-file bookkeeping are UI.
 pub fn paste_elements(
     elements: &mut Vec<Element>,
     pasted: &[Value],
     scene_x: f64,
     scene_y: f64,
     opts: PasteOptions,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) -> Result<Vec<String>, OrderKeyError> {
+    paste_elements_with_context(
+        elements,
+        pasted,
+        scene_x,
+        scene_y,
+        opts,
+        &HitTestContext::default(),
+        m,
+        env,
+    )
+}
+
+/// [`paste_elements`] with the editor state the frame under the paste
+/// position is hit-tested with (zoom, selection).
+#[allow(clippy::too_many_arguments)]
+pub fn paste_elements_with_context(
+    elements: &mut Vec<Element>,
+    pasted: &[Value],
+    scene_x: f64,
+    scene_y: f64,
+    opts: PasteOptions,
+    ctx: &HitTestContext,
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
 ) -> Result<Vec<String>, OrderKeyError> {
@@ -162,8 +193,29 @@ pub fn paste_elements(
     );
     let duplicated_ids = duplication.duplicated_ids.clone();
     let moved: HashSet<String> = duplicated_ids.iter().cloned().collect();
-    elements.extend(duplication.into_duplicated_elements());
+    let duplicated_elements = duplication.into_duplicated_elements();
+
+    // resolved on the scene before the paste
+    let top_layer_frame = get_top_layer_frame_at_scene_coords(
+        elements,
+        [scene_x, scene_y],
+        TopLayerFrameOptions::default(),
+        ctx,
+    )
+    .map(|i| elements[i].clone());
+    let eligible_ids: Vec<String> = match &top_layer_frame {
+        Some(frame) => filter_elements_eligible_as_frame_children(&duplicated_elements, frame)
+            .into_iter()
+            .map(|i| duplicated_elements[i].id.clone())
+            .collect(),
+        None => Vec::new(),
+    };
+
+    elements.extend(duplicated_elements);
     sync_moved_indices(elements, &moved, env)?;
+    if let Some(frame) = top_layer_frame {
+        add_elements_to_frame(elements, &eligible_ids, &frame.id, env);
+    }
     replace_all_elements(elements, env)?;
     Ok(duplicated_ids)
 }

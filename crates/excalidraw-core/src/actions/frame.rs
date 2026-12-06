@@ -1,5 +1,8 @@
-//! Frame membership helpers of `packages/element/src/frame.ts` and
-//! `frameChildren.ts` that the structural actions need.
+//! Frame membership of `packages/element/src/frame.ts` and
+//! `frameChildren.ts`: adding and removing children, re-deriving membership
+//! from geometry (with [`crate::geometry::frame`]), and the editor's updates
+//! after a paste, drag, resize or new frame (`App.tsx`,
+//! `App.selectionTool.ts`).
 //!
 //! Element sets are passed as positions in the scene's element array (as
 //! upstream passes element objects); functions that reorder the array take
@@ -7,13 +10,23 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::groups::get_elements_in_group;
-use super::{index_map, ElementsState};
+use super::groups::{
+    get_element_indices_in_group, get_elements_in_group, select_groups_from_given_elements,
+};
+use super::insert::replace_all_elements;
+use super::selection::{get_selected_elements, get_selected_elements_for, SelectedElementsOpts};
+use super::{index_map, mutate_with_object, ElementsState};
 use crate::env::Env;
-use crate::fractional_index::sync_moved_indices;
+use crate::fractional_index::{sync_moved_indices, OrderKeyError};
 use crate::geometry::bounds::get_element_absolute_coords;
+use crate::geometry::frame::{
+    elements_are_in_frame_bounds, get_elements_completely_in_frame, get_elements_in_new_frame,
+    get_top_layer_frame_at_scene_coords, is_element_containing_frame, is_element_in_frame,
+    is_element_intersecting_frame, FrameMembershipState, HitTestContext, TopLayerFrameOptions,
+};
 use crate::geometry::linear_element_editor::get_point_at_index_global_coordinates;
 use crate::geometry::math::point::is_point_within_bounds;
+use crate::geometry::math::Point;
 use crate::geometry::type_checks::{
     get_bound_text_element_id, is_arrow_element, is_frame_like_element, ElementsMap,
 };
@@ -425,22 +438,165 @@ pub fn replace_all_elements_in_frame(
     remove_arrows_without_end_in_frame(elements, next_ids_in_frame, env);
 }
 
-/// `getElementsInResizingFrame(allElements, frame, appState, elementsMap)`:
-/// the elements that belong to the frame after its children changed.
-///
-/// DEVIATION: upstream re-derives membership geometrically (elements
-/// completely inside the frame, children intersecting it, whole groups
-/// inside it); those hit tests (`elementsOverlappingBBox`,
-/// `getElementLineSegments`) are not ported. We keep the current children,
-/// which is what upstream returns whenever membership is consistent with
-/// geometry (every child overlaps the frame and no outside element lies
-/// within it). Bound texts are left out, as upstream does.
+/// An insertion-ordered set of positions (a JS `Set` of elements).
+#[derive(Default)]
+struct OrderedSet {
+    items: Vec<usize>,
+}
+
+impl OrderedSet {
+    fn add(&mut self, i: usize) {
+        if !self.items.contains(&i) {
+            self.items.push(i);
+        }
+    }
+    fn delete(&mut self, i: usize) {
+        self.items.retain(|&j| j != i);
+    }
+    fn has(&self, i: usize) -> bool {
+        self.items.contains(&i)
+    }
+}
+
+/// `getElementsInResizingFrame(allElements, frame, appState, elementsMap)`
+/// (`frame.ts`): ids of the elements that belong to the frame after it (or
+/// its children) changed, with `elements_map` as `arrayToMap(allElements)`.
+/// See [`get_elements_in_resizing_frame_with_map`].
 pub fn get_elements_in_resizing_frame(
     elements: &[Element],
     frame_id: &str,
-    _state: &ElementsState,
+    state: &ElementsState,
 ) -> Vec<String> {
-    get_frame_children(elements, frame_id)
+    get_elements_in_resizing_frame_with_map(elements, frame_id, state, ElementsMap::new(elements))
+}
+
+/// `getElementsInResizingFrame(allElements, frame, appState, elementsMap)`
+/// (`frame.ts`): ids of the elements that belong to the frame with id
+/// `frame_id` (looked up in `elements_map`) after it or its children
+/// changed:
+/// - elements completely inside it (by their outlines) that are in no other
+///   frame, and children that contain it;
+/// - children still crossing its outline;
+/// - groups with a member in either of those, kept whole;
+/// - groups newly inside it, if all of their members are.
+///
+/// Bound texts are left out (they follow their containers).
+pub fn get_elements_in_resizing_frame_with_map(
+    elements: &[Element],
+    frame_id: &str,
+    state: &ElementsState,
+    elements_map: ElementsMap<'_>,
+) -> Vec<String> {
+    let Some(frame) = elements_map.get(frame_id) else {
+        return Vec::new();
+    };
+    let prev_elements_in_frame = get_frame_children(elements, &frame.id);
+    let mut next_elements_in_frame = OrderedSet::default();
+    for &i in &prev_elements_in_frame {
+        next_elements_in_frame.add(i);
+    }
+
+    let mut elements_completely_in_frame = OrderedSet::default();
+    for i in get_elements_completely_in_frame(elements, frame, elements_map) {
+        elements_completely_in_frame.add(i);
+    }
+    for &i in &prev_elements_in_frame {
+        if is_element_containing_frame(&elements[i], frame, elements_map) {
+            elements_completely_in_frame.add(i);
+        }
+    }
+
+    let elements_not_completely_in_frame: Vec<usize> = prev_elements_in_frame
+        .iter()
+        .copied()
+        .filter(|&i| !elements_completely_in_frame.has(i))
+        .collect();
+
+    // for elements that are completely in the frame
+    // if they are part of some groups, then those groups are still
+    // considered to belong to the frame
+    let mut groups_to_keep: HashSet<&str> = elements_completely_in_frame
+        .items
+        .iter()
+        .flat_map(|&i| elements[i].group_ids.iter().map(String::as_str))
+        .collect();
+
+    for &i in &elements_not_completely_in_frame {
+        let element = &elements[i];
+        if !is_element_intersecting_frame(element, frame, elements_map) {
+            if element.group_ids.is_empty() {
+                next_elements_in_frame.delete(i);
+            }
+        } else if !element.group_ids.is_empty() {
+            // group element intersects with the frame, we should keep the groups
+            // that this element is part of
+            groups_to_keep.extend(element.group_ids.iter().map(String::as_str));
+        }
+    }
+
+    for &i in &elements_not_completely_in_frame {
+        let element = &elements[i];
+        if !element.group_ids.is_empty()
+            && !element
+                .group_ids
+                .iter()
+                .any(|id| groups_to_keep.contains(id.as_str()))
+        {
+            next_elements_in_frame.delete(i);
+        }
+    }
+
+    for &i in &elements_completely_in_frame.items {
+        if elements[i].group_ids.is_empty() {
+            next_elements_in_frame.add(i);
+        }
+    }
+
+    let non_deleted_new_group_elements_completely_in_frame: Vec<usize> =
+        elements_completely_in_frame
+            .items
+            .iter()
+            .copied()
+            .filter(|&i| !elements[i].group_ids.is_empty() && !elements[i].is_deleted)
+            .collect();
+
+    // `selectGroupsFromGivenElements(...)`, its entries in insertion order:
+    // each element's outermost group below the edited one, first seen first
+    let given: Vec<Element> = non_deleted_new_group_elements_completely_in_frame
+        .iter()
+        .map(|&i| elements[i].clone())
+        .collect();
+    let group_ids = select_groups_from_given_elements(&given, state);
+    let mut group_order: Vec<&str> = Vec::new();
+    for element in &given {
+        let mut ids: &[String] = &element.group_ids;
+        if let Some(editing) = state.editing_group_id() {
+            if let Some(index) = ids.iter().position(|g| g == editing) {
+                ids = &ids[..index];
+            }
+        }
+        if let Some(last) = ids.last() {
+            if !group_order.contains(&last.as_str()) {
+                group_order.push(last);
+            }
+        }
+    }
+
+    // new group elements
+    for id in group_order {
+        if group_ids.get(id).copied().unwrap_or(false) {
+            let elements_in_group = get_element_indices_in_group(elements, id);
+            let refs: Vec<&Element> = elements_in_group.iter().map(|&i| &elements[i]).collect();
+            if elements_are_in_frame_bounds(&refs, frame, elements_map) {
+                for i in elements_in_group {
+                    next_elements_in_frame.add(i);
+                }
+            }
+        }
+    }
+
+    next_elements_in_frame
+        .items
         .into_iter()
         .map(|i| &elements[i])
         .filter(|e| {
@@ -449,6 +605,306 @@ pub fn get_elements_in_resizing_frame(
         })
         .map(|e| e.id.clone())
         .collect()
+}
+
+/// `updateFrameMembershipOfSelectedElements(allElements, appState, app)`
+/// (`frame.ts`): takes the selected elements (with their whole groups while
+/// a group is edited) that are no longer in their target frame out of their
+/// frame (see [`is_element_in_frame`]: only matters while they're dragged).
+pub fn update_frame_membership_of_selected_elements(
+    elements: &mut [Element],
+    state: &FrameMembershipState,
+    env: &mut dyn Env,
+) {
+    let selected = get_selected_elements(
+        elements,
+        &state.selected_element_ids,
+        SelectedElementsOpts::default(),
+    );
+    let mut elements_to_filter = OrderedSet::default();
+    for &i in &selected {
+        elements_to_filter.add(i);
+    }
+
+    if state
+        .editing_group_id
+        .as_deref()
+        .is_some_and(|g| !g.is_empty())
+    {
+        for &i in &selected {
+            let element = &elements[i];
+            if element.group_ids.is_empty() {
+                elements_to_filter.add(i);
+            } else {
+                for gid in &element.group_ids {
+                    for j in get_element_indices_in_group(elements, gid) {
+                        elements_to_filter.add(j);
+                    }
+                }
+            }
+        }
+    }
+
+    let elements_to_remove: Vec<usize> = {
+        let elements_map = ElementsMap::new(elements);
+        elements_to_filter
+            .items
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let element = &elements[i];
+                element.frame_id.as_deref().is_some_and(|f| !f.is_empty())
+                    && !is_frame_like_element(element)
+                    && !is_element_in_frame(element, elements_map, state, None, None)
+            })
+            .collect()
+    };
+
+    if !elements_to_remove.is_empty() {
+        remove_elements_from_frame(elements, &elements_to_remove, false, env);
+    }
+}
+
+/// What [`update_frame_membership_after_drag`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DropResult {
+    /// The frame under the drop position the dragged elements may join.
+    pub target_frame_id: Option<String>,
+    /// The dragged elements left the edited group (`editingGroupId` becomes
+    /// `null`).
+    pub exited_editing_group: bool,
+}
+
+/// The frame membership update at the end of a selection drag
+/// (`App.selectionTool.ts` `handleSelectionDragOnPointerUp`, after
+/// [`crate::geometry::drag_selected_elements`]): the dragged elements join
+/// the frame they're dropped in at `pointer` (scene coords), or leave theirs
+/// once they no longer overlap it; while a group is edited, members dragged
+/// into another frame, or out of theirs, leave the group. Then arrows
+/// without an end in their frame leave it, and the scene is committed
+/// (`scene.replaceAllElements`).
+///
+/// `state` is the selection the drag moved (as
+/// [`super::select_groups_for_selected_elements`] gives it). The frame the
+/// drag highlighted (`frameToHighlight`) is the one under `pointer` as of
+/// the drop, unless a frame was dragged.
+pub fn update_frame_membership_after_drag(
+    elements: &mut Vec<Element>,
+    state: &ElementsState,
+    pointer: Point,
+    ctx: &HitTestContext,
+    env: &mut dyn Env,
+) -> Result<DropResult, OrderKeyError> {
+    let selected = get_selected_elements_for(elements, state, SelectedElementsOpts::default());
+    let selected_ids: Vec<String> = selected.iter().map(|&i| elements[i].id.clone()).collect();
+    let selected_refs: Vec<&Element> = selected.iter().map(|&i| &elements[i]).collect();
+    let common_frame_id = get_common_frame_id(&selected_refs);
+    let opts = TopLayerFrameOptions {
+        exclude_element_ids: Some(&state.selected_element_ids),
+        current_frame_id: common_frame_id.as_deref(),
+    };
+
+    // the last pointermove's `frameToHighlight`
+    let selected_elements_has_a_frame = selected_refs.iter().any(|e| is_frame_like_element(e));
+    let frame_to_highlight = if selected_elements_has_a_frame {
+        None
+    } else {
+        get_top_layer_frame_at_scene_coords(elements, pointer, opts, ctx)
+            .map(|i| elements[i].id.clone())
+    };
+    let top_layer_frame = get_top_layer_frame_at_scene_coords(elements, pointer, opts, ctx)
+        .map(|i| elements[i].id.clone());
+
+    let membership_state = FrameMembershipState {
+        selected_element_ids: state.selected_element_ids.clone(),
+        selected_elements_are_being_dragged: true,
+        frame_to_highlight,
+        editing_group_id: state.editing_group_id.clone(),
+    };
+    let editing_group_id = state.editing_group_id().map(str::to_owned);
+    let mut result = DropResult {
+        target_frame_id: top_layer_frame.clone(),
+        exited_editing_group: false,
+    };
+
+    match &top_layer_frame {
+        Some(frame_id) if !state.is_selected(frame_id) => {
+            let elements_to_add: Vec<String> = {
+                let map = ElementsMap::new(elements);
+                selected_ids
+                    .iter()
+                    .filter(|id| {
+                        map.get(id).is_some_and(|e| {
+                            is_element_in_frame(e, map, &membership_state, None, None)
+                        })
+                    })
+                    .cloned()
+                    .collect()
+            };
+            if let Some(editing) = &editing_group_id {
+                let leaving: Vec<String> = elements_to_add
+                    .iter()
+                    .filter(|id| {
+                        ElementsMap::new(elements)
+                            .get(id)
+                            .is_some_and(|e| e.frame_id.as_deref() != Some(frame_id.as_str()))
+                    })
+                    .cloned()
+                    .collect();
+                result.exited_editing_group |=
+                    update_group_ids_after_editing_group(elements, &leaving, editing, env);
+            }
+            add_elements_to_frame(elements, &elements_to_add, frame_id, env);
+        }
+        Some(_) => {}
+        None => {
+            if let Some(editing) = &editing_group_id {
+                let elements_to_remove: Vec<String> = {
+                    let map = ElementsMap::new(elements);
+                    selected_ids
+                        .iter()
+                        .filter(|id| {
+                            map.get(id).is_some_and(|e| {
+                                e.frame_id.as_deref().is_some_and(|f| !f.is_empty())
+                                    && !is_element_in_frame(e, map, &membership_state, None, None)
+                            })
+                        })
+                        .cloned()
+                        .collect()
+                };
+                result.exited_editing_group |= update_group_ids_after_editing_group(
+                    elements,
+                    &elements_to_remove,
+                    editing,
+                    env,
+                );
+            }
+        }
+    }
+
+    update_frame_membership_of_selected_elements(elements, &membership_state, env);
+    // the dragged arrows, and those bound to the dragged elements
+    remove_arrows_without_end_in_frame(elements, &selected_ids, env);
+
+    replace_all_elements(elements, env)?;
+    Ok(result)
+}
+
+/// `updateGroupIdsAfterEditingGroup(elements)` in
+/// `handleSelectionDragOnPointerUp`: the elements leave the edited group
+/// (and the groups inside it), and groups left with fewer than two members
+/// dissolve. Returns whether it ran (the editor then stops editing the
+/// group).
+fn update_group_ids_after_editing_group(
+    elements: &mut [Element],
+    ids: &[String],
+    editing_group_id: &str,
+    env: &mut dyn Env,
+) -> bool {
+    if ids.is_empty() {
+        return false;
+    }
+    for id in ids {
+        let Some(i) = ElementsMap::new(elements).index_of(id) else {
+            continue;
+        };
+        let group_ids = &elements[i].group_ids;
+        // `groupIds.slice(0, indexOf(editingGroupId))`; -1 drops the last
+        let end = match group_ids.iter().position(|g| g == editing_group_id) {
+            Some(index) => index,
+            None => group_ids.len().saturating_sub(1),
+        };
+        let next: Vec<String> = group_ids[..end].to_vec();
+        mutate_with_object(&mut elements[i], env, |e| e.group_ids = next);
+    }
+    for i in 0..elements.len() {
+        let Some(outermost) = elements[i].group_ids.last().cloned() else {
+            continue;
+        };
+        if get_element_indices_in_group(elements, &outermost).len() < 2 {
+            mutate_with_object(&mut elements[i], env, |e| e.group_ids = Vec::new());
+        }
+    }
+    true
+}
+
+/// The frame membership update at the end of a resize (`App.tsx`
+/// `handleCanvasPointerUp`, `pointerDownState.resize.isResizing`, after
+/// [`crate::transform::transform_elements`]): each selected frame's
+/// membership is re-derived from geometry
+/// ([`get_elements_in_resizing_frame_with_map`],
+/// [`replace_all_elements_in_frame`]), then the scene is committed.
+pub fn update_frame_membership_after_resize(
+    elements: &mut Vec<Element>,
+    state: &ElementsState,
+    env: &mut dyn Env,
+) -> Result<(), OrderKeyError> {
+    // a resize isn't a drag: `isElementInFrame` keeps every element
+    let membership_state = FrameMembershipState {
+        selected_element_ids: state.selected_element_ids.clone(),
+        selected_elements_are_being_dragged: false,
+        frame_to_highlight: None,
+        editing_group_id: state.editing_group_id.clone(),
+    };
+    update_frame_membership_of_selected_elements(elements, &membership_state, env);
+
+    // `scene.getSelectedElements(state)` and `getElementsIncludingDeleted()`
+    // are taken before the loop: the scene keeps its order while the
+    // frames' memberships are replaced
+    let selected_frames: Vec<String> =
+        get_selected_elements_for(elements, state, SelectedElementsOpts::default())
+            .into_iter()
+            .filter(|&i| is_frame_like_element(&elements[i]))
+            .map(|i| elements[i].id.clone())
+            .collect();
+    let scene_order: Vec<String> = elements.iter().map(|e| e.id.clone()).collect();
+
+    for frame_id in selected_frames {
+        let scene_view: Vec<Element> = {
+            let mut by_id: HashMap<&str, &Element> = HashMap::new();
+            for e in elements.iter() {
+                by_id.entry(e.id.as_str()).or_insert(e);
+            }
+            scene_order
+                .iter()
+                .filter_map(|id| by_id.get(id.as_str()).map(|e| (*e).clone()))
+                .collect()
+        };
+        let next_in_frame = get_elements_in_resizing_frame_with_map(
+            &scene_view,
+            &frame_id,
+            state,
+            ElementsMap::non_deleted(&scene_view),
+        );
+        replace_all_elements_in_frame(elements, &next_in_frame, &frame_id, env);
+    }
+
+    replace_all_elements(elements, env)
+}
+
+/// The frame membership update after drawing a frame (`App.tsx`
+/// `handleCanvasPointerUp` for a new frame-like element): the elements
+/// wholly inside it join it ([`get_elements_in_new_frame`],
+/// [`add_elements_to_frame`]), then the scene is committed. Returns the ids
+/// that joined.
+pub fn add_elements_in_new_frame(
+    elements: &mut Vec<Element>,
+    frame_id: &str,
+    env: &mut dyn Env,
+) -> Result<Vec<String>, OrderKeyError> {
+    let ids: Vec<String> = {
+        let map = ElementsMap::non_deleted(elements);
+        match map.get(frame_id) {
+            Some(frame) => get_elements_in_new_frame(elements, frame, map)
+                .into_iter()
+                .map(|i| elements[i].id.clone())
+                .collect(),
+            None => Vec::new(),
+        }
+    };
+    add_elements_to_frame(elements, &ids, frame_id, env);
+    replace_all_elements(elements, env)?;
+    Ok(ids)
 }
 
 /// `bindElementsToFramesAfterDuplication(nextElements, origElements,

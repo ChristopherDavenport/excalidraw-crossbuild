@@ -156,18 +156,16 @@ pub fn generate_linear_element_curve(element: &Element) -> Option<Drawable> {
 }
 
 /// `generateLinearCollisionShape(element, elementsMap)` (`shape.ts`): the
-/// smooth (roughness 0) outline of a line or arrow as ops, **rotated**,
-/// relative to the element's `x`/`y`.
-///
-/// Not ported: the freedraw branch (freedraw outlines); returns no ops for
-/// freedraw elements.
+/// smooth (roughness 0) outline of a line or arrow, or the closed stroke
+/// outline of a freedraw element
+/// ([`super::freedraw::generate_freedraw_collision_shape`]), as ops,
+/// **rotated**, relative to the element's `x`/`y`.
 pub fn generate_linear_collision_shape(
     element: &Element,
     elements_map: ElementsMap<'_>,
 ) -> Vec<Op> {
     if !element.is_linear() {
-        // TODO: freedraw collision outline (`getFreedrawOutlinePoints`)
-        return Vec::new();
+        return super::freedraw::generate_freedraw_collision_shape(element, elements_map);
     }
     let options = Options {
         seed: Some(element.seed as f64),

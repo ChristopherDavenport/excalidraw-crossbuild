@@ -735,6 +735,92 @@ pub fn atan(mut x: f64) -> f64 {
     }
 }
 
+/// `Math.atan2(y, x)`: fdlibm's `__ieee754_atan2`, as V8's `ieee754::atan2`.
+pub fn atan2(y: f64, x: f64) -> f64 {
+    const TINY: f64 = 1.0e-300;
+    const PI_O_4: f64 = 7.853_981_633_974_482_789_99e-1;
+    const PI_O_2: f64 = 1.570_796_326_794_896_558e0;
+    const PI: f64 = 3.141_592_653_589_793_116e0;
+    const PI_LO: f64 = 1.224_646_799_147_353_177_2e-16;
+
+    if x.is_nan() || y.is_nan() {
+        return x + y;
+    }
+    let hx = high_word(x);
+    let ix = hx & 0x7FFFFFFF;
+    let lx = low_word(x);
+    let hy = high_word(y);
+    let iy = hy & 0x7FFFFFFF;
+    let ly = low_word(y);
+    if hx.wrapping_sub(0x3FF00000) as u32 | lx == 0 {
+        return atan(y); // x = 1.0
+    }
+    // 2 * sign(x) + sign(y)
+    let m = ((hy >> 31) & 1) | ((hx >> 30) & 2);
+
+    // when y = 0
+    if (iy as u32 | ly) == 0 {
+        return match m {
+            0 | 1 => y,
+            2 => PI + TINY,
+            _ => -PI - TINY,
+        };
+    }
+    // when x = 0
+    if (ix as u32 | lx) == 0 {
+        return if hy < 0 {
+            -PI_O_2 - TINY
+        } else {
+            PI_O_2 + TINY
+        };
+    }
+    // when x is INF
+    if ix == 0x7FF00000 {
+        if iy == 0x7FF00000 {
+            return match m {
+                0 => PI_O_4 + TINY,
+                1 => -PI_O_4 - TINY,
+                2 => 3.0 * PI_O_4 + TINY,
+                _ => -3.0 * PI_O_4 - TINY,
+            };
+        }
+        return match m {
+            0 => 0.0,
+            1 => -0.0,
+            2 => PI + TINY,
+            _ => -PI - TINY,
+        };
+    }
+    // when y is INF
+    if iy == 0x7FF00000 {
+        return if hy < 0 {
+            -PI_O_2 - TINY
+        } else {
+            PI_O_2 + TINY
+        };
+    }
+
+    // compute y/x
+    let k = (iy - ix) >> 20;
+    let mut m = m;
+    let z = if k > 60 {
+        // |y/x| > 2**60
+        m &= 1;
+        PI_O_2 + 0.5 * PI_LO
+    } else if hx < 0 && k < -60 {
+        // 0 > |y|/x > -2**-60
+        0.0
+    } else {
+        atan((y / x).abs())
+    };
+    match m {
+        0 => z,
+        1 => -z,
+        2 => PI - (z - PI_LO),
+        _ => (z - PI_LO) - PI,
+    }
+}
+
 /// `Math.pow`, as V8 computes it with `--use-std-math-pow` (the default):
 /// `x ** 2` is `x * x`, everything else is the C library's `pow`.
 ///
@@ -880,6 +966,66 @@ pub fn to_fixed_number(x: f64, digits: u8) -> f64 {
 /// `String(x)` for a number.
 pub fn number_to_string(x: f64) -> String {
     ryu_js::Buffer::new().format(x).to_owned()
+}
+
+/// `Math.acos`: fdlibm's `__ieee754_acos`, as V8's `ieee754::acos`.
+///
+/// fdlibm: Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+/// Permission to use, copy, modify, and distribute this software is freely
+/// granted, provided that this notice is preserved.
+pub fn acos(x: f64) -> f64 {
+    // fdlibm's `pi` and `pio2_hi` are these doubles exactly
+    const PI: f64 = std::f64::consts::PI;
+    const PIO2_HI: f64 = std::f64::consts::FRAC_PI_2;
+    const PIO2_LO: f64 = 6.12323399573676603587e-17;
+    const PS0: f64 = 1.66666666666666657415e-01;
+    const PS1: f64 = -3.25565818622400915405e-01;
+    const PS2: f64 = 2.01212532134862925881e-01;
+    const PS3: f64 = -4.00555345006794114027e-02;
+    const PS4: f64 = 7.91534994289814532176e-04;
+    const PS5: f64 = 3.47933107596021167570e-05;
+    const QS1: f64 = -2.40339491173441421878e+00;
+    const QS2: f64 = 2.02094576023350569471e+00;
+    const QS3: f64 = -6.88283971605453293030e-01;
+    const QS4: f64 = 7.70381505559019352791e-02;
+
+    let hx = (x.to_bits() >> 32) as u32 as i32;
+    let lx = x.to_bits() as u32;
+    let ix = hx & 0x7fff_ffff;
+    if ix >= 0x3ff0_0000 {
+        if ((ix - 0x3ff0_0000) as u32 | lx) == 0 {
+            return if hx > 0 { 0.0 } else { PI + 2.0 * PIO2_LO };
+        }
+        // acos(|x| > 1) is NaN (fdlibm: `(x - x) / (x - x)`)
+        return f64::NAN;
+    }
+    let pq = |z: f64| {
+        let p = z * (PS0 + z * (PS1 + z * (PS2 + z * (PS3 + z * (PS4 + z * PS5)))));
+        let q = 1.0 + z * (QS1 + z * (QS2 + z * (QS3 + z * QS4)));
+        p / q
+    };
+    if ix < 0x3fe0_0000 {
+        if ix <= 0x3c60_0000 {
+            return PIO2_HI + PIO2_LO;
+        }
+        let z = x * x;
+        let r = pq(z);
+        PIO2_HI - (x - (PIO2_LO - x * r))
+    } else if hx < 0 {
+        let z = (1.0 + x) * 0.5;
+        let s = z.sqrt();
+        let r = pq(z);
+        let w = r * s - PIO2_LO;
+        PI - 2.0 * (s + w)
+    } else {
+        let z = (1.0 - x) * 0.5;
+        let s = z.sqrt();
+        let df = f64::from_bits(s.to_bits() & 0xffff_ffff_0000_0000);
+        let c = (z - df * df) / (s + df);
+        let r = pq(z);
+        let w = r * s + c;
+        2.0 * (df + w)
+    }
 }
 
 #[cfg(test)]

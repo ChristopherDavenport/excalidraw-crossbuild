@@ -1,0 +1,429 @@
+{
+  "description": "Resizing and rotating selections containing elbow arrows (transformElements): the arrows are routed again from their rescaled or rotated ends, flipping mirrors their fixed points, and fixed segments are rescaled",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1036,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "e1",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "B",
+        "type": "rectangle",
+        "x": 400,
+        "y": 250,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1037,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "e1",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "e1",
+        "type": "arrow",
+        "x": 100,
+        "y": 50,
+        "width": 300,
+        "height": 250,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1038,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            300,
+            250
+          ]
+        ],
+        "startBinding": {
+          "elementId": "A",
+          "fixedPoint": [
+            1,
+            0.5
+          ],
+          "mode": "orbit"
+        },
+        "endBinding": {
+          "elementId": "B",
+          "fixedPoint": [
+            0,
+            0.5
+          ],
+          "mode": "orbit"
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": false,
+        "endIsSpecial": false
+      },
+      {
+        "id": "u1",
+        "type": "arrow",
+        "x": 600,
+        "y": 0,
+        "width": 150,
+        "height": 120,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1039,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            120
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": false,
+        "endIsSpecial": false
+      },
+      {
+        "id": "C",
+        "type": "rectangle",
+        "x": 700,
+        "y": 300,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1040,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "e2",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "e2",
+        "type": "arrow",
+        "x": 600,
+        "y": 600,
+        "width": 150,
+        "height": 250,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1041,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            -250
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": {
+          "elementId": "C",
+          "fixedPoint": [
+            0.5,
+            1
+          ],
+          "mode": "orbit"
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": true,
+        "fixedSegments": null,
+        "startIsSpecial": false,
+        "endIsSpecial": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "mutate",
+      "id": "e1",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            300,
+            250
+          ]
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "u1",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            120
+          ]
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "e2",
+      "updates": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            -250
+          ]
+        ]
+      }
+    },
+    {
+      "op": "mutate",
+      "id": "u1",
+      "updates": {
+        "fixedSegments": [
+          {
+            "index": 2,
+            "start": [
+              100,
+              0
+            ],
+            "end": [
+              100,
+              120
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A",
+        "B",
+        "e1"
+      ],
+      "handle": "se",
+      "pointer": [
+        700,
+        500
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A",
+        "B",
+        "e1",
+        "u1"
+      ],
+      "handle": "e",
+      "pointer": [
+        500,
+        200
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A",
+        "B",
+        "e1",
+        "u1"
+      ],
+      "handle": "w",
+      "pointer": [
+        900,
+        200
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A",
+        "B",
+        "e1"
+      ],
+      "handle": "n",
+      "pointer": [
+        300,
+        600
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "C",
+        "e2"
+      ],
+      "handle": "rotation",
+      "pointer": [
+        900,
+        700
+      ]
+    },
+    {
+      "op": "transform",
+      "ids": [
+        "A",
+        "B",
+        "e1",
+        "u1"
+      ],
+      "handle": "rotation",
+      "pointer": [
+        -100,
+        300
+      ]
+    }
+  ]
+}

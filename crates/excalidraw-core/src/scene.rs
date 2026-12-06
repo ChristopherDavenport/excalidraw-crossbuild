@@ -171,38 +171,39 @@ impl Scene {
         Value::Object(m)
     }
 
-    /// `serializeAsClipboardJSON`: compact, no appState; elements whose frame
-    /// is not part of the selection lose their `frameId`.
-    pub fn clipboard_json(&self, ids: &[&str]) -> String {
-        let selected: Vec<&Element> = self
-            .elements
-            .iter()
-            .filter(|e| !e.is_deleted && ids.contains(&e.id.as_str()))
-            .collect();
-        let mut files = JsonMap::new();
-        let elements: Vec<Value> = selected
-            .iter()
-            .map(|e| {
-                let mut e = (*e).clone();
-                if let Some(fid) = &e.frame_id {
-                    if !ids.contains(&fid.as_str()) {
-                        e.frame_id = None;
-                    }
-                }
-                if let ElementData::Image(img) = &e.data {
-                    if let Some(fid) = &img.file_id {
-                        if let Some(f) = self.files.get(fid) {
-                            files.insert(fid.clone(), f.clone());
-                        }
-                    }
-                }
-                e.to_json()
-            })
-            .collect();
-        let mut m = JsonMap::new();
-        m.insert("type".into(), Value::String(EXPORT_TYPE_CLIPBOARD.into()));
-        m.insert("elements".into(), Value::Array(elements));
-        m.insert("files".into(), Value::Object(files));
-        stringify(&Value::Object(m), 0)
+    /// `serializeAsClipboardJSON({ elements, files })` (`clipboard.ts`) for
+    /// the elements at `positions`, in that order (as `getSelectedElements`
+    /// returns them; see `actions::selection::get_selected_elements`).
+    /// Compact, no appState; `files` holds the copied images' files.
+    ///
+    /// Elements keep their `frameId` even when their frame isn't copied:
+    /// upstream's branch that clears it looks the frame up among the copied
+    /// elements only, so it never runs.
+    pub fn clipboard_json(&self, positions: &[usize]) -> String {
+        clipboard_json(&self.elements, &self.files, positions)
     }
+}
+
+/// [`Scene::clipboard_json`] over `elements` and their scene's `files`.
+pub fn clipboard_json(elements: &[Element], files: &JsonMap, positions: &[usize]) -> String {
+    let mut copied_files = JsonMap::new();
+    let copied: Vec<Value> = positions
+        .iter()
+        .filter_map(|&i| elements.get(i))
+        .map(|e| {
+            if let ElementData::Image(img) = &e.data {
+                if let Some(fid) = &img.file_id {
+                    if let Some(f) = files.get(fid) {
+                        copied_files.insert(fid.clone(), f.clone());
+                    }
+                }
+            }
+            e.to_json()
+        })
+        .collect();
+    let mut m = JsonMap::new();
+    m.insert("type".into(), Value::String(EXPORT_TYPE_CLIPBOARD.into()));
+    m.insert("elements".into(), Value::Array(copied));
+    m.insert("files".into(), Value::Object(copied_files));
+    stringify(&Value::Object(m), 0)
 }

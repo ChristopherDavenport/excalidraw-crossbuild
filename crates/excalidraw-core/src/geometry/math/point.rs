@@ -45,6 +45,15 @@ pub fn point_translate(p: Point, v: Vector) -> Point {
     [p[0] + v[0], p[1] + v[1]]
 }
 
+/// `pointScaleFromOrigin(p, mid, multiplier)` (`point.ts`): `p` moved
+/// away from `mid` by `multiplier` times its distance.
+pub fn point_scale_from_origin(p: Point, mid: Point, multiplier: f64) -> Point {
+    point_translate(
+        mid,
+        super::vector_scale(super::vector_from_point(p, mid), multiplier),
+    )
+}
+
 /// `pointCenter` (`point.ts`).
 pub fn point_center(a: Point, b: Point) -> Point {
     [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]

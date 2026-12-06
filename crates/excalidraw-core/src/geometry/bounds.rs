@@ -13,7 +13,7 @@ use super::type_checks::{
     get_bound_text_element, get_container_element, is_arrow_element, is_free_draw_element,
     is_linear_element, ElementsMap,
 };
-use crate::model::{Element, ElementData};
+use crate::model::{Arrowhead, Element, ElementData};
 use crate::rough::{
     get_curve_path_ops, get_min_max_xy_from_curve_path_ops, jsmath, RoughGenerator,
 };
@@ -425,6 +425,26 @@ pub fn get_common_bounding_box(elements: &[Element]) -> BoundingBox {
         height: max_y - min_y,
         mid_x: (min_x + max_x) / 2.0,
         mid_y: (min_y + max_y) / 2.0,
+    }
+}
+
+/// `CARDINALITY_MARKER_SIZE` (`bounds.ts`).
+const CARDINALITY_MARKER_SIZE: f64 = 20.0;
+/// `CROWFOOT_ARROWHEAD_SIZE` (`bounds.ts`).
+const CROWFOOT_ARROWHEAD_SIZE: f64 = 15.0;
+
+/// `getArrowheadSize(arrowhead)` (`bounds.ts`).
+pub fn get_arrowhead_size(arrowhead: &Arrowhead) -> f64 {
+    match arrowhead {
+        Arrowhead::Arrow => 25.0,
+        Arrowhead::Diamond | Arrowhead::DiamondOutline => 12.0,
+        Arrowhead::CardinalityMany
+        | Arrowhead::CardinalityOneOrMany
+        | Arrowhead::CardinalityZeroOrMany => CROWFOOT_ARROWHEAD_SIZE,
+        Arrowhead::CardinalityOne
+        | Arrowhead::CardinalityExactlyOne
+        | Arrowhead::CardinalityZeroOrOne => CARDINALITY_MARKER_SIZE,
+        _ => 15.0,
     }
 }
 

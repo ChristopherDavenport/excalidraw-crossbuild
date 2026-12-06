@@ -1,0 +1,364 @@
+{
+  "description": "actionChangeArrowType between sharp, elbow and round arrows (orbit and inside bound ends, unbound ones), and actionChangeArrowhead routing elbow arrows again",
+  "seed": 1,
+  "input": {
+    "type": "excalidraw",
+    "version": 2,
+    "source": "https://excalidraw.com",
+    "elements": [
+      {
+        "id": "A",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1042,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "a1",
+            "type": "arrow"
+          },
+          {
+            "id": "a3",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "B",
+        "type": "rectangle",
+        "x": 400,
+        "y": 250,
+        "width": 100,
+        "height": 100,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1043,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "a1",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "C",
+        "type": "rectangle",
+        "x": 300,
+        "y": -300,
+        "width": 160,
+        "height": 120,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1044,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": [
+          {
+            "id": "a3",
+            "type": "arrow"
+          }
+        ],
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false
+      },
+      {
+        "id": "a1",
+        "type": "arrow",
+        "x": 101,
+        "y": 50,
+        "width": 298,
+        "height": 220,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1045,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            30
+          ],
+          [
+            298,
+            220
+          ]
+        ],
+        "startBinding": {
+          "elementId": "A",
+          "fixedPoint": [
+            1.01,
+            0.5
+          ],
+          "mode": "orbit"
+        },
+        "endBinding": {
+          "elementId": "B",
+          "fixedPoint": [
+            -0.01,
+            0.4
+          ],
+          "mode": "orbit"
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "a2",
+        "type": "arrow",
+        "x": 600,
+        "y": 0,
+        "width": 150,
+        "height": 120,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": {
+          "type": 2
+        },
+        "index": null,
+        "seed": 1046,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            150,
+            120
+          ]
+        ],
+        "startBinding": null,
+        "endBinding": null,
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      },
+      {
+        "id": "a3",
+        "type": "arrow",
+        "x": 50,
+        "y": 40,
+        "width": 300,
+        "height": 280,
+        "angle": 0,
+        "strokeColor": "#1e1e1e",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "groupIds": [],
+        "frameId": null,
+        "roundness": null,
+        "index": null,
+        "seed": 1047,
+        "version": 1,
+        "versionNonce": 0,
+        "isDeleted": false,
+        "boundElements": null,
+        "updated": 1,
+        "created": null,
+        "link": null,
+        "locked": false,
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            300,
+            -280
+          ]
+        ],
+        "startBinding": {
+          "elementId": "A",
+          "fixedPoint": [
+            0.5,
+            0.4
+          ],
+          "mode": "inside"
+        },
+        "endBinding": {
+          "elementId": "C",
+          "fixedPoint": [
+            0.2,
+            0.9
+          ],
+          "mode": "orbit"
+        },
+        "startArrowhead": null,
+        "endArrowhead": "arrow",
+        "elbowed": false
+      }
+    ],
+    "appState": {},
+    "files": {}
+  },
+  "ops": [
+    {
+      "op": "restore"
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowType",
+      "ids": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "value": "elbow"
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowhead",
+      "ids": [
+        "a1",
+        "a2"
+      ],
+      "value": {
+        "position": "start",
+        "type": "triangle"
+      }
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowhead",
+      "ids": [
+        "a3"
+      ],
+      "value": {
+        "position": "end",
+        "type": null
+      }
+    },
+    {
+      "op": "moveElements",
+      "ids": [
+        "B"
+      ],
+      "dx": -100,
+      "dy": 60
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowType",
+      "ids": [
+        "a1",
+        "a3"
+      ],
+      "value": "round"
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowType",
+      "ids": [
+        "a2"
+      ],
+      "value": "sharp"
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowType",
+      "ids": [
+        "a1"
+      ],
+      "value": "elbow"
+    },
+    {
+      "op": "changeProperty",
+      "action": "changeArrowType",
+      "ids": [
+        "a1"
+      ],
+      "value": "sharp"
+    }
+  ]
+}

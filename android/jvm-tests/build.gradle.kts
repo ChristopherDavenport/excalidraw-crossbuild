@@ -1,0 +1,86 @@
+// Host-JVM tests of the generated Kotlin bindings against a host build of
+// libexcalidraw_ffi (no NDK, no device): ./gradlew :jvm-tests:test
+//
+// Also produces the reference rasters for the on-device render comparison:
+//   ./gradlew :jvm-tests:renderReferences
+// writes build/render-ref/{scenes,svg,expected}/ (scene JSON + exportSvg + a
+// headless-Chromium PNG of that SVG), which :excalidraw's androidTest packs
+// as assets.
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+}
+
+val repoRoot: File = rootDir.parentFile
+val generatedBindings = layout.buildDirectory.dir("generated/uniffi")
+val hostLibDir = File(repoRoot, "target/release")
+
+kotlin {
+    jvmToolchain(21)
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+java { targetCompatibility = JavaVersion.VERSION_17 }
+
+val cargoHostBuild by tasks.registering(Exec::class) {
+    description = "cargo build --release -p excalidraw-ffi (host library for JNA)"
+    workingDir = repoRoot
+    commandLine("cargo", "build", "--release", "-p", "excalidraw-ffi")
+}
+
+val generateBindings by tasks.registering(Exec::class) {
+    description = "Generate the Kotlin bindings from the host library"
+    dependsOn(cargoHostBuild)
+    workingDir = repoRoot
+    val out = generatedBindings.get().asFile
+    outputs.dir(out)
+    doFirst { out.deleteRecursively() }
+    val lib = File(hostLibDir, "libexcalidraw_ffi.so").path
+    commandLine(
+        "bash", "-c",
+        "cargo run -q --release -p excalidraw-ffi --bin uniffi-bindgen -- generate --library '$lib' " +
+            "--language kotlin --out-dir '${out.path}' --no-format",
+    )
+}
+
+sourceSets {
+    test {
+        kotlin.srcDir(generatedBindings)
+        kotlin.srcDir("../shared-tests/src")
+    }
+}
+tasks.named("compileTestKotlin") { dependsOn(generateBindings) }
+
+dependencies {
+    testImplementation("net.java.dev.jna:jna:5.17.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+}
+
+tasks.test {
+    systemProperty("jna.library.path", hostLibDir.path)
+    systemProperty("excalidraw.testData", File(repoRoot, "crates/excalidraw-core/tests/data").path)
+    testLogging {
+        events("passed", "failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStandardStreams = true
+    }
+}
+
+val renderRefDir = rootProject.layout.buildDirectory.dir("render-ref")
+
+val exportRenderScenes by tasks.registering(JavaExec::class) {
+    description = "Write each golden/cases/render-*.json scene, its viewport and exportSvg output"
+    dependsOn("testClasses")
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("excalidraw.mobile.jvm.RenderReferencesKt")
+    systemProperty("jna.library.path", hostLibDir.path)
+    args(File(repoRoot, "golden/cases").path, renderRefDir.get().asFile.path)
+}
+
+val renderReferences by tasks.registering(Exec::class) {
+    description = "Rasterize the exported SVGs with headless Chromium (Playwright)"
+    dependsOn(exportRenderScenes)
+    workingDir = repoRoot
+    commandLine("node", File(rootDir, "render-ref/rasterize.mjs").path, renderRefDir.get().asFile.path)
+}

@@ -1,0 +1,545 @@
+package excalidraw.mobile.test
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import uniffi.excalidraw_ffi.ArrowBindMode
+import uniffi.excalidraw_ffi.ArrowEnd
+import uniffi.excalidraw_ffi.DrawPrimitive
+import uniffi.excalidraw_ffi.ExcalidrawDocument
+import uniffi.excalidraw_ffi.ExcalidrawException
+import uniffi.excalidraw_ffi.PathCommand
+import uniffi.excalidraw_ffi.TextAnchor
+import uniffi.excalidraw_ffi.TextMeasurer
+import uniffi.excalidraw_ffi.TransformModifiers
+import uniffi.excalidraw_ffi.ZOrder
+import uniffi.excalidraw_ffi.bundledFonts
+import uniffi.excalidraw_ffi.fontLicenses
+import uniffi.excalidraw_ffi.pathToSvg
+
+/** Upstream test-mode metrics, implemented in Kotlin: 10px per UTF-16 code unit. */
+class Mono : TextMeasurer {
+    val calls = AtomicInteger()
+    override fun lineWidth(text: String, font: String): Double {
+        calls.incrementAndGet()
+        return text.length * 10.0
+    }
+}
+
+/**
+ * Every scenario of crates/excalidraw-ffi/tests/api.rs, driven through the
+ * generated Kotlin bindings, plus checks of what is specific to the foreign
+ * side (exceptions, defaults, sealed classes, callbacks, threads). Runs on the
+ * host JVM (jvm-tests) and on a device (excalidraw androidTest).
+ */
+abstract class ApiScenarios {
+    /** A file under crates/excalidraw-core/tests/data, e.g. "embed/smiley.png". */
+    abstract fun data(path: String): ByteArray
+
+    /** Names of the files in a directory of crates/excalidraw-core/tests/data. */
+    abstract fun dataDir(path: String): List<String>
+
+    private fun fixture(name: String) = data("embed/$name")
+
+    protected fun json(s: String): JsonElement = Json.parseToJsonElement(s)
+
+    protected fun el(doc: ExcalidrawDocument, id: String): JsonObject =
+        json(doc.elementJson(id) ?: error("no element $id")).jsonObject
+
+    private fun JsonObject.num(key: String): Double = getValue(key).jsonPrimitive.double
+
+    @Test
+    fun openPngEditMoveSaveReopen() {
+        val doc = ExcalidrawDocument.open(fixture("smiley_embedded_v2.png"), Mono())
+        val ids = doc.elementIds()
+        assertEquals(1, ids.size)
+        val id = ids[0]
+
+        val before = el(doc, id)
+        assertTrue(doc.updateElement(id, """{"strokeColor": "#e03131"}"""))
+        // same value again: no change, no version bump
+        assertFalse(doc.updateElement(id, """{"strokeColor": "#e03131"}"""))
+        doc.moveElements(listOf(id), 10.0, 5.0)
+
+        val after = el(doc, id)
+        assertEquals(before.num("x") + 10.0, after.num("x"), 0.0)
+        assertEquals(
+            before.getValue("version").jsonPrimitive.long + 2,
+            after.getValue("version").jsonPrimitive.long,
+        )
+
+        val saved = doc.toJson(false)
+        val reopened = ExcalidrawDocument.open(saved.toByteArray(), Mono())
+        assertEquals(doc.elementJson(id), reopened.elementJson(id))
+    }
+
+    @Test
+    fun reconcileTakesNewerRemoteVersion() {
+        val doc = ExcalidrawDocument.open(fixture("smiley_embedded_v2.png"), Mono())
+        val id = doc.elementIds()[0]
+        val remote = el(doc, id).toMutableMap()
+        remote["version"] = JsonPrimitive(remote.getValue("version").jsonPrimitive.long + 5)
+        remote["x"] = JsonPrimitive(999)
+        doc.reconcile(JsonArray(listOf(JsonObject(remote))).toString())
+        assertEquals(999.0, el(doc, id).num("x"), 0.0)
+    }
+
+    @Test
+    fun rejectsNonExcalidrawInput() {
+        try {
+            ExcalidrawDocument.open(fixture("smiley.png"), Mono())
+            fail("a plain PNG opened")
+        } catch (e: ExcalidrawException.InvalidFile) {
+            assertTrue(e.message, e.message!!.isNotEmpty())
+        }
+        try {
+            ExcalidrawDocument.open("""{"type":"other"}""".toByteArray(), Mono())
+            fail("a non-Excalidraw JSON opened")
+        } catch (e: ExcalidrawException) {
+            // sealed class: the subtype tells what went wrong
+            assertTrue(e is ExcalidrawException.InvalidFile)
+        }
+    }
+
+    @Test
+    fun createGroupReorderCopyPasteDelete() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val a = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":50}""")
+        val b = doc.createElement("ellipse", """{"x":200,"y":0,"width":80,"height":80}""")
+        assertEquals(listOf(a, b), doc.elementIds())
+
+        val group = doc.group(listOf(a, b))
+        assertNotNull("grouped", group)
+        assertEquals(JsonArray(listOf(JsonPrimitive(group))), el(doc, a)["groupIds"])
+
+        doc.ungroup(listOf(a))
+        doc.reorder(listOf(a), ZOrder.BRING_TO_FRONT)
+        assertEquals(listOf(b, a), doc.elementIds())
+
+        val clip = doc.copy(listOf(a))
+        val pasted = doc.paste(clip, 500.0, 500.0)
+        assertEquals(1, pasted.size)
+        assertNotEquals(a, pasted[0])
+
+        assertEquals(listOf(b), doc.deleteElements(listOf(b)))
+        val saved = json(doc.toJson(false)).jsonObject
+        assertEquals(2, saved.getValue("elements").jsonArray.size)
+
+        // indices stay strictly increasing in z-order
+        val idx = json(doc.elementsJson(true)).jsonArray.map {
+            it.jsonObject.getValue("index").jsonPrimitive.content
+        }
+        assertTrue(idx.toString(), idx.zipWithNext().all { (x, y) -> x < y })
+    }
+
+    @Test
+    fun labelStyleResizeAndBoundArrow() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val rect = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":60}""")
+        val text = doc.createElement("text", """{"x":0,"y":0,"text":"hi"}""")
+        assertTrue(doc.bindText(rect, text))
+        assertEquals(JsonPrimitive(rect), el(doc, text)["containerId"])
+
+        // A long label wraps inside the 100px box and grows it vertically.
+        doc.setText(text, "a fairly long label that must wrap")
+        assertTrue(el(doc, text).getValue("text").jsonPrimitive.content.contains('\n'))
+        assertTrue(el(doc, rect).num("height") > 60.0)
+
+        // Style change applies to the container and its label.
+        val changed = doc.setProperty(listOf(rect), "changeStrokeColor", """{"color":"#e03131"}""")
+        assertTrue(changed.toString(), changed.contains(rect) && changed.contains(text))
+
+        // Resize gesture from the south-east handle.
+        doc.beginTransform(listOf(rect))
+        val h = el(doc, rect).num("height")
+        doc.updateTransform("se", 300.0, h, TransformModifiers(false, false, false))
+        doc.endTransform()
+        assertEquals(300.0, el(doc, rect).num("width"), 0.0)
+
+        // Arrow bound to the rectangle follows it when the rectangle moves.
+        val arrow = doc.createElement("arrow", """{"x":400,"y":200,"points":[[0,0],[-50,-100]]}""")
+        assertTrue(doc.bindArrow(arrow, ArrowEnd.END, rect, ArrowBindMode.ORBIT, 150.0, 30.0))
+        assertEquals(
+            JsonPrimitive(rect),
+            el(doc, arrow).getValue("endBinding").jsonObject["elementId"],
+        )
+        val before = el(doc, arrow)["points"]
+        doc.moveElements(listOf(rect), 0.0, 50.0)
+        assertNotEquals("bound arrow end should follow its target", before, el(doc, arrow)["points"])
+    }
+
+    @Test
+    fun droppingIntoAFrameAndOutAgain() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val frame = doc.createElement("frame", """{"x":0,"y":0,"width":400,"height":300}""")
+        val rect = doc.createElement("rectangle", """{"x":500,"y":50,"width":50,"height":50}""")
+        assertEquals(JsonNull, el(doc, rect)["frameId"])
+
+        doc.moveElements(listOf(rect), -400.0, 0.0)
+        assertEquals(frame, doc.dropElements(listOf(rect), 125.0, 75.0))
+        assertEquals(JsonPrimitive(frame), el(doc, rect)["frameId"])
+
+        doc.moveElements(listOf(rect), 600.0, 0.0)
+        assertNull(doc.dropElements(listOf(rect), 725.0, 75.0))
+        assertEquals(JsonNull, el(doc, rect)["frameId"])
+    }
+
+    @Test
+    fun elbowArrowIsRoutedOnUpdate() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val arrow = doc.createElement(
+            "arrow",
+            """{"x":0,"y":0,"elbowed":true,"points":[[0,0],[100,100]]}""",
+        )
+        doc.updateElement(arrow, """{"points":[[0,0],[200,100]]}""")
+        val points = el(doc, arrow).getValue("points").jsonArray
+        assertTrue("routed into orthogonal segments: $points", points.size > 2)
+        points.zipWithNext().forEach { (a, b) ->
+            val (ax, ay) = a.jsonArray.map { it.jsonPrimitive.double }
+            val (bx, by) = b.jsonArray.map { it.jsonPrimitive.double }
+            assertTrue("segment not orthogonal: $a -> $b", ax == bx || ay == by)
+        }
+    }
+
+    @Test
+    fun obsidianMarkdownRoundTripAndEdit() {
+        val original = String(data("obsidian/anasberka-mainmap.md"))
+        val doc = ExcalidrawDocument.open(original.toByteArray(), Mono())
+        assertTrue(doc.isObsidian())
+        assertEquals(original, doc.toObsidianMarkdown(null))
+
+        val id = doc.elementIds()[0]
+        doc.moveElements(listOf(id), 10.0, 0.0)
+        val edited = doc.toObsidianMarkdown(null)
+        assertNotEquals(original, edited)
+        val reopened = ExcalidrawDocument.open(edited.toByteArray(), Mono())
+        assertEquals(el(doc, id)["x"], el(reopened, id)["x"])
+
+        val fresh = ExcalidrawDocument.newEmpty(Mono())
+        assertFalse(fresh.isObsidian())
+        val md = fresh.toObsidianMarkdown(true)
+        assertTrue(md.contains("```compressed-json"))
+        assertTrue(ExcalidrawDocument.open(md.toByteArray(), Mono()).isObsidian())
+    }
+
+    @Test
+    fun bundledFontsMeasureTextByDefault() {
+        // default arguments: no measurer means the bundled fonts
+        val doc = ExcalidrawDocument.newEmpty()
+        val id = doc.createElement("text", """{"x":0,"y":0,"text":""}""")
+        doc.setText(id, "Hello")
+        val width = el(doc, id).num("width")
+        // real Excalifont advances, not the 10px-per-character test metrics
+        assertTrue("width $width", width > 0.0 && width != 50.0)
+
+        // `i` is narrower than `W` in a real font
+        doc.setText(id, "iiiii")
+        val narrow = el(doc, id).num("width")
+        doc.setText(id, "WWWWW")
+        val wide = el(doc, id).num("width")
+        assertTrue("$narrow < $wide", narrow < wide)
+    }
+
+    /** A rectangle labelled "hello", then an ellipse rotated by 0.5 rad. */
+    private fun labelledRectAndRotatedEllipse(): List<Any> {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val rect = doc.createElement("rectangle", """{"x":0,"y":0,"width":100,"height":60}""")
+        val text = doc.createElement("text", """{"x":0,"y":0,"text":"hello"}""")
+        assertTrue(doc.bindText(rect, text))
+        val ellipse = doc.createElement("ellipse", """{"x":200,"y":0,"width":80,"height":40}""")
+        assertTrue(doc.updateElement(ellipse, """{"angle":0.5}"""))
+        return listOf(doc, rect, text, ellipse)
+    }
+
+    @Test
+    fun displayListItemsInPaintOrder() {
+        val (d, rect, text, ellipse) = labelledRectAndRotatedEllipse()
+        val doc = d as ExcalidrawDocument
+        val list = doc.displayList(false)
+        assertEquals("#ffffff", list.backgroundColor)
+        assertEquals(listOf(rect, text, ellipse), list.items.map { it.elementId })
+
+        // the rectangle: rough paths in local coordinates, unrotated
+        val r = list.items[0]
+        assertEquals(Triple(0.0, 0.0, 0.0), Triple(r.transform.x, r.transform.y, r.transform.angle))
+        assertTrue(r.primitives.isNotEmpty())
+        for (p in r.primitives) {
+            val path = p as? DrawPrimitive.Path ?: error("expected a path, got $p")
+            assertTrue(path.commands[0] is PathCommand.MoveTo)
+            assertTrue(path.commands.size > 1)
+        }
+
+        // the label: one centered line of text
+        val t = list.items[1].primitives.single() as DrawPrimitive.Text
+        assertEquals("hello", t.text)
+        assertEquals(TextAnchor.MIDDLE, t.anchor)
+
+        // the ellipse: rotated about its center
+        val e = list.items[2]
+        assertEquals(0.5, e.transform.angle, 0.0)
+        assertEquals(200.0 to 0.0, e.transform.x to e.transform.y)
+        assertEquals(40.0 to 20.0, e.transform.cx to e.transform.cy)
+        assertTrue((e.primitives[0] as DrawPrimitive.Path).commands.isNotEmpty())
+
+        // dark mode filters the background
+        assertNotEquals("#ffffff", doc.displayList(true).backgroundColor)
+    }
+
+    @Test
+    fun pathToSvgFormatsCommands() {
+        val d = pathToSvg(
+            listOf(
+                PathCommand.MoveTo(0.0, 1.5),
+                PathCommand.LineTo(10.0, 0.0),
+                PathCommand.CubicTo(1.0, 2.0, 3.0, 4.0, 5.0, 6.0),
+                PathCommand.QuadTo(1.0, 2.0, 3.0, 4.0),
+                PathCommand.Close,
+            ),
+        )
+        assertEquals("M0 1.5 L10 0 C1 2, 3 4, 5 6 Q1 2, 3 4 Z", d)
+    }
+
+    @Test
+    fun exportSvgDrawsTheElements() {
+        val (d, rect, _, _) = labelledRectAndRotatedEllipse()
+        val doc = d as ExcalidrawDocument
+        val svg = doc.exportSvg()
+        assertTrue(svg.take(80), svg.startsWith("<svg"))
+        assertTrue(svg.contains(">hello</text>"))
+
+        // The display list replays the shapes the export draws: the rectangle's
+        // path appears in the SVG, which rounds coordinates to two decimals.
+        val item = doc.displayList(false).items.first { it.elementId == rect }
+        val path = item.primitives[0] as DrawPrimitive.Path
+        // Math.round semantics of Rust's f64::round (half away from zero)
+        fun r(v: Double) = Math.copySign(Math.floor(Math.abs(v) * 100.0 + 0.5), v) / 100.0
+        val rounded = path.commands.map {
+            when (it) {
+                is PathCommand.MoveTo -> PathCommand.MoveTo(r(it.x), r(it.y))
+                is PathCommand.CubicTo ->
+                    PathCommand.CubicTo(r(it.x1), r(it.y1), r(it.x2), r(it.y2), r(it.x), r(it.y))
+                else -> error("unexpected $it")
+            }
+        }
+        val dAttr = pathToSvg(rounded)
+        assertTrue("$dAttr not in $svg", svg.contains("d=\"$dAttr\""))
+    }
+
+    @Test
+    fun exportSvgEmbedsTheScene() {
+        val doc = labelledRectAndRotatedEllipse()[0] as ExcalidrawDocument
+        assertFalse(doc.exportSvg("{}").contains("payload-start"))
+
+        val svg = doc.exportSvg("""{"embedScene":true,"theme":"dark"}""")
+        assertTrue(svg.contains("<metadata>"))
+        assertTrue(svg.contains("payload-start"))
+        val reopened = ExcalidrawDocument.open(svg.toByteArray(), Mono())
+        assertEquals(doc.elementIds(), reopened.elementIds())
+    }
+
+    @Test
+    fun exportSvgRejectsInvalidConfig() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        for (bad in listOf("{", "[1]", "true")) {
+            try {
+                doc.exportSvg(bad)
+                fail("accepted $bad")
+            } catch (e: ExcalidrawException.InvalidJson) {
+                // expected
+            }
+        }
+    }
+
+    @Test
+    fun bundledFontsAndLicenses() {
+        val fonts = bundledFonts()
+        assertTrue(fonts.any { it.family == "Excalifont" })
+        assertTrue(fonts.all { it.data.size > 1000 && String(it.data.copyOf(4)) != "wOF2" })
+        // the first Excalifont face covering 'A' is the Latin subset the browser uses
+        val a = fonts.first { f ->
+            f.family == "Excalifont" &&
+                (f.unicodeRanges.isEmpty() || f.unicodeRanges.any { it.start <= 0x41u && 0x41u <= it.end })
+        }
+        assertTrue(a.name, a.name.startsWith("Excalifont-Regular-a88b72a2"))
+        val licenses = fontLicenses()
+        assertTrue(licenses.all { it.spdx == "OFL-1.1" || it.spdx == "MIT" })
+        assertTrue(licenses.all { it.text.isNotEmpty() })
+    }
+
+    // ---- foreign-side specifics ------------------------------------------
+
+    @Test
+    fun errorsAreTypedExceptions() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        try {
+            doc.updateElement("missing", "{}")
+            fail()
+        } catch (e: ExcalidrawException.NoSuchElement) {
+            assertEquals("missing", e.id)
+        }
+        val id = doc.createElement("rectangle", """{"x":0,"y":0,"width":10,"height":10}""")
+        try {
+            doc.updateElement(id, "not json")
+            fail()
+        } catch (e: ExcalidrawException.InvalidJson) {
+        }
+        try {
+            doc.updateTransform("se", 1.0, 1.0, TransformModifiers(false, false, false))
+            fail("no gesture in progress")
+        } catch (e: ExcalidrawException.Failed) {
+            assertTrue(e.message!!.contains("begin_transform"))
+        }
+        try {
+            doc.createElement("no-such-type", "{}")
+            fail()
+        } catch (e: ExcalidrawException) {
+        }
+        assertNull(doc.elementJson("missing"))
+    }
+
+    @Test
+    fun foreignMeasurerIsCalled() {
+        val mono = Mono()
+        val doc = ExcalidrawDocument.newEmpty(mono)
+        val id = doc.createElement("text", """{"x":0,"y":0,"text":""}""")
+        doc.setText(id, "Hello")
+        assertTrue(mono.calls.get() > 0)
+        // 10px per UTF-16 unit, as the Kotlin measurer says
+        assertEquals(50.0, el(doc, id).num("width"), 0.0)
+    }
+
+    /**
+     * A measurer that throws fails that call (InternalException), but the
+     * document stays usable.
+     */
+    @Test
+    fun throwingMeasurerLeavesDocumentUsable() {
+        val doc = ExcalidrawDocument.newEmpty(object : TextMeasurer {
+            override fun lineWidth(text: String, font: String): Double = throw IllegalStateException("boom")
+        })
+        try {
+            doc.createElement("text", """{"x":0,"y":0,"text":"hi"}""")
+        } catch (e: Exception) {
+            // expected: the callback failed
+        }
+        doc.createElement("rectangle", """{"x":0,"y":0,"width":1,"height":1}""")
+    }
+
+    @Test
+    fun oneDocumentFromManyThreads() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val threads = 8
+        val perThread = 25
+        val start = CountDownLatch(1)
+        val errors = CopyOnWriteArrayList<Throwable>()
+        val created = CopyOnWriteArrayList<String>()
+        val workers = (0 until threads).map { t ->
+            thread {
+                start.await()
+                try {
+                    repeat(perThread) { i ->
+                        val id = doc.createElement(
+                            "rectangle",
+                            """{"x":${t * 100},"y":${i * 10},"width":50,"height":20}""",
+                        )
+                        created += id
+                        doc.moveElements(listOf(id), 1.0, 1.0)
+                        doc.setProperty(listOf(id), "changeStrokeColor", """{"color":"#e03131"}""")
+                        if (i % 5 == 0) doc.displayList(false)
+                        if (i % 7 == 0) doc.toJson(false)
+                    }
+                } catch (e: Throwable) {
+                    errors += e
+                }
+            }
+        }
+        start.countDown()
+        workers.forEach { it.join() }
+        assertTrue(errors.toString(), errors.isEmpty())
+        assertEquals(threads * perThread, created.toSet().size)
+        assertEquals(created.toSet(), doc.elementIds().toSet())
+        val items = doc.displayList(false).items
+        assertEquals(threads * perThread, items.size)
+        val idx = json(doc.elementsJson(true)).jsonArray.map {
+            it.jsonObject.getValue("index").jsonPrimitive.content
+        }
+        assertTrue(idx.zipWithNext().all { (x, y) -> x < y })
+    }
+
+    @Test
+    fun embeddedFixturesOpenAndSave() {
+        for (name in listOf(
+            "smiley_embedded_v2.png", "smiley_embedded_v2.svg",
+            "test_embedded_v1.png", "test_embedded_v1.svg",
+        )) {
+            val doc = ExcalidrawDocument.open(fixture(name))
+            assertTrue(name, doc.elementIds().isNotEmpty())
+            val saved = doc.toJson(false)
+            val again = ExcalidrawDocument.open(saved.toByteArray())
+            assertEquals(name, doc.elementsJson(false), again.elementsJson(false))
+            assertTrue(doc.exportSvg().startsWith("<svg"))
+            assertTrue(doc.displayList(false).items.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun obsidianFixturesOpenAndRoundTrip() {
+        val names = dataDir("obsidian").filter { (it.endsWith(".md") && it != "SOURCES.md") || it.endsWith(".excalidraw") }
+        assertTrue(names.size >= 10)
+        var opened = 0
+        for (name in names) {
+            val bytes = data("obsidian/$name")
+            val doc = try {
+                ExcalidrawDocument.open(bytes)
+            } catch (e: ExcalidrawException) {
+                // Corrupt/Truncated fixtures are expected to be rejected
+                assertTrue("$name: $e", name.startsWith("Corrupt") || name.startsWith("Truncated"))
+                continue
+            }
+            opened++
+            doc.displayList(false)
+            if (doc.isObsidian()) {
+                // Opening normalizes some files (version bumps, as upstream's
+                // restore does), so the first save may differ from the input;
+                // saving again what was saved must then be byte-identical.
+                val md = doc.toObsidianMarkdown(null)
+                val again = ExcalidrawDocument.open(md.toByteArray())
+                assertEquals(name, doc.elementIds(), again.elementIds())
+                assertEquals(name, md, again.toObsidianMarkdown(null))
+            } else {
+                ExcalidrawDocument.open(doc.toJson(false).toByteArray())
+            }
+        }
+        assertTrue(opened >= names.size - 2)
+    }
+
+    @Test
+    fun elementsJsonIsAJsonArrayOfObjects() {
+        val doc = ExcalidrawDocument.newEmpty()
+        doc.createElement("diamond", """{"x":1,"y":2,"width":3,"height":4}""")
+        val arr = json(doc.elementsJson(false)).jsonArray
+        assertEquals("diamond", arr[0].jsonObject.getValue("type").jsonPrimitive.content)
+        assertEquals(1.0, arr[0].jsonObject.getValue("x").jsonPrimitive.doubleOrNull)
+    }
+}

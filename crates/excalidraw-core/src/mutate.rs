@@ -8,8 +8,12 @@
 use serde_json::Value;
 
 use crate::env::Env;
+use crate::geometry::elbow_arrow::{update_elbow_arrow_points, ElbowArrowPointsUpdates};
+use crate::geometry::ElementsMap;
 use crate::json::number;
-use crate::model::{DecodeError, Element, JsonMap, Point};
+use crate::model::{
+    parse_binding, parse_fixed_segments, parse_point, DecodeError, Element, JsonMap, Point,
+};
 
 /// Apply `f` to `element`. If anything changed, bump `version`, draw a new
 /// `versionNonce` and set `updated`; returns whether it changed.
@@ -23,8 +27,10 @@ use crate::model::{DecodeError, Element, JsonMap, Point};
 /// site that passes such a value and the golden tests show a missing bump,
 /// use [`mutate_element_json`] or call [`bump_version`].
 ///
-/// Not yet ported: elbow-arrow re-routing (`updateElbowArrowPoints`), which
-/// upstream applies here when an elbow arrow's points or segments change.
+/// Elbow arrows are not re-routed here (upstream routes them when the update
+/// has `points` or `fixedSegments`, or is empty): use
+/// [`scene_mutate_element`] (or [`mutate_element_json_with_map`]) for those
+/// updates.
 pub fn mutate_element(
     element: &mut Element,
     env: &mut dyn Env,
@@ -81,9 +87,31 @@ pub fn mutate_element(
 /// On a decode error (an update with the wrong type for a known field) the
 /// element is left unchanged.
 ///
-/// DEVIATION: elbow-arrow re-routing (`updateElbowArrowPoints`) is not ported yet.
+/// Elbow arrows are routed as by `mutateElement` with an empty
+/// `elementsMap` (their points are only normalized, bindings are not
+/// followed); see [`mutate_element_json_with_map`] to route them in a scene.
 pub fn mutate_element_json(
     element: &mut Element,
+    env: &mut dyn Env,
+    updates: &JsonMap,
+) -> Result<bool, DecodeError> {
+    mutate_element_json_with_map(element, ElementsMap::new(&[]), env, updates)
+}
+
+/// `mutateElement(element, elementsMap, updates)`: [`mutate_element_json`]
+/// with the scene's elements, which routes elbow arrows
+/// (`updateElbowArrowPoints`) when the update has `points` or
+/// `fixedSegments`, or is empty (normalization). `elements_map` is
+/// `scene.getNonDeletedElementsMap()`; `element` must not be borrowed from
+/// it (pass a copy, see [`scene_mutate_element`]).
+///
+/// The routing sets `angle: 0`, `x`, `y`, `width`, `height`, `points`,
+/// `fixedSegments` and `startIsSpecial`/`endIsSpecial` as upstream does.
+/// DEVIATION: `mutateElement`'s interactive options (`isDragging`, ...) are
+/// not supported (see [`crate::geometry::elbow_arrow`]).
+pub fn mutate_element_json_with_map(
+    element: &mut Element,
+    elements_map: ElementsMap<'_>,
     env: &mut dyn Env,
     updates: &JsonMap,
 ) -> Result<bool, DecodeError> {
@@ -92,17 +120,42 @@ pub fn mutate_element_json(
     };
 
     let mut effective = JsonMap::new();
-    if let Some(points) = updates.get("points").and_then(Value::as_array) {
-        let pts: Vec<Point> = points
-            .iter()
-            .filter_map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?]))
-            .collect();
-        let (w, h) = size_from_points(&pts);
-        effective.insert("width".into(), number(w));
-        effective.insert("height".into(), number(h));
-    }
-    for (k, v) in updates {
-        effective.insert(k.clone(), v.clone());
+    let routes = element.is_elbow_arrow()
+        && (updates.is_empty() // normalization case
+            || updates.contains_key("points") // repositioning
+            || updates.contains_key("fixedSegments")); // segment fixing
+    if routes {
+        let routed = update_elbow_arrow_points(
+            &{
+                let mut arrow = element.clone();
+                // `x: updates.x ?? element.x`
+                if let Some(x) = updates.get("x").and_then(Value::as_f64) {
+                    arrow.x = x;
+                }
+                if let Some(y) = updates.get("y").and_then(Value::as_f64) {
+                    arrow.y = y;
+                }
+                arrow
+            },
+            elements_map,
+            &elbow_arrow_points_updates(updates),
+        );
+        effective = updates.clone();
+        effective.insert("angle".into(), number(0.0));
+        routed.write_json(&mut effective);
+    } else {
+        if let Some(points) = updates.get("points").and_then(Value::as_array) {
+            let pts: Vec<Point> = points
+                .iter()
+                .filter_map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?]))
+                .collect();
+            let (w, h) = size_from_points(&pts);
+            effective.insert("width".into(), number(w));
+            effective.insert("height".into(), number(h));
+        }
+        for (k, v) in updates {
+            effective.insert(k.clone(), v.clone());
+        }
     }
 
     let mut did_change = false;
@@ -141,6 +194,57 @@ pub fn mutate_element_json(
     next.updated = env.now_ms();
     *element = next;
     Ok(true)
+}
+
+/// `scene.mutateElement(element, updates)` (`Scene.ts`): mutates
+/// `elements[index]` with [`mutate_element_json_with_map`], the elements map
+/// being the scene's non-deleted elements.
+pub fn scene_mutate_element(
+    elements: &mut [Element],
+    index: usize,
+    env: &mut dyn Env,
+    updates: &JsonMap,
+) -> Result<bool, DecodeError> {
+    let mut element = elements[index].clone();
+    let changed = mutate_element_json_with_map(
+        &mut element,
+        ElementsMap::non_deleted(elements),
+        env,
+        updates,
+    )?;
+    elements[index] = element;
+    Ok(changed)
+}
+
+/// The keys of a JSON update that `updateElbowArrowPoints` reads.
+fn elbow_arrow_points_updates(updates: &JsonMap) -> ElbowArrowPointsUpdates {
+    let binding = |key: &str| {
+        updates
+            .get(key)
+            .map(|v| v.as_object().and_then(|m| parse_binding(m.clone())))
+    };
+    ElbowArrowPointsUpdates {
+        points: updates.get("points").and_then(|v| {
+            v.as_array()?
+                .iter()
+                .map(parse_point)
+                .collect::<Option<Vec<_>>>()
+        }),
+        fixed_segments: updates
+            .get("fixedSegments")
+            .map(|v| parse_fixed_segments(v.clone())),
+        start_binding: binding("startBinding"),
+        end_binding: binding("endBinding"),
+        // a JSON update's objects are never the element's own
+        start_binding_is_arrows: false,
+        end_binding_is_arrows: false,
+        has_other_keys: updates.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "points" | "fixedSegments" | "startBinding" | "endBinding"
+            )
+        }),
+    }
 }
 
 /// JS `===` on JSON primitives (numbers compared as f64).

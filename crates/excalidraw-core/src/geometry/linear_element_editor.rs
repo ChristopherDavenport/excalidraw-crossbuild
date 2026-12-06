@@ -21,8 +21,8 @@ use super::utils::{
     deconstruct_linear_or_free_draw_element, get_linear_element_path_segments, LinearPathSegment,
 };
 use crate::env::Env;
-use crate::model::{Binding, Element, ElementData};
-use crate::mutate::{bump_version, mutate_element, size_from_points};
+use crate::model::{binding_json, points_json, Binding, Element, ElementData, JsonMap};
+use crate::mutate::{bump_version, mutate_element, scene_mutate_element, size_from_points};
 use crate::rough::{get_curve_path_ops, get_min_max_xy_from_curve_path_ops, jsmath};
 
 /// One entry of `PointsPositionUpdates` (`types.ts`).
@@ -498,8 +498,8 @@ pub fn get_element_absolute_coords(
 /// `elements[index]` to new local positions, keeping `points[0]` at
 /// `[0, 0]` by shifting `x`/`y` instead.
 ///
-/// TODO(elbow): elbow arrows are re-routed by `mutateElement` upstream
-/// (`updateElbowArrowPoints`); here only their end points are set.
+/// Elbow arrows get only their end points updated, and are routed
+/// (`updateElbowArrowPoints`) between them.
 pub fn move_points(
     elements: &mut [Element],
     index: usize,
@@ -603,19 +603,22 @@ fn update_points(
         }
     };
 
-    let element = &mut elements[index];
-    if is_elbow_arrow(element) {
-        // TODO(elbow): upstream routes the arrow here (`updateElbowArrowPoints`
-        // inside `mutateElement`), and sets `angle: 0`.
-        let changed = mutate_element(element, env, |e| {
-            apply_bindings(e, &other_updates);
-            set_points(e, next_points);
-        });
-        if !changed && sets_binding_object {
-            bump_version(element, env, None);
+    if is_elbow_arrow(&elements[index]) {
+        // `scene.mutateElement` routes the arrow (`updateElbowArrowPoints`)
+        let mut updates = JsonMap::new();
+        if let Some(b) = &other_updates.start_binding {
+            updates.insert("startBinding".into(), binding_json(b.as_ref()));
         }
+        if let Some(b) = &other_updates.end_binding {
+            updates.insert("endBinding".into(), binding_json(b.as_ref()));
+        }
+        updates.insert("points".into(), points_json(&next_points));
+        // (cannot fail: the update is well-formed)
+        let _ = scene_mutate_element(elements, index, env, &updates);
         return;
     }
+
+    let element = &mut elements[index];
 
     let next_coords = get_element_points_coords(element, &next_points);
     let prev_coords = get_element_points_coords(element, element.points().unwrap_or(&[]));

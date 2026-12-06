@@ -524,7 +524,7 @@ fn as_integer(v: &Value) -> Option<i64> {
         .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
 }
 
-fn parse_point(v: &Value) -> Option<Point> {
+pub(crate) fn parse_point(v: &Value) -> Option<Point> {
     let a = v.as_array()?;
     if a.len() != 2 {
         return None;
@@ -532,7 +532,7 @@ fn parse_point(v: &Value) -> Option<Point> {
     Some([a[0].as_f64()?, a[1].as_f64()?])
 }
 
-fn parse_binding(mut m: JsonMap) -> Option<Binding> {
+pub(crate) fn parse_binding(mut m: JsonMap) -> Option<Binding> {
     let element_id = m.shift_remove("elementId")?.as_str()?.to_owned();
     let fixed_point = parse_point(&m.shift_remove("fixedPoint")?)?;
     let mode = BindMode::parse(m.shift_remove("mode")?.as_str()?);
@@ -544,7 +544,7 @@ fn parse_binding(mut m: JsonMap) -> Option<Binding> {
     })
 }
 
-fn parse_fixed_segments(v: Value) -> Option<Vec<FixedSegment>> {
+pub(crate) fn parse_fixed_segments(v: Value) -> Option<Vec<FixedSegment>> {
     v.as_array()?
         .iter()
         .map(|s| {
@@ -785,6 +785,16 @@ fn point(p: &Point) -> Value {
 
 fn points(ps: &[Point]) -> Value {
     Value::Array(ps.iter().map(point).collect())
+}
+
+/// JSON of `points`, as an element update carries them.
+pub fn points_json(ps: &[Point]) -> Value {
+    points(ps)
+}
+
+/// JSON of a `startBinding`/`endBinding` value (`null` for `None`).
+pub fn binding_json(b: Option<&Binding>) -> Value {
+    binding(&b.cloned())
 }
 
 fn opt_string(v: &Option<String>) -> Value {

@@ -16,3 +16,11 @@ thiserror = "2"
 flate2 = "1"
 base64 = "0.22"
 crc32fast = "1"
+
+# Mobile apps ship this library, so optimize for size. Keep symbols (UniFFI's
+# bindgen reads its metadata from them) and keep unwinding (UniFFI turns
+# panics into errors instead of aborting the app).
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "debuginfo"

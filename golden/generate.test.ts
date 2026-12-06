@@ -182,8 +182,9 @@ const getElement = (state: State, id: string) => {
 };
 
 /** what `scene.getNonDeletedElementsMap()` returns, without building a Scene */
+// scene.getNonDeletedElementsMap()
 const nonDeletedElementsMap = (elements: readonly ExcalidrawElement[]) =>
-  getNonDeletedElements(elements).elementsMap;
+  arrayToMap(getNonDeletedElements(elements));
 
 const selectedElementIds = (ids: readonly string[]) =>
   Object.fromEntries(ids.map((id) => [id, true as const]));
@@ -637,9 +638,28 @@ const applyActionsOp = (state: State, op: Op) => {
       state.elements = [...scene.getElementsIncludingDeleted()];
       return;
     }
+    // actionCopy (its selection: groups, bound text, frame children) and
+    // serializeAsClipboardJSON, then the "paste" op with the clipboard's
+    // elements at (x, y)
+    case "copyPaste": {
+      const appState = actionsAppState(state, op);
+      const scene = new Scene(state.elements, { skipValidation: true });
+      const selected = scene.getSelectedElements({
+        selectedElementIds: appState.selectedElementIds,
+        includeBoundTextElement: true,
+        includeElementsInFrames: true,
+      });
+      const clipboard = JSON.parse(
+        serializeAsClipboardJSON({ elements: selected, files: state.files }),
+      );
+      applyActionsOp(state, { ...op, op: "paste", elements: clipboard.elements });
+      return;
+    }
     // App.addElementsFromPasteOrLibrary: restoreElements, then
     // AppDuplicate.duplicateAtSceneCoords at scene coords (x, y), then
-    // scene.replaceAllElements. No frame under the paste position.
+    // scene.replaceAllElements. The pasted elements join the frame under
+    // the paste position (see topLayerFrameAt), as at zoom 1 with nothing
+    // selected.
     case "paste": {
       const scene = new Scene(state.elements, { skipValidation: true });
       const elements = restoreElements(cloneJSON(op.elements), null, {
@@ -649,7 +669,8 @@ const applyActionsOp = (state: State, op: Op) => {
         scene,
         props: {},
         getEffectiveGridSize: () => op.gridSize ?? null,
-        getTopLayerFrameAtSceneCoords: () => null,
+        getTopLayerFrameAtSceneCoords: (coords: { x: number; y: number }) =>
+          topLayerFrameAt(scene, getDefaultActionsAppState(), coords),
       } as any;
       const duplication = new AppDuplicate(app, {
         getPointerCount: () => 0,
@@ -691,6 +712,268 @@ const applyActionsOp = (state: State, op: Op) => {
     }
     case "ungroup": {
       performAction(state, actionUngroup, op);
+      return;
+    }
+  }
+};
+
+// ---------------------------------------------------------------------------
+// frames ops (frame membership by geometry: the frame under a point, and
+// the membership updates after a drag, a resize and drawing a frame): see
+// "Frames ops" in golden/README.md
+// ---------------------------------------------------------------------------
+
+import { DEFAULT_COLLISION_THRESHOLD } from "@excalidraw/common";
+import { pointFrom } from "@excalidraw/math";
+import {
+  addElementsToFrame as framesAddElementsToFrame,
+  getCommonFrameId,
+  getContainingFrame,
+  getElementsInNewFrame,
+  getElementsInResizingFrame,
+  hasBoundingBox,
+  hitElementBoundText,
+  hitElementBoundingBox,
+  hitElementItself,
+  isCursorInFrame,
+  isFrameClippable,
+  isFrameLikeElement,
+  isIframeLikeElement,
+  replaceAllElementsInFrame,
+  updateFrameMembershipOfSelectedElements,
+} from "@excalidraw/element";
+import { AppSelectionTool } from "../../components/App.selectionTool";
+
+/**
+ * `App.getTopLayerFrameAtSceneCoords(sceneCoords, opts)` with
+ * `getElementsAtPosition`, `hitElement` and `isClippedByFrameAt`
+ * (`components/App.tsx`), TRANSCRIBED: they are methods of the App
+ * component. The editor is at `appState.zoom` on a desktop.
+ * HARNESS DEVIATION: frames' name labels are not hit tested
+ * (`frameNameBoundsCache` depends on the rendered view).
+ */
+const topLayerFrameAt = (
+  scene: Scene,
+  appState: Record<string, any>,
+  sceneCoords: { x: number; y: number },
+  opts?: {
+    excludeElementIds?: Record<string, true>;
+    currentFrameId?: string | null;
+  },
+) => {
+  const elementsMap = scene.getNonDeletedElementsMap();
+  const editorInterface = { userAgent: { isMobileDevice: false } } as any;
+  const getElementHitThreshold = (element: ExcalidrawElement) =>
+    Math.max(
+      element.strokeWidth / 2 + 0.1,
+      0.85 * (DEFAULT_COLLISION_THRESHOLD / appState.zoom.value),
+    );
+  const hitElement = (x: number, y: number, element: any) => {
+    if (
+      appState.selectedElementIds[element.id] &&
+      hasBoundingBox([element], appState as any, editorInterface)
+    ) {
+      if (
+        hitElementBoundingBox(
+          pointFrom(x, y),
+          element,
+          elementsMap,
+          getElementHitThreshold(element),
+        )
+      ) {
+        return true;
+      }
+    }
+    if (hitElementBoundText(pointFrom(x, y), element, elementsMap)) {
+      return true;
+    }
+    return hitElementItself({
+      point: pointFrom(x, y),
+      element,
+      threshold: getElementHitThreshold(element),
+      elementsMap,
+      frameNameBound: null,
+    });
+  };
+  const isClippedByFrameAt = (x: number, y: number, element: any) => {
+    const containingFrame = getContainingFrame(element, elementsMap);
+    return (
+      !!containingFrame &&
+      appState.frameRendering.enabled &&
+      appState.frameRendering.clip &&
+      !isIframeLikeElement(element) &&
+      isFrameClippable(element, elementsMap) &&
+      !isCursorInFrame({ x, y }, containingFrame as any, elementsMap)
+    );
+  };
+  // getElementsAtPosition(x, y, {includeLockedElements: true})
+  const getElementsAtPosition = (x: number, y: number) => {
+    const iframeLikes: any[] = [];
+    return scene
+      .getNonDeletedElements()
+      .filter((element) => !(isTextElement(element) && element.containerId))
+      .filter((el) => hitElement(x, y, el))
+      .filter((element) => !isClippedByFrameAt(x, y, element))
+      .filter((el) => {
+        if (isIframeLikeElement(el)) {
+          iframeLikes.push(el);
+          return false;
+        }
+        return true;
+      })
+      .concat(iframeLikes);
+  };
+
+  const framesUnderCursor = scene
+    .getNonDeletedFramesLikes()
+    .filter(
+      (frame) =>
+        !frame.locked && isCursorInFrame(sceneCoords, frame, elementsMap),
+    );
+  if (!framesUnderCursor.length) {
+    return null;
+  }
+  const topLayerFrame = framesUnderCursor.at(-1)!;
+  const hit = getElementsAtPosition(sceneCoords.x, sceneCoords.y).findLast(
+    (element) => !opts?.excludeElementIds?.[element.id],
+  );
+  if (hit) {
+    if (isFrameLikeElement(hit) && !hit.locked) {
+      return topLayerFrame;
+    }
+    const hitElementIndex = scene.getElementIndex(hit.id);
+    const topLayerFrameIndex = scene.getElementIndex(topLayerFrame.id);
+    if (
+      hitElementIndex !== -1 &&
+      topLayerFrameIndex !== -1 &&
+      hitElementIndex <= topLayerFrameIndex
+    ) {
+      return topLayerFrame;
+    }
+    const currentFrame = opts?.currentFrameId
+      ? framesUnderCursor.find((frame) => frame.id === opts.currentFrameId) ??
+        null
+      : null;
+    if (currentFrame) {
+      return currentFrame;
+    }
+    return hit.frameId
+      ? framesUnderCursor.find((frame) => frame.id === hit.frameId) ?? null
+      : null;
+  }
+  return topLayerFrame;
+};
+
+const applyFramesOp = (state: State, op: Op) => {
+  switch (op.op) {
+    // App.selectionTool.ts handleSelectionDragOnPointerUp, run on the real
+    // AppSelectionTool with an App stub: the drop at scene coords
+    // `pointer` after a `moveElements` of the selection. The state is the
+    // one the drag left: selection (extended to groups), editingGroupId,
+    // selectedElementsAreBeingDragged and the frameToHighlight the last
+    // pointermove set (the frame under `pointer`, unless a frame is
+    // dragged).
+    case "dropSelection": {
+      const scene = new Scene(state.elements, { skipValidation: true });
+      const appState: Record<string, any> = {
+        ...actionsAppState(state, op),
+        selectedElementsAreBeingDragged: true,
+        // the viewport at the scene origin: client coords are scene coords
+        offsetLeft: 0,
+        offsetTop: 0,
+      };
+      const selected = scene.getSelectedElements(appState as any);
+      const [x, y]: [number, number] = op.pointer;
+      const opts = {
+        currentFrameId: getCommonFrameId(selected),
+        excludeElementIds: appState.selectedElementIds,
+      };
+      appState.frameToHighlight = selected.some((e) => isFrameLikeElement(e))
+        ? null
+        : topLayerFrameAt(scene, appState, { x, y }, opts);
+      const app = {
+        scene,
+        state: appState,
+        setState: () => {},
+        getTopLayerFrameAtSceneCoords: (
+          sceneCoords: { x: number; y: number },
+          frameOpts?: any,
+        ) => topLayerFrameAt(scene, appState, sceneCoords, frameOpts),
+      } as any;
+      new AppSelectionTool(app).handleSelectionDragOnPointerUp({
+        clientX: x,
+        clientY: y,
+      } as any);
+      state.elements = [...scene.getElementsIncludingDeleted()];
+      return;
+    }
+    // App.tsx handleCanvasPointerUp, `pointerDownState.resize.isResizing`
+    // (transcribed), after a `transform` of the selection
+    case "resizeFrameMembership": {
+      const scene = new Scene(state.elements, { skipValidation: true });
+      const appState = actionsAppState(state, op);
+      const elementsMap = scene.getNonDeletedElementsMap();
+      let nextElements = updateFrameMembershipOfSelectedElements(
+        scene.getElementsIncludingDeleted(),
+        appState,
+        { scene } as any,
+      );
+      const selectedFrames = scene
+        .getSelectedElements(appState)
+        .filter(isFrameLikeElement);
+      for (const frame of selectedFrames) {
+        nextElements = replaceAllElementsInFrame(
+          nextElements,
+          getElementsInResizingFrame(
+            scene.getElementsIncludingDeleted(),
+            frame,
+            appState,
+            elementsMap,
+          ),
+          frame,
+        );
+      }
+      scene.replaceAllElements(nextElements);
+      state.elements = [...scene.getElementsIncludingDeleted()];
+      return;
+    }
+    // App.tsx handleCanvasPointerUp for a newly drawn frame `frameId`
+    // (transcribed)
+    case "newFrameMembership": {
+      const scene = new Scene(state.elements, { skipValidation: true });
+      const frame = getElement(state, op.frameId) as any;
+      const elementsInsideFrame = getElementsInNewFrame(
+        scene.getElementsIncludingDeleted(),
+        frame,
+        scene.getNonDeletedElementsMap(),
+      );
+      scene.replaceAllElements(
+        framesAddElementsToFrame(
+          scene.getElementsMapIncludingDeleted(),
+          elementsInsideFrame,
+          frame,
+        ),
+      );
+      state.elements = [...scene.getElementsIncludingDeleted()];
+      return;
+    }
+    // updateFrameMembershipOfSelectedElements(elements, appState, app)
+    // (element/src/frame.ts) on its own; no commit
+    case "updateFrameMembership": {
+      const scene = new Scene(state.elements, { skipValidation: true });
+      const appState = {
+        selectedElementIds: selectedElementIds(op.selectedElementIds ?? []),
+        selectedElementsAreBeingDragged: op.dragging ?? false,
+        frameToHighlight: op.frameToHighlightId
+          ? getElement(state, op.frameToHighlightId)
+          : null,
+        editingGroupId: op.editingGroupId ?? null,
+      };
+      updateFrameMembershipOfSelectedElements(
+        state.elements,
+        appState as any,
+        { scene } as any,
+      );
       return;
     }
   }
@@ -844,12 +1127,21 @@ const applyOp = (state: State, op: Op): boolean => {
     case "newElement":
     case "insertElements":
     case "paste":
+    case "copyPaste":
     case "deleteSelected":
     case "duplicateSelection":
     case "zindex":
     case "group":
     case "ungroup": {
       applyActionsOp(state, op);
+      return false;
+    }
+    // frames ops
+    case "dropSelection":
+    case "resizeFrameMembership":
+    case "newFrameMembership":
+    case "updateFrameMembership": {
+      applyFramesOp(state, op);
       return false;
     }
     default:
@@ -891,13 +1183,117 @@ const runCase = (goldenCase: GoldenCase) => {
   return steps;
 };
 
+// ---------------------------------------------------------------------------
+// render ops (exportToSvg): see "Render ops" in golden/README.md. Cases named
+// `render-*` run here, asynchronously (exports are async), instead of in the
+// "golden" suite below. Their other ops go through `applyOp`.
+// ---------------------------------------------------------------------------
+
+import { serializeAsClipboardJSON } from "../../clipboard";
+import { exportScene, serializeSvg } from "../../scene/export";
+
+const RENDER_CASE_PREFIX = "render-";
+
+const runRenderCase = async (goldenCase: GoldenCase) => {
+  reseed(goldenCase.seed);
+  const input = cloneJSON(goldenCase.input);
+  const isSceneFile = !Array.isArray(input);
+  const state: State = {
+    elements: isSceneFile ? input.elements ?? [] : input,
+    appState: isSceneFile ? input.appState ?? {} : {},
+    files: isSceneFile ? input.files ?? {} : {},
+  };
+  const steps: (Step & { svg?: string })[] = [];
+  for (const op of goldenCase.ops) {
+    try {
+      if (op.op === "exportToSvg") {
+        // fonts are never inlined: the golden records the <style> without
+        // the @font-face data (see "Render ops" in golden/README.md)
+        const svg = await exportScene({
+          type: "svg",
+          data: {
+            elements: cloneJSON(state.elements) as any,
+            appState: cloneJSON(state.appState) as any,
+            files: cloneJSON(state.files),
+          },
+          config: {
+            ...(op.config ?? {}),
+            ...(op.exportingFrameId
+              ? { exportingFrame: getElement(state, op.exportingFrameId) }
+              : {}),
+            skipInliningFonts: true,
+          } as any,
+        });
+        steps.push({ op: op.op, svg: serializeSvg(svg) });
+      } else {
+        const withAppState = applyOp(state, op);
+        steps.push({
+          op: op.op,
+          elements: cloneJSON(state.elements),
+          ...(withAppState
+            ? {
+                appState: cloneJSON(state.appState),
+                files: cloneJSON(state.files),
+              }
+            : {}),
+        });
+      }
+    } catch (error: any) {
+      steps.push({ op: op.op, error: String(error?.message ?? error) });
+      break;
+    }
+  }
+  return steps;
+};
+
+describe.runIf(
+  fs.readdirSync(CASES_DIR).some(
+    (file) =>
+      file.startsWith(RENDER_CASE_PREFIX) && (!ONLY || file === `${ONLY}.json`),
+  ),
+)("golden-render", () => {
+  fs.mkdirSync(EXPECTED_DIR, { recursive: true });
+
+  const renderCaseFiles = fs
+    .readdirSync(CASES_DIR)
+    .filter((file) => file.startsWith(RENDER_CASE_PREFIX))
+    .filter((file) => file.endsWith(".json"))
+    .filter((file) => !ONLY || file === `${ONLY}.json`)
+    .sort();
+
+  for (const file of renderCaseFiles) {
+    it(file.replace(/\.json$/, ""), async () => {
+      const goldenCase: GoldenCase = JSON.parse(
+        fs.readFileSync(path.join(CASES_DIR, file), "utf8"),
+      );
+      const steps = await runRenderCase(goldenCase);
+      const again = await runRenderCase(goldenCase);
+      expect(JSON.stringify(again)).toEqual(JSON.stringify(steps));
+      fs.writeFileSync(
+        path.join(EXPECTED_DIR, file),
+        `${JSON.stringify(
+          {
+            description: goldenCase.description,
+            seed: goldenCase.seed,
+            upstreamCommit: UPSTREAM_COMMIT,
+            steps,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    });
+  }
+});
+
 const caseFiles = fs
   .readdirSync(CASES_DIR)
   .filter((file) => file.endsWith(".json"))
+  .filter((file) => !file.startsWith(RENDER_CASE_PREFIX))
   .filter((file) => !ONLY || file === `${ONLY}.json`)
   .sort();
 
-describe("golden", () => {
+describe.runIf(caseFiles.length > 0)("golden", () => {
   fs.mkdirSync(EXPECTED_DIR, { recursive: true });
 
   for (const file of caseFiles) {

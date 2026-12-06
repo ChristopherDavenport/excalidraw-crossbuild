@@ -17,29 +17,39 @@
 //!
 //! Not ported: creating bindings interactively (binding strategies,
 //! `bindBindingElement`, `bindOrUnbindBindingElements`, `updateBindings`,
-//! `reanchorBindingsToOutline`, snapping to outlines), duplication and
-//! deletion fix-ups, and elbow-arrow routing.
+//! `reanchorBindingsToOutline`), duplication and deletion fix-ups. Elbow
+//! arrows are routed by [`super::elbow_arrow`] as their points are updated.
 
 use std::collections::HashSet;
 
-use super::bounds::element_center_point;
+use super::bounds::{aabb_for_element, element_center_point, get_center_for_bounds, Bounds};
 use super::collision::{hit_element_itself, intersect_element_with_line_segment, HitTestArgs};
+use super::distance::distance_to_element;
+use super::elbow_arrow::fixed_segments_json;
+use super::heading::{
+    heading_for_point_from_element, heading_is_horizontal, vector_to_heading, Heading,
+};
 use super::linear_element_editor::{
     create_point_at, get_point_at_index_global_coordinates, move_points,
     point_from_absolute_coords, MovePointsOptions, PointUpdate, PointsPositionUpdates,
 };
 use super::math::{
-    clamp, line_segment, point_distance, point_distance_sq, point_rotate_rads,
-    points_equal_default, Point,
+    clamp, line_segment, point_distance, point_distance_sq, point_from_vector, point_rotate_rads,
+    points_equal_default, vector_from_point, vector_normalize, vector_scale, LineSegment, Point,
+    PRECISION,
 };
 use super::type_checks::{
-    get_bound_text_element, is_arrow_element, is_bindable_element, ElementsMap,
+    get_bound_text_element, is_arrow_element, is_bindable_element, is_elbow_arrow,
+    is_rectanguloid_element, ElementsMap,
 };
+use super::utils::get_elbow_arrow_snap_mid_point;
 use crate::env::Env;
-use crate::model::{BindMode, Binding, Element};
-use crate::mutate::{bump_version, mutate_element, size_from_points};
+use crate::json::number;
+use crate::model::{points_json, BindMode, Binding, Element, Field, JsonMap};
+use crate::mutate::{bump_version, mutate_element, scene_mutate_element, size_from_points};
 use crate::rough::jsmath;
 use crate::text::{handle_bind_text_resize, TextMeasurer};
+use serde_json::Value;
 
 /// `BASE_BINDING_GAP` (`binding.ts`): gap between a bound arrow end and
 /// the target's outline, excluding the target's stroke width.
@@ -281,9 +291,6 @@ pub fn get_frame_arrow_ids_to_reattach<'a>(
 ///
 /// `arrow_ids` are visited in scene order (upstream: the set's insertion
 /// order, which is the order of the moved elements).
-///
-/// TODO(elbow): elbow arrows are re-routed upstream; here they get the
-/// non-elbow treatment, without routing.
 pub fn move_frame_arrows(
     elements: &mut [Element],
     arrow_ids: &[String],
@@ -301,24 +308,78 @@ pub fn move_frame_arrows(
         }
         let original = original_elements
             .and_then(|o| o.get(id))
-            .unwrap_or(&elements[ai]);
+            .unwrap_or(&elements[ai])
+            .clone();
         let x = original.x + offset[0];
         let y = original.y + offset[1];
         let points = original.points().map(<[Point]>::to_vec);
-        // TODO(elbow): upstream restores fixed segments and routes elbow
-        // arrows once, with their bound ends already placed
-        mutate_element(&mut elements[ai], env, |e| {
-            e.x = x;
-            e.y = y;
-            if let Some(points) = points {
-                // `getSizeFromPoints` is compared even if the points are equal
-                (e.width, e.height) = size_from_points(&points);
-                if let Some(p) = e.points_mut() {
-                    *p = points;
+        // its points too, as putting its ends on what they're bound to (which
+        // moving it from where it was undoes) changes them
+        let mut moved = JsonMap::new();
+        moved.insert("x".into(), number(x));
+        moved.insert("y".into(), number(y));
+        if let Some(points) = &points {
+            moved.insert("points".into(), points_json(points));
+        }
+        if is_elbow_arrow(&elements[ai]) {
+            if let Some(a) = original.arrow().filter(|a| a.elbowed) {
+                if a.fixed_segments.as_option().is_some_and(|s| !s.is_empty()) {
+                    // routing it keeps its fixed segments, as placed relative to
+                    // its route where it is, so first put its route where it was,
+                    // moved (which doesn't route it, its fixed segments being
+                    // given)
+                    let mut updates = moved.clone();
+                    let field = |f: &Field<bool>| match f {
+                        Field::Set(v) => Some(Value::Bool(*v)),
+                        Field::Null => Some(Value::Null),
+                        Field::Absent => None,
+                    };
+                    if let Some(segs) = a.fixed_segments.as_option() {
+                        updates.insert("fixedSegments".into(), fixed_segments_json(segs));
+                    }
+                    // (`undefined` values are skipped)
+                    if let Some(v) = field(&a.start_is_special) {
+                        updates.insert("startIsSpecial".into(), v);
+                    }
+                    if let Some(v) = field(&a.end_is_special) {
+                        updates.insert("endIsSpecial".into(), v);
+                    }
+                    let _ = scene_mutate_element(elements, ai, env, &updates);
                 }
             }
-        });
-        update_bound_arrow(elements, ai, false, m, env);
+            // updating its points routes it, so route it once, with its bound ends
+            // already on what they're bound to (where its route heads off)
+            let mut points = points.unwrap_or_default();
+            let mut moved_arrow = elements[ai].clone();
+            moved_arrow.x = x;
+            moved_arrow.y = y;
+            if let Some(p) = moved_arrow.points_mut() {
+                p.clone_from(&points);
+            }
+            for (index, update) in
+                get_bound_point_updates(&moved_arrow, ElementsMap::non_deleted(elements))
+            {
+                if let Some(p) = points.get_mut(index) {
+                    *p = update.point;
+                }
+            }
+            moved.insert("points".into(), points_json(&points));
+            let _ = scene_mutate_element(elements, ai, env, &moved);
+            update_arrow_label(elements, id, m, env);
+        } else {
+            mutate_element(&mut elements[ai], env, |e| {
+                e.x = x;
+                e.y = y;
+                if let Some(points) = points {
+                    // `getSizeFromPoints` is compared even if the points are equal
+                    (e.width, e.height) = size_from_points(&points);
+                    if let Some(p) = e.points_mut() {
+                        *p = points;
+                    }
+                }
+            });
+            update_bound_arrow(elements, ai, false, m, env);
+        }
     }
 }
 
@@ -760,4 +821,284 @@ pub fn normalize_fixed_point(fixed_point: Point) -> Point {
         });
     }
     clamped
+}
+
+/// `getHeadingForElbowArrowSnap(p, otherPoint, bindableElement, aabb,
+/// origPoint, elementsMap, zoom)` (`binding.ts`): the direction an elbow
+/// arrow leaves `p` in. `zoom` is `zoom.value`.
+pub fn get_heading_for_elbow_arrow_snap(
+    p: Point,
+    other_point: Point,
+    bindable_element: Option<&Element>,
+    aabb: Option<Bounds>,
+    orig_point: Point,
+    elements_map: ElementsMap<'_>,
+    zoom: Option<f64>,
+) -> Heading {
+    let other_point_heading = vector_to_heading(vector_from_point(other_point, p));
+
+    let (Some(bindable_element), Some(aabb)) = (bindable_element, aabb) else {
+        return other_point_heading;
+    };
+
+    let distance = get_distance_for_binding(orig_point, bindable_element, elements_map, zoom);
+
+    // `!distance`: also when it is 0 (or NaN)
+    if distance.map_or(true, |d| d == 0.0 || d.is_nan()) {
+        return vector_to_heading(vector_from_point(
+            p,
+            element_center_point(bindable_element, elements_map, 0.0, 0.0),
+        ));
+    }
+
+    heading_for_point_from_element(bindable_element, aabb, p)
+}
+
+/// `getDistanceForBinding(point, bindableElement, elementsMap, zoom)`
+/// (`binding.ts`).
+fn get_distance_for_binding(
+    point: Point,
+    bindable_element: &Element,
+    elements_map: ElementsMap<'_>,
+    zoom: Option<f64>,
+) -> Option<f64> {
+    let distance = distance_to_element(bindable_element, elements_map, point);
+    let bind_distance = max_binding_distance_simple(zoom);
+    if distance > bind_distance {
+        None
+    } else {
+        Some(distance)
+    }
+}
+
+/// `bindPointToSnapToElementOutline(arrowElement, bindableElement,
+/// startOrEnd, elementsMap, zoom, customIntersector,
+/// isMidpointSnappingEnabled)` (`binding.ts`): where the arrow's end snaps
+/// to on the outline of `bindable_element` (grown by the binding gap).
+pub fn bind_point_to_snap_to_element_outline(
+    arrow_element: &Element,
+    bindable_element: &Element,
+    start_or_end: StartOrEnd,
+    elements_map: ElementsMap<'_>,
+    zoom: Option<f64>,
+    custom_intersector: Option<LineSegment>,
+    is_midpoint_snapping_enabled: bool,
+) -> Point {
+    let elbowed = is_elbow_arrow(arrow_element);
+    let point = get_point_at_index_global_coordinates(
+        arrow_element,
+        match start_or_end {
+            StartOrEnd::Start => 0,
+            StartOrEnd::End => -1,
+        },
+        elements_map,
+    );
+
+    if arrow_element.points().map_or(0, <[Point]>::len) < 2 {
+        // New arrow creation, so no snapping
+        return point;
+    }
+
+    let edge_point = if is_rectanguloid_element(bindable_element) && elbowed {
+        avoid_rectangular_corner(bindable_element, elements_map, point)
+    } else {
+        point
+    };
+    let adjacent_point = match custom_intersector {
+        Some(c) if !elbowed => c[1],
+        _ => get_point_at_index_global_coordinates(
+            arrow_element,
+            match start_or_end {
+                StartOrEnd::Start => 1,
+                StartOrEnd::End => -2,
+            },
+            elements_map,
+        ),
+    };
+    let binding_gap = get_binding_gap(bindable_element);
+    let aabb = aabb_for_element(bindable_element, elements_map, None);
+    let bindable_center = get_center_for_bounds(aabb);
+    let reach = jsmath::max(bindable_element.width, bindable_element.height) * 2.0;
+
+    let intersection: Option<Point> = if elbowed {
+        let snap = if is_midpoint_snapping_enabled {
+            get_elbow_arrow_snap_mid_point(edge_point, bindable_element, elements_map, zoom)
+        } else {
+            None
+        };
+        let resolved = snap.map_or(point, |s| s.point);
+        // A midpoint on the element's axes fixes the side to bind to. The pointer
+        // can report another side, e.g. horizontal when slightly inside a
+        // diamond's top vertex, which would bind next to the vertex.
+        let is_horizontal = heading_is_horizontal(match snap {
+            Some(s) if s.on_axis => vector_to_heading(vector_from_point(s.point, bindable_center)),
+            _ => heading_for_point_from_element(bindable_element, aabb, point),
+        });
+        let other_point = [
+            if is_horizontal {
+                bindable_center[0]
+            } else {
+                resolved[0]
+            },
+            if !is_horizontal {
+                bindable_center[1]
+            } else {
+                resolved[1]
+            },
+        ];
+        let intersector = custom_intersector.unwrap_or_else(|| {
+            line_segment(
+                other_point,
+                point_from_vector(
+                    vector_scale(
+                        vector_normalize(vector_from_point(resolved, other_point)),
+                        reach,
+                    ),
+                    other_point,
+                ),
+            )
+        });
+        // The ray can cross the outline twice (e.g. a thin rotated diamond), so
+        // take the crossing nearest to the point we aim at
+        closest_to(
+            intersect_element_with_line_segment(
+                bindable_element,
+                elements_map,
+                intersector,
+                binding_gap,
+                false,
+            ),
+            resolved,
+        )
+        .or_else(|| {
+            let another_point = [
+                if !is_horizontal {
+                    bindable_center[0]
+                } else {
+                    resolved[0]
+                },
+                if is_horizontal {
+                    bindable_center[1]
+                } else {
+                    resolved[1]
+                },
+            ];
+            let another_intersector = line_segment(
+                another_point,
+                point_from_vector(
+                    vector_scale(
+                        vector_normalize(vector_from_point(resolved, another_point)),
+                        reach,
+                    ),
+                    another_point,
+                ),
+            );
+            closest_to(
+                intersect_element_with_line_segment(
+                    bindable_element,
+                    elements_map,
+                    another_intersector,
+                    BASE_BINDING_GAP,
+                    false,
+                ),
+                resolved,
+            )
+        })
+    } else {
+        let intersector = custom_intersector.unwrap_or_else(|| {
+            let half_vector = vector_scale(
+                vector_normalize(vector_from_point(edge_point, adjacent_point)),
+                point_distance(edge_point, adjacent_point)
+                    + jsmath::max(bindable_element.width, bindable_element.height)
+                    + binding_gap * 2.0,
+            );
+            line_segment(
+                point_from_vector(half_vector, adjacent_point),
+                point_from_vector(vector_scale(half_vector, -1.0), adjacent_point),
+            )
+        });
+        if point_distance(edge_point, adjacent_point) < 1.0 {
+            Some(edge_point)
+        } else {
+            closest_to(
+                intersect_element_with_line_segment(
+                    bindable_element,
+                    elements_map,
+                    intersector,
+                    binding_gap,
+                    false,
+                ),
+                adjacent_point,
+            )
+        }
+    };
+
+    match intersection {
+        // Too close to determine vector from intersection to edgePoint
+        Some(i) if point_distance_sq(edge_point, i) >= PRECISION => i,
+        _ => edge_point,
+    }
+}
+
+/// `calculateFixedPointForElbowArrowBinding(linearElement, hoveredElement,
+/// startOrEnd, elementsMap, zoom, shouldSnapToOutline,
+/// isMidpointSnappingEnabled)` (`binding.ts`): the `fixedPoint` ratio for
+/// binding the elbow arrow's end to `hovered_element`, snapped to its
+/// outline.
+pub fn calculate_fixed_point_for_elbow_arrow_binding(
+    linear_element: &Element,
+    hovered_element: &Element,
+    start_or_end: StartOrEnd,
+    elements_map: ElementsMap<'_>,
+    zoom: Option<f64>,
+    should_snap_to_outline: bool,
+    is_midpoint_snapping_enabled: bool,
+) -> Point {
+    let bounds = [
+        hovered_element.x,
+        hovered_element.y,
+        hovered_element.x + hovered_element.width,
+        hovered_element.y + hovered_element.height,
+    ];
+    let snapped_point = if should_snap_to_outline {
+        bind_point_to_snap_to_element_outline(
+            linear_element,
+            hovered_element,
+            start_or_end,
+            elements_map,
+            zoom,
+            None,
+            is_midpoint_snapping_enabled,
+        )
+    } else {
+        get_point_at_index_global_coordinates(
+            linear_element,
+            match start_or_end {
+                StartOrEnd::Start => 0,
+                StartOrEnd::End => -1,
+            },
+            elements_map,
+        )
+    };
+    let global_mid_point = [
+        bounds[0] + (bounds[2] - bounds[0]) / 2.0,
+        bounds[1] + (bounds[3] - bounds[1]) / 2.0,
+    ];
+    let non_rotated_snapped_global_point =
+        point_rotate_rads(snapped_point, global_mid_point, -hovered_element.angle);
+
+    // A point-like element has no interior to anchor a proportional point into,
+    // and outline snapping above can fall back to an unrelated point; bind to
+    // the center so the arrow stays put when the element is later resized.
+    if hovered_element.width < MIN_BINDABLE_SIZE || hovered_element.height < MIN_BINDABLE_SIZE {
+        return normalize_fixed_point([0.5, 0.5]);
+    }
+
+    let size_floor = get_binding_gap(hovered_element);
+    normalize_fixed_point([
+        (non_rotated_snapped_global_point[0] - hovered_element.x)
+            / jsmath::max(hovered_element.width, size_floor),
+        (non_rotated_snapped_global_point[1] - hovered_element.y)
+            / jsmath::max(hovered_element.height, size_floor),
+    ])
 }

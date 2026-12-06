@@ -9,6 +9,7 @@
 
 use crate::env::Env;
 use crate::geometry::binding::{
+    calculate_fixed_point_for_elbow_arrow_binding,
     calculate_fixed_point_for_non_elbow_arrow_binding, update_bound_point,
 };
 use crate::geometry::linear_element_editor::{
@@ -99,9 +100,12 @@ fn apply_binding(
 /// `focus_point`), and records the arrow on the target. The end itself is
 /// not moved (see [`bind_arrow_end`]).
 ///
+/// Elbow arrows bound outside the target (any `mode` but `inside`) are bound
+/// in `orbit` mode at their end snapped to the target's outline
+/// (`calculateFixedPointForElbowArrowBinding`, at zoom 1).
+///
 /// Returns `false` if nothing was bound: the arrow or target is missing or
-/// not of a bindable kind, or the arrow is an elbow arrow bound outside its
-/// target (TODO(elbow): `calculateFixedPointForElbowArrowBinding`).
+/// not of a bindable kind.
 pub fn bind_binding_element(
     elements: &mut [Element],
     arrow_id: &str,
@@ -119,23 +123,36 @@ pub fn bind_binding_element(
     if !is_arrow_element(arrow) || !is_bindable_element(target, true) {
         return false;
     }
-    if arrow.is_elbow_arrow() && mode != BindMode::Inside {
-        // TODO(elbow): binding = { elementId, mode: "orbit",
-        // ...calculateFixedPointForElbowArrowBinding(...) }
-        return false;
-    }
-    let fixed_point = calculate_fixed_point_for_non_elbow_arrow_binding(
-        arrow,
-        target,
-        start_or_end,
-        map,
-        focus_point,
-    );
-    let binding = Binding {
-        element_id: target_id.to_owned(),
-        fixed_point,
-        mode,
-        extra: Default::default(),
+    // Inside bound elbow arrow ends stay where they are within the element, with
+    // no outline snapping, the same as other arrows
+    let binding = if arrow.is_elbow_arrow() && mode != BindMode::Inside {
+        Binding {
+            element_id: target_id.to_owned(),
+            mode: BindMode::Orbit,
+            fixed_point: calculate_fixed_point_for_elbow_arrow_binding(
+                arrow,
+                target,
+                start_or_end,
+                map,
+                Some(1.0),
+                true,
+                true,
+            ),
+            extra: Default::default(),
+        }
+    } else {
+        Binding {
+            element_id: target_id.to_owned(),
+            fixed_point: calculate_fixed_point_for_non_elbow_arrow_binding(
+                arrow,
+                target,
+                start_or_end,
+                map,
+                focus_point,
+            ),
+            mode,
+            extra: Default::default(),
+        }
     };
     apply_binding(elements, ai, target_id, binding, start_or_end, env);
     true

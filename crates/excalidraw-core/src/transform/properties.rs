@@ -22,8 +22,8 @@ use crate::geometry::linear_element_editor::{
 use crate::geometry::type_checks::{get_bound_text_element, ElementsMap};
 use crate::geometry::update_bound_elements;
 use crate::model::{
-    roundness_type, Arrowhead, Element, ElementData, FillStyle, FontFamily, StrokeStyle, TextAlign,
-    VerticalAlign,
+    roundness_type, Arrowhead, BindMode, Binding, Element, ElementData, Field, FillStyle,
+    FontFamily, StrokeStyle, TextAlign, VerticalAlign,
 };
 use crate::rough::jsmath;
 use crate::rough::shape::is_transparent;
@@ -32,6 +32,12 @@ use crate::text::sticky_note::{
     normalize_sticky_note_font_size, DEFAULT_STICKY_NOTE_SIZE, STICKY_NOTE_MIN_SIZE,
 };
 use crate::text::{redraw_text_bounding_box, TextMeasurer};
+
+use crate::geometry::binding::calculate_fixed_point_for_elbow_arrow_binding;
+use crate::geometry::elbow_arrow::{
+    update_elbow_arrow_points, update_elbow_arrow_route, ElbowArrowPointsUpdates,
+};
+use crate::geometry::StartOrEnd;
 
 use super::arrow_binding::bind_binding_element;
 use super::sticky::is_sticky_note;
@@ -76,13 +82,12 @@ pub enum Edges {
     Round,
 }
 
-/// `ARROW_TYPE` (`common/src/constants.ts`) minus `elbow`.
-///
-/// TODO(elbow): converting to an elbow arrow needs elbow routing.
+/// `ARROW_TYPE` (`common/src/constants.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArrowType {
     Sharp,
     Round,
+    Elbow,
 }
 
 /// Which end of a linear element an arrowhead is for.
@@ -712,8 +717,13 @@ fn apply_property(
                     .as_ref()
                     .map_or(serde_json::Value::Null, |a| json!(a.as_str()));
                 new_element_with(&mut els[i], env, &Updates::new().set(key, value), false);
-                // TODO(elbow): upstream re-routes elbow arrows here
-                // (`updateElbowArrowRoute`).
+                if els[i].is_elbow_arrow() {
+                    // its route makes room for the arrowheads
+                    let route = update_elbow_arrow_route(&els[i], ElementsMap::non_deleted(els));
+                    let mut updates = Updates::new();
+                    route.write_json(&mut updates.0);
+                    new_element_with(&mut els[i], env, &updates, false);
+                }
             });
         }
         Property::ArrowType(arrow_type) => {
@@ -847,29 +857,29 @@ fn offset_element_after_font_resize(prev: &Element, next: &mut Element, env: &mu
     mutate(next, env, &Updates::new().num("x", x).num("y", y));
 }
 
-/// The callback of `actionChangeArrowType` for sharp and round arrows.
+/// The callback of `actionChangeArrowType` (`actionProperties.tsx`).
 fn change_arrow_type(elements: &mut [Element], i: usize, arrow_type: ArrowType, env: &mut dyn Env) {
     if !matches!(elements[i].data, ElementData::Arrow(_)) {
         return;
     }
+    let to_elbow = arrow_type == ArrowType::Elbow;
     let map = ElementsMap::non_deleted(elements);
     let el = &elements[i];
-    let was_elbowed = el.is_elbow_arrow();
+    let start_point = get_point_at_index_global_coordinates(el, 0, map);
+    let end_point = get_point_at_index_global_coordinates(el, -1, map);
     let mut update = Updates::new()
-        .num("x", el.x)
-        .num("y", el.y)
+        .num("x", if to_elbow { start_point[0] } else { el.x })
+        .num("y", if to_elbow { start_point[1] } else { el.y })
         .set(
             "roundness",
             match arrow_type {
                 ArrowType::Round => json!({ "type": roundness_type::PROPORTIONAL_RADIUS }),
-                ArrowType::Sharp => serde_json::Value::Null,
+                ArrowType::Sharp | ArrowType::Elbow => serde_json::Value::Null,
             },
         )
-        .bool("elbowed", false)
-        .num("angle", el.angle);
-    let points: Vec<[f64; 2]> = if was_elbowed {
-        let start_point = get_point_at_index_global_coordinates(el, 0, map);
-        let end_point = get_point_at_index_global_coordinates(el, -1, map);
+        .bool("elbowed", to_elbow)
+        .num("angle", if to_elbow { 0.0 } else { el.angle });
+    let points: Vec<[f64; 2]> = if to_elbow || el.is_elbow_arrow() {
         let mut moved = el.clone();
         moved.x = start_point[0];
         moved.y = start_point[1];
@@ -884,14 +894,81 @@ fn change_arrow_type(elements: &mut [Element], i: usize, arrow_type: ArrowType, 
     update = update.points("points", &points);
     new_element_with(&mut elements[i], env, &update, false);
 
+    if elements[i].is_elbow_arrow() {
+        // `newElement.fixedSegments = null` (no version bump)
+        if let ElementData::Arrow(a) = &mut elements[i].data {
+            a.fixed_segments = Field::Null;
+        }
+        let map = ElementsMap::non_deleted(elements);
+        let new_element = elements[i].clone();
+        let start_global_point = get_point_at_index_global_coordinates(&new_element, 0, map);
+        let end_global_point = get_point_at_index_global_coordinates(&new_element, -1, map);
+        let linear = new_element.linear().expect("arrows are linear");
+
+        // Inside bound ends keep their anchor within the element, only
+        // orbiting ends are snapped to the outline. Returns the binding and
+        // whether it is the arrow's own (unchanged) binding object.
+        let to_elbow_binding = |binding: Option<&Binding>, start_or_end: StartOrEnd| {
+            let binding = binding?;
+            let bindable = map.get(&binding.element_id)?;
+            Some(if binding.mode == BindMode::Inside {
+                (binding.clone(), true)
+            } else {
+                (
+                    Binding {
+                        fixed_point: calculate_fixed_point_for_elbow_arrow_binding(
+                            &new_element,
+                            bindable,
+                            start_or_end,
+                            map,
+                            Some(1.0),
+                            // `appState.isBindingEnabled`
+                            true,
+                            true,
+                        ),
+                        ..binding.clone()
+                    },
+                    false,
+                )
+            })
+        };
+        let start = to_elbow_binding(linear.start_binding.as_ref(), StartOrEnd::Start);
+        let end = to_elbow_binding(linear.end_binding.as_ref(), StartOrEnd::End);
+
+        let route = update_elbow_arrow_points(
+            &new_element,
+            map,
+            &ElbowArrowPointsUpdates {
+                points: Some(
+                    [start_global_point, end_global_point]
+                        .iter()
+                        .map(|p| [p[0] - new_element.x, p[1] - new_element.y])
+                        .collect(),
+                ),
+                start_binding: Some(start.as_ref().map(|(b, _)| b.clone())),
+                end_binding: Some(end.as_ref().map(|(b, _)| b.clone())),
+                start_binding_is_arrows: start.as_ref().is_some_and(|(_, same)| *same),
+                end_binding_is_arrows: end.as_ref().is_some_and(|(_, same)| *same),
+                fixed_segments: Some(None),
+                has_other_keys: false,
+            },
+        );
+
+        // `{...newElement, startBinding, endBinding, ...route}` (no version bump)
+        let e = &mut elements[i];
+        if let Some(l) = e.linear_mut() {
+            l.start_binding = start.map(|(b, _)| b);
+            l.end_binding = end.map(|(b, _)| b);
+        }
+        route.assign_to(e);
+        return;
+    }
+
     let id = elements[i].id.clone();
-    for start_or_end in [
-        crate::geometry::StartOrEnd::Start,
-        crate::geometry::StartOrEnd::End,
-    ] {
+    for start_or_end in [StartOrEnd::Start, StartOrEnd::End] {
         let binding = elements[i].linear().and_then(|l| match start_or_end {
-            crate::geometry::StartOrEnd::Start => l.start_binding.clone(),
-            crate::geometry::StartOrEnd::End => l.end_binding.clone(),
+            StartOrEnd::Start => l.start_binding.clone(),
+            StartOrEnd::End => l.end_binding.clone(),
         });
         let Some(binding) = binding else { continue };
         if ElementsMap::non_deleted(elements)
@@ -969,7 +1046,8 @@ impl Property {
             "changeArrowType" => Property::ArrowType(match s()? {
                 "sharp" => ArrowType::Sharp,
                 "round" => ArrowType::Round,
-                other => return Err(format!("arrow type {other} (TODO(elbow))")),
+                "elbow" => ArrowType::Elbow,
+                other => return Err(format!("arrow type {other}")),
             }),
             other => return Err(format!("unknown action {other}")),
         })

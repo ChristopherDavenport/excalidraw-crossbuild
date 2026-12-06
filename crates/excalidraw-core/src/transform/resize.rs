@@ -6,9 +6,8 @@
 //! `pointerDownState.originalElements`) and applied to the live elements,
 //! so repeated calls during one gesture don't accumulate error.
 //!
-//! TODO(elbow): elbow arrows are re-routed upstream (`mutateElement` calls
-//! `updateElbowArrowPoints` when their points change); here they are
-//! scaled like other arrows, without routing.
+//! Elbow arrows are routed again as their points are updated
+//! ([`mutate_in_scene`]).
 
 use std::collections::HashSet;
 
@@ -24,7 +23,7 @@ use crate::geometry::type_checks::{
     is_elbow_arrow, is_free_draw_element, is_linear_element, is_text_element, ElementsMap,
 };
 use crate::geometry::{unbind_binding_element, update_bound_elements, StartOrEnd};
-use crate::model::{Element, ElementData};
+use crate::model::{Binding, Element, ElementData, JsonMap};
 use crate::rough::jsmath;
 use crate::text::element::get_bound_text_max_width;
 use crate::text::measurements::{
@@ -34,12 +33,13 @@ use crate::text::sticky_note::{get_sticky_note_min_size, MIN_FONT_SIZE, STICKY_N
 use crate::text::{
     get_font_string, handle_bind_text_resize, measure_text, wrap_text, TextMeasurer,
 };
+use serde_json::Value;
 
 use super::js::{or, sign};
 use super::sticky::{
     get_sticky_note_resize_intent, is_sticky_note, update_sticky_note_layout, StickyBindings,
 };
-use super::update::{mutate, Updates};
+use super::update::{binding_json, mutate, mutate_in_scene, points_json, Updates};
 use super::{TransformHandleDirection, TransformOptions};
 
 fn is_bound_to_container(element: &Element) -> bool {
@@ -612,7 +612,7 @@ pub fn resize_single_element(
             }
         }
 
-        mutate(&mut elements[li], env, &updates);
+        mutate_in_scene(elements, li, env, &updates);
 
         if is_sticky_note(&elements[li]) {
             let opts = get_sticky_note_resize_intent(
@@ -1026,9 +1026,50 @@ pub fn resize_multiple_elements(
                 updates = updates.points("points", points);
             }
 
-            if is_elbow_arrow(orig) {
-                // TODO(elbow): upstream mirrors the fixed points of the
-                // bindings and rescales the fixed segments here.
+            if let Some(a) = orig.arrow().filter(|a| a.elbowed) {
+                // Mirror fixed point binding for elbow arrows
+                // when resize goes into the negative direction
+                let mirrored = |b: &Binding| Binding {
+                    fixed_point: [
+                        if flip_by_x {
+                            -b.fixed_point[0] + 1.0
+                        } else {
+                            b.fixed_point[0]
+                        },
+                        if flip_by_y {
+                            -b.fixed_point[1] + 1.0
+                        } else {
+                            b.fixed_point[1]
+                        },
+                    ],
+                    ..b.clone()
+                };
+                if let Some(b) = &a.linear.start_binding {
+                    updates = updates.set("startBinding", binding_json(&mirrored(b)));
+                }
+                if let Some(b) = &a.linear.end_binding {
+                    updates = updates.set("endBinding", binding_json(&mirrored(b)));
+                }
+                if let (Some(segs), Some(points)) = (a.fixed_segments.as_option(), &rescaled_points)
+                {
+                    let at = |i: i64| usize::try_from(i).ok().and_then(|i| points.get(i));
+                    let segs: Vec<Value> = segs
+                        .iter()
+                        .map(|s| {
+                            // (`undefined` for a missing point)
+                            let mut m = JsonMap::new();
+                            if let Some(p) = at(s.index - 1) {
+                                m.insert("start".into(), points_json(&[*p])[0].clone());
+                            }
+                            if let Some(p) = at(s.index) {
+                                m.insert("end".into(), points_json(&[*p])[0].clone());
+                            }
+                            m.insert("index".into(), Value::from(s.index));
+                            Value::Object(m)
+                        })
+                        .collect();
+                    updates = updates.set("fixedSegments", Value::Array(segs));
+                }
             }
 
             if let ElementData::Image(img) = &orig.data {
@@ -1087,7 +1128,7 @@ pub fn resize_multiple_elements(
         let Some(ei) = ElementsMap::non_deleted(elements).index_of(&id) else {
             continue;
         };
-        mutate(&mut elements[ei], env, &updates);
+        mutate_in_scene(elements, ei, env, &updates);
 
         if is_sticky_note(&elements[ei]) {
             // the content correction runs before the (single) arrow pass, which
