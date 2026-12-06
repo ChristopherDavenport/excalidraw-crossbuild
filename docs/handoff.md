@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, at commit `57b3101`.
+Last updated: 2026-12-06, at commit `14c619f`.
 
 ## Where things stand
 
@@ -21,6 +21,8 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `b3a4662` | App state and files from the FFI, PNG export with the scene embedded |
 | `41664a5` | Libraries (`.excalidrawlib`) and the skeleton API (`convertToExcalidrawElements`) |
 | `57b3101` | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
+| `df53b4a` | UniFFI 0.33 → 0.31.2, for ubrn |
+| `14c619f` | The WebAssembly npm package, the Lit components, the demo and conformance pages, Node.js and three-browser tests |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
