@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `CLAUDE.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-05, with the selection commit (after `bb4b7f2`).
+Last updated: 2026-12-05, at commit `c79fe8b`.
 
 ## Where things stand
 
@@ -15,7 +15,7 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `8f30aee` | Elbow arrows, frame geometry, freedraw hit tests, rendering and SVG export, `excalidraw-fonts`, Obsidian `.md`, copy fix, `android/`, `acceptance/`, `THIRD_PARTY_NOTICES.md` |
 | `34d2b04` | MIT `LICENSE` |
 | `02610b9` | Undo/redo (`history/`), sync increments |
-| (next) | Selection model, selection tool gestures, hit tests, transform handles, selection overlay |
+| `c79fe8b` | Selection model, selection tool gestures, hit tests, transform handles, selection overlay |
 
 Checks at that commit:
 - **Tests:** `cargo test --workspace` passes 582 tests and clippy is clean.
