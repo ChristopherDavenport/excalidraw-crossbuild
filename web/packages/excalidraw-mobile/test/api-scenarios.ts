@@ -658,7 +658,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
       name: "displayListItemsInPaintOrder",
       run: async () => {
         const { doc, rect: r, text, ellipse } = labelledRectAndRotatedEllipse();
-        const list: DisplayList = doc.displayList(false);
+        const list: DisplayList = doc.displayList(false, undefined);
         assert.equal(list.backgroundColor, "#ffffff");
         assert.deepEqual(list.items.map((i) => i.elementId), [r, text, ellipse]);
 
@@ -691,7 +691,28 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
         if (e0.tag === DrawPrimitive_Tags.Path) assert.true(e0.inner.commands.length > 0);
 
         // dark mode filters the background
-        assert.notEqual(doc.displayList(true).backgroundColor, "#ffffff");
+        assert.notEqual(doc.displayList(true, undefined).backgroundColor, "#ffffff");
+      },
+    },
+
+    {
+      name: "displayListCulledToTheViewport",
+      run: async () => {
+        // a viewport lists only what it shows; a label goes with its box
+        const { doc, rect: r, text, ellipse } = labelledRectAndRotatedEllipse();
+        const ids = (list: DisplayList): string[] => list.items.map((i) => i.elementId);
+        const whole = doc.displayList(false, undefined);
+        const left = doc.displayList(false, { x1: -10, y1: -10, x2: 150, y2: 100 });
+        assert.deepEqual(ids(left), [r, text]);
+        for (const [i, item] of left.items.entries()) {
+          assert.deepEqual(item.transform, whole.items[i].transform);
+          assert.equal(item.primitives.length, whole.items[i].primitives.length);
+        }
+        assert.deepEqual(ids(doc.displayList(false, { x1: 180, y1: -10, x2: 400, y2: 100 })), [ellipse]);
+        assert.equal(doc.displayList(false, { x1: 1000, y1: 1000, x2: 1100, y2: 1100 }).items.length, 0);
+        // a moved element follows the viewport
+        doc.moveElements([ellipse], -150, 0);
+        assert.deepEqual(ids(doc.displayList(false, { x1: -10, y1: -10, x2: 150, y2: 100 })), [r, text, ellipse]);
       },
     },
 
@@ -719,7 +740,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
 
         // The display list replays the shapes the export draws: the rectangle's
         // path appears in the SVG, which rounds coordinates to two decimals.
-        const item = doc.displayList(false).items.find((i) => i.elementId === r)!;
+        const item = doc.displayList(false, undefined).items.find((i) => i.elementId === r)!;
         const path = item.primitives[0] as { inner: { commands: PathCommand[] } };
         // Math.round semantics of Rust's f64::round (half away from zero)
         const round2 = (v: number): number => (Math.sign(v) * Math.floor(Math.abs(v) * 100 + 0.5)) / 100;
@@ -884,7 +905,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
                   created.push(id);
                   doc.moveElements([id], 1, 1);
                   doc.setProperty([id], "changeStrokeColor", '{"color":"#e03131"}');
-                  if (i % 5 === 0) doc.displayList(false);
+                  if (i % 5 === 0) doc.displayList(false, undefined);
                   if (i % 7 === 0) doc.toJson(false);
                   await Promise.resolve();
                 }
@@ -897,7 +918,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
         assert.true(errors.length === 0, show(errors.map(String)));
         assert.equal(new Set(created).size, tasks * perTask);
         assert.deepEqual(sorted(doc.elementIds()), sorted(created));
-        assert.equal(doc.displayList(false).items.length, tasks * perTask);
+        assert.equal(doc.displayList(false, undefined).items.length, tasks * perTask);
         const idx: string[] = JSON.parse(doc.elementsJson(true)).map((e: any) => e.index);
         assert.true(strictlyIncreasing(idx));
       },
@@ -918,7 +939,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
           const again = ExcalidrawDocument.open(toBuffer(saved));
           assert.equal(doc.elementsJson(false), again.elementsJson(false), name);
           assert.true(doc.exportSvg(undefined).startsWith("<svg"));
-          assert.true(doc.displayList(false).items.length > 0);
+          assert.true(doc.displayList(false, undefined).items.length > 0);
         }
       },
     },
@@ -945,7 +966,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
             continue;
           }
           opened++;
-          doc.displayList(false);
+          doc.displayList(false, undefined);
           if (doc.isObsidian()) {
             // Opening normalizes some files (version bumps, as upstream's
             // restore does), so the first save may differ from the input;

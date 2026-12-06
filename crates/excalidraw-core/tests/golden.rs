@@ -100,11 +100,28 @@ fn check_display_list_cache(state: &mut State) -> Result<(), String> {
         .filter(|c| !c.is_empty())
         .unwrap_or("#ffffff")
         .to_owned();
-    for dark in [false, true] {
+    // the whole scene, then culled to its top-left quarter
+    let visible: Vec<Element> = state
+        .elements
+        .iter()
+        .filter(|e| !e.is_deleted)
+        .cloned()
+        .collect();
+    let [x1, y1, x2, y2] = excalidraw_core::geometry::bounds::get_common_bounds(&visible, None);
+    let quarter = [x1, y1, (x1 + x2) / 2.0, (y1 + y2) / 2.0];
+    let viewports = [
+        None,
+        Some(quarter).filter(|q| q.iter().all(|v| v.is_finite())),
+    ];
+    for (dark, viewport) in [false, true]
+        .into_iter()
+        .flat_map(|dark| viewports.map(|v| (dark, v)))
+    {
         let config = DisplayListConfig {
             dark,
             canvas_background_color: background.clone(),
             is_exporting: false,
+            viewport,
             ..DisplayListConfig::default()
         };
         let m = TestMeasurer::new();
@@ -136,7 +153,7 @@ fn check_display_list_cache(state: &mut State) -> Result<(), String> {
                     |(a, _)| format!("item {}", a.element_id),
                 );
             return Err(format!(
-                "cached display list (dark: {dark}) differs from the uncached one at {at}"
+                "cached display list (dark: {dark}, viewport: {viewport:?}) differs from the uncached one at {at}"
             ));
         }
     }

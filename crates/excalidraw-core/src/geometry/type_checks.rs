@@ -2,6 +2,8 @@
 //! `packages/element/src/typeChecks.ts` (plus `hasBackground` from
 //! `comparisons.ts`) that the geometry needs.
 
+use std::collections::HashMap;
+
 use crate::model::{BoundElementType, Element, ElementData};
 
 /// Upstream's `ElementsMap` (`Map<id, element>`) as a view over a slice of
@@ -10,10 +12,61 @@ use crate::model::{BoundElementType, Element, ElementData};
 /// Like a `Map` built by iterating the elements in order, the *last*
 /// element with a given id wins. [`ElementsMap::non_deleted`] is the
 /// equivalent of `scene.getNonDeletedElementsMap()`.
+///
+/// A lookup scans the slice, unless the map comes from an [`ElementIndex`]
+/// (as upstream's `Map`, a hash lookup). Code that looks up many ids in one
+/// pass builds an index first.
 #[derive(Clone, Copy, Debug)]
 pub struct ElementsMap<'a> {
     elements: &'a [Element],
     non_deleted: bool,
+    index: Option<&'a HashMap<&'a str, usize>>,
+}
+
+/// An id index over a slice of elements, for an [`ElementsMap`] with
+/// constant-time lookups: [`ElementIndex::map`]. The slice is borrowed, so it
+/// can't change while the index lives.
+#[derive(Debug)]
+pub struct ElementIndex<'a> {
+    elements: &'a [Element],
+    non_deleted: bool,
+    positions: HashMap<&'a str, usize>,
+}
+
+impl<'a> ElementIndex<'a> {
+    /// The index of [`ElementsMap::new`]: every element.
+    pub fn new(elements: &'a [Element]) -> Self {
+        Self::build(elements, false)
+    }
+
+    /// The index of [`ElementsMap::non_deleted`].
+    pub fn non_deleted(elements: &'a [Element]) -> Self {
+        Self::build(elements, true)
+    }
+
+    fn build(elements: &'a [Element], non_deleted: bool) -> Self {
+        let mut positions = HashMap::with_capacity(elements.len());
+        for (i, e) in elements.iter().enumerate() {
+            if !(non_deleted && e.is_deleted) {
+                // the last element with an id wins, as in a `Map`
+                positions.insert(e.id.as_str(), i);
+            }
+        }
+        Self {
+            elements,
+            non_deleted,
+            positions,
+        }
+    }
+
+    /// The map, looking ids up in the index.
+    pub fn map(&self) -> ElementsMap<'_> {
+        ElementsMap {
+            elements: self.elements,
+            non_deleted: self.non_deleted,
+            index: Some(&self.positions),
+        }
+    }
 }
 
 impl<'a> ElementsMap<'a> {
@@ -22,6 +75,7 @@ impl<'a> ElementsMap<'a> {
         Self {
             elements,
             non_deleted: false,
+            index: None,
         }
     }
 
@@ -30,6 +84,7 @@ impl<'a> ElementsMap<'a> {
         Self {
             elements,
             non_deleted: true,
+            index: None,
         }
     }
 
@@ -40,6 +95,9 @@ impl<'a> ElementsMap<'a> {
 
     /// Index in the underlying slice of the element `get(id)` returns.
     pub fn index_of(&self, id: &str) -> Option<usize> {
+        if let Some(index) = self.index {
+            return index.get(id).copied();
+        }
         self.elements
             .iter()
             .rposition(|e| e.id == id && !(self.non_deleted && e.is_deleted))
@@ -235,4 +293,46 @@ pub fn get_container_element<'a>(
         .as_deref()
         .filter(|id| !id.is_empty())?;
     elements_map.get(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_index_finds_what_a_scan_finds() {
+        let el = |id: &str, deleted: bool, x: f64| {
+            Element::from_json(json!({"id": id, "type": "rectangle", "x": x, "isDeleted": deleted}))
+                .unwrap()
+        };
+        // a duplicate id (the last wins) and a deleted last copy
+        let elements = vec![
+            el("a", false, 1.0),
+            el("b", false, 2.0),
+            el("a", false, 3.0),
+            el("c", false, 4.0),
+            el("c", true, 5.0),
+        ];
+        for non_deleted in [false, true] {
+            let index = if non_deleted {
+                ElementIndex::non_deleted(&elements)
+            } else {
+                ElementIndex::new(&elements)
+            };
+            let scan = if non_deleted {
+                ElementsMap::non_deleted(&elements)
+            } else {
+                ElementsMap::new(&elements)
+            };
+            for id in ["a", "b", "c", "missing"] {
+                assert_eq!(index.map().index_of(id), scan.index_of(id), "{id}");
+            }
+        }
+        assert_eq!(ElementIndex::new(&elements).map().index_of("c"), Some(4));
+        assert_eq!(
+            ElementIndex::non_deleted(&elements).map().index_of("c"),
+            Some(3)
+        );
+    }
 }

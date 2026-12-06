@@ -59,10 +59,46 @@ cd apps/demo && pnpm test                    # builds the pages, then Playwright
   embedded scene's zlib bytes and the `data-id`s of upstream's test mode. The
   two steps that export a single frame are skipped: the FFI has no frame
   export.
-- `apps/demo/tests/`: in each browser, three tests:
+- `apps/demo/tests/`: in each browser, three tests and an opt-in one:
   - conformance: the SVG is identical, and the canvas is within tolerance;
   - the API scenarios;
   - the editor: draw, drag, undo, redo, freedraw.
+  - performance (`perf.spec.ts`): skipped unless `PERF=1`, see below.
+
+### Performance
+
+```sh
+cd apps/demo && PERF=1 pnpm exec playwright test perf
+```
+
+`perf.html` times, in each browser, what Android's `PerfTest`
+(`android/excalidraw/src/androidTest/.../PerfTest.kt`) times on the same
+scene: its `bigScene(2000)` ported exactly, `java.util.Random(42)`
+included (2,000 mixed elements with text, freedraw and arrows; about
+110,000 path commands). The labels match PerfTest's: `open`, `displayList
+(first)` and `(again)`, `render whole scene 2048px` (scaled 2048/8000),
+`render 1:1 (2048px window)`, `moveElements(1)`, `displayList after move`,
+`toJson`, `exportSvg (for comparison)`. The web adds:
+
+- `displayList lift only`: the JavaScript side of `displayList`, reading the
+  list from UniFFI's bytes into objects (the generated converter, timed on
+  the same list lowered back to bytes);
+- `drag step: pointerMove`, `drag step: displayList`, `drag step: draw 1:1`
+  and `drag step: total`: a selection-tool drag of one element in 30 steps,
+  per step what the Lit editor did per pointer event before culling (the
+  whole list), drawn on a 1400×900 canvas at zoom 1;
+- `displayList 1:1 viewport` and `render 1:1 viewport list`: the 2048px
+  window again, with the list culled to it (`displayList(dark, viewport)`);
+- `drag step (viewport): displayList`, `draw 1:1` and `total`: the same drag
+  steps with the list culled to the 1400×900 screen, as the Lit view draws.
+
+Each value is the median, minimum and maximum of 5 runs after a warm-up
+(drag steps: of all steps of all runs). Every render reads one pixel back
+with `getImageData` inside its timing, as browsers rasterize later and
+often on the GPU; that forces the drawing to complete. Firefox and WebKit
+round `performance.now()` to 1 ms, so sub-millisecond steps read 0 to 2 ms
+there. The test prints a table per browser and writes
+`apps/demo/perf-results/<browser>.json` (gitignored).
 
 ### The conformance page
 

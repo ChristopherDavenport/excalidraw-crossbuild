@@ -1804,8 +1804,15 @@ impl ExcalidrawDocument {
     /// and frames are drawn as the scene's `frameRendering` says. Sticky-note
     /// date footers use the document's clock in UTC: the local time zone is
     /// not known here.
-    pub fn display_list(&self, dark: bool) -> DisplayList {
-        self.build_display_list(dark, true)
+    ///
+    /// `viewport` is the part of the scene on screen, in scene coordinates:
+    /// only elements whose bounds intersect it are listed (as the web
+    /// editor's renderer culls with `isElementInViewport`), and a label goes
+    /// with its container. Pass it while editing, so that a large scene costs
+    /// what is visible; `None` lists everything.
+    #[uniffi::method(default(viewport = None))]
+    pub fn display_list(&self, dark: bool, viewport: Option<Bounds>) -> DisplayList {
+        self.build_display_list(dark, viewport, true)
     }
 
     /// The scene as an SVG document, as excalidraw.com's "Export image" →
@@ -1944,7 +1951,12 @@ pub fn font_licenses() -> Vec<FontLicense> {
 impl ExcalidrawDocument {
     /// [`ExcalidrawDocument::display_list`], built with or without the
     /// document's display-list cache.
-    fn build_display_list(&self, dark: bool, cached: bool) -> DisplayList {
+    fn build_display_list(
+        &self,
+        dark: bool,
+        viewport: Option<Bounds>,
+        cached: bool,
+    ) -> DisplayList {
         let mut guard = self.lock();
         let Inner {
             scene,
@@ -1967,6 +1979,7 @@ impl ExcalidrawDocument {
             frame_rendering: frame_rendering(&scene.app_state),
             now_ms: env.now_ms() as f64,
             utc_offset_minutes: 0.0,
+            viewport: viewport.map(|b| [b.x1, b.y1, b.x2, b.y2]),
             ..DisplayListConfig::default()
         };
         let cache = &mut display_list_cache[usize::from(dark)];
@@ -2001,8 +2014,8 @@ impl ExcalidrawDocument {
     /// The display list built without the cache, for tests that check the
     /// cached build gives the same result.
     #[doc(hidden)]
-    pub fn display_list_uncached(&self, dark: bool) -> DisplayList {
-        self.build_display_list(dark, false)
+    pub fn display_list_uncached(&self, dark: bool, viewport: Option<Bounds>) -> DisplayList {
+        self.build_display_list(dark, viewport, false)
     }
 }
 

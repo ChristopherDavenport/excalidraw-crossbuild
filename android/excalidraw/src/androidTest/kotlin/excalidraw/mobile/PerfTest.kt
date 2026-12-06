@@ -9,23 +9,31 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.excalidraw_ffi.Bounds
 import uniffi.excalidraw_ffi.DrawPrimitive
 import uniffi.excalidraw_ffi.ExcalidrawDocument
+import uniffi.excalidraw_ffi.PointerKind
+import uniffi.excalidraw_ffi.PointerModifiers
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * Timing of the operations an app does per frame or per gesture on a large
  * scene (~2,000 mixed elements with text and freedraw). Reports medians of
- * [RUNS] runs after a warm-up; writes render-compare/perf.json.
+ * [RUNS] runs after a warm-up (the drag steps: medians over every step of
+ * those runs); writes render-compare/perf.json and perf.txt.
  */
 @RunWith(AndroidJUnit4::class)
 class PerfTest {
     companion object {
         const val RUNS = 5
         const val COUNT = 2000
+        const val DRAG_STEPS = 30
+        const val DRAG_STEP_PX = 3.0
+        val NO_MODIFIERS = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
     }
 
     /** A deterministic scene of [n] elements laid out in a grid. */
@@ -97,6 +105,7 @@ class PerfTest {
         var items = 0
         var primitives = 0
         var commands = 0
+        var viewportItems = 0
         repeat(RUNS + 1) { run ->
             lateinit var doc: ExcalidrawDocument
             val tOpen = time { doc = ExcalidrawDocument.open(bytes) }
@@ -115,6 +124,15 @@ class PerfTest {
                 renderer.draw(canvas, list)
                 canvas.restore()
             }
+            // the same 2048 px window, but listing only what intersects it
+            lateinit var vpList: uniffi.excalidraw_ffi.DisplayList
+            val tListVp = time { vpList = doc.displayList(false, Bounds(0.0, 0.0, 2048.0, 2048.0)) }
+            val tRenderVp = time {
+                canvas.save()
+                renderer.draw(canvas, vpList)
+                canvas.restore()
+            }
+            viewportItems = vpList.items.size
             val tMove = time { doc.moveElements(listOf("e10"), 5.0, 5.0) }
             val tMoveList = time { list = doc.displayList(false) }
             val tSave = time { doc.toJson(false) }
@@ -128,13 +146,45 @@ class PerfTest {
                 rec("open", tOpen); rec("displayList (first)", tList); rec("displayList (again)", tList2)
                 rec("render whole scene 2048px", tRender); rec("render 1:1 (2048px window)", tRender1to1)
                 rec("moveElements(1)", tMove); rec("displayList after move", tMoveList); rec("toJson", tSave); rec("exportSvg (for comparison)", tSvg)
+                rec("displayList 1:1 viewport", tListVp); rec("render 1:1 viewport list", tRenderVp)
             }
+
+            // A selection-tool drag of e10, as web/apps/demo/src/perf-page.ts
+            // runs it: per pointer event, pointerMove, then the display list of
+            // a 2048x2048 window centred on the pointer, drawn at zoom 1.
+            val e10 = JSONObject(doc.elementJson("e10")!!)
+            val x0 = e10.getDouble("x")
+            var px = x0 + e10.getDouble("width") / 2
+            val py = e10.getDouble("y") + e10.getDouble("height") / 2
+            // e10 has a transparent background: select it so that a press inside drags it
+            doc.select(listOf("e10"), false)
+            doc.pointerDown(px, py, PointerKind.MOUSE, NO_MODIFIERS, 0.5)
+            repeat(DRAG_STEPS) {
+                px += DRAG_STEP_PX
+                val tStepMove = time { doc.pointerMove(px, py, NO_MODIFIERS, 0.5) }
+                val vp = Bounds(px - 1024.0, py - 1024.0, px + 1024.0, py + 1024.0)
+                val tStepList = time { vpList = doc.displayList(false, vp) }
+                val tStepDraw = time {
+                    canvas.save()
+                    canvas.translate(-vp.x1.toFloat(), -vp.y1.toFloat())
+                    renderer.draw(canvas, vpList)
+                    canvas.restore()
+                }
+                if (run > 0) {
+                    rec("drag step: pointerMove", tStepMove); rec("drag step: displayList (viewport)", tStepList)
+                    rec("drag step: draw (viewport)", tStepDraw); rec("drag step: total", tStepMove + tStepList + tStepDraw)
+                }
+            }
+            doc.pointerUp(px, py, NO_MODIFIERS)
+            val moved = JSONObject(doc.elementJson("e10")!!).getDouble("x") - x0
+            assertEquals(DRAG_STEPS * DRAG_STEP_PX, moved, 1e-9)
             doc.destroy()
         }
         val out = JSONObject().put("elements", COUNT).put("bytes", bytes.size).put("displayItems", items)
-            .put("primitives", primitives).put("pathCommands", commands).put("device", android.os.Build.MODEL)
+            .put("primitives", primitives).put("pathCommands", commands).put("viewportItems", viewportItems)
+            .put("dragSteps", DRAG_STEPS * RUNS).put("device", android.os.Build.MODEL)
             .put("abi", android.os.Build.SUPPORTED_ABIS.first())
-        val sb = StringBuilder("large scene: $COUNT elements, ${bytes.size / 1024} KiB JSON, $items items, $primitives primitives, $commands path commands\n")
+        val sb = StringBuilder("large scene: $COUNT elements, ${bytes.size / 1024} KiB JSON, $items items, $primitives primitives, $commands path commands, $viewportItems items in the 1:1 viewport list\n")
         for ((k, v) in results) {
             out.put(k, JSONObject().put("medianMs", median(v)).put("minMs", v.min()).put("maxMs", v.max()))
             sb.append(String.format("%-30s median %8.1f ms  (min %.1f, max %.1f)\n", k, median(v), v.min(), v.max()))

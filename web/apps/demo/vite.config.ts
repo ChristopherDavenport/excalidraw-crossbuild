@@ -17,6 +17,7 @@ export default defineConfig({
         conformance: "conformance.html",
         editor: "editor.html",
         scenarios: "scenarios.html",
+        perf: "perf.html",
       },
     },
   },

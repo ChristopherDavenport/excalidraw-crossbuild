@@ -897,6 +897,8 @@ pub fn export_to_canvas(
         embeds_validation_status: Some(HashMap::new()),
         now_ms: config.now_ms,
         utc_offset_minutes: config.utc_offset_minutes,
+        // an export draws everything
+        viewport: None,
     };
     let display_list = build_display_list(
         &elements_for_render,

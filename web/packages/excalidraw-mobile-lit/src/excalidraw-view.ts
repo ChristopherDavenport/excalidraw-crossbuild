@@ -16,6 +16,7 @@ import {
   init,
   loadBundledFonts,
   loadSceneImages,
+  type Bounds,
   type DisplayList,
   type ExcalidrawDocumentLike,
   type ItemTransform,
@@ -294,7 +295,10 @@ export class ExcalidrawView extends LitElement {
     const w = this.clientWidth;
     const h = this.clientHeight;
     const doc = this.doc;
-    const bounds = doc ? displayListBounds(doc.displayList(this.theme === "dark")) : undefined;
+    // the whole scene: no viewport
+    const bounds = doc
+      ? displayListBounds(doc.displayList(this.theme === "dark", undefined))
+      : undefined;
     if (!bounds || w <= 0 || h <= 0) {
       this._zoom = 1;
       this._scrollX = 0;
@@ -375,6 +379,17 @@ export class ExcalidrawView extends LitElement {
     return dpr;
   }
 
+  /** The part of the scene the canvas shows, in scene coordinates. */
+  protected visibleScene(): Bounds {
+    const zoom = this._zoom;
+    return {
+      x1: this._scrollX,
+      y1: this._scrollY,
+      x2: this._scrollX + this.clientWidth / zoom,
+      y2: this._scrollY + this.clientHeight / zoom,
+    };
+  }
+
   /** Paints the background, the display list and the overlay. */
   protected draw(): void {
     if (!this._loaded) return;
@@ -384,7 +399,8 @@ export class ExcalidrawView extends LitElement {
     if (!ctx) return;
     const dpr = this.sizeCanvas(canvas);
     const doc = this.doc;
-    const list = doc ? doc.displayList(this.theme === "dark") : undefined;
+    // only what is on screen, so a large scene costs what is visible
+    const list = doc ? doc.displayList(this.theme === "dark", this.visibleScene()) : undefined;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = list?.backgroundColor ?? "#ffffff";

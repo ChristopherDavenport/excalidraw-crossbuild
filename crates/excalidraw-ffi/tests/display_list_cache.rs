@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use excalidraw_ffi::MeasureError;
 use excalidraw_ffi::{
-    ArrowBindMode, ArrowEnd, ExcalidrawDocument, PointerKind, PointerModifiers, TextMeasurer, Tool,
-    TransformModifiers, ZOrder,
+    ArrowBindMode, ArrowEnd, Bounds, ExcalidrawDocument, PointerKind, PointerModifiers,
+    TextMeasurer, Tool, TransformModifiers, ZOrder,
 };
 use serde_json::{json, Value};
 
@@ -28,22 +28,63 @@ fn new_doc() -> ExcalidrawDocument {
     ExcalidrawDocument::new_empty(Some(Arc::new(Mono)))
 }
 
-/// Compare the cached and uncached display lists in both themes.
+/// Viewports that cut through the test scene.
+const VIEWPORTS: [Bounds; 2] = [
+    Bounds {
+        x1: 0.0,
+        y1: 0.0,
+        x2: 150.0,
+        y2: 150.0,
+    },
+    Bounds {
+        x1: 120.0,
+        y1: -50.0,
+        x2: 400.0,
+        y2: 90.0,
+    },
+];
+
+/// How many checks culled part of the scene (neither nothing nor all).
+static PARTIAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Compare the cached and uncached display lists in both themes, whole and
+/// culled to each of [`VIEWPORTS`]. A culled list is the whole list's items
+/// for the elements in view, in the same order.
 fn check(doc: &ExcalidrawDocument, what: &str) {
     for dark in [false, true] {
+        let whole = doc.display_list(dark, None);
         assert_eq!(
-            doc.display_list(dark),
-            doc.display_list_uncached(dark),
+            whole,
+            doc.display_list_uncached(dark, None),
             "cached display list differs from uncached after {what} (dark = {dark})"
         );
+        for viewport in VIEWPORTS {
+            let culled = doc.display_list(dark, Some(viewport));
+            assert_eq!(
+                culled,
+                doc.display_list_uncached(dark, Some(viewport)),
+                "cached culled list differs from uncached after {what} (dark = {dark}, {viewport:?})"
+            );
+            if !culled.items.is_empty() && culled.items.len() < whole.items.len() {
+                PARTIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            let mut rest = whole.items.iter();
+            for item in &culled.items {
+                assert!(
+                    rest.any(|w| w == item),
+                    "culled item {} is not in the whole list, in order, after {what}",
+                    item.element_id
+                );
+            }
+        }
     }
 }
 
 /// Warm the cache in both themes, so the next change is checked against
 /// entries built before it.
 fn warm(doc: &ExcalidrawDocument) {
-    doc.display_list(false);
-    doc.display_list(true);
+    doc.display_list(false, None);
+    doc.display_list(true, None);
 }
 
 fn el(doc: &ExcalidrawDocument, id: &str) -> Value {
@@ -375,8 +416,8 @@ fn cached_display_list_matches_uncached_through_every_change() {
 
     // --- theme flips --------------------------------------------------
     for i in 0..3 {
-        doc.display_list(true);
-        doc.display_list(false);
+        doc.display_list(true, None);
+        doc.display_list(false, None);
         check(&doc, &format!("theme flip {i}"));
     }
 
@@ -432,4 +473,7 @@ fn cached_display_list_matches_uncached_through_every_change() {
     // --- the scene is still fine after all of it ----------------------
     check(&doc, "the final state of the first document");
     check(&peer, "the final state of the peer");
+    // the viewports really cut through the scene, most of the time
+    let partial = PARTIAL.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(partial > 50, "only {partial} culled lists were partial");
 }

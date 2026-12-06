@@ -8,7 +8,7 @@
 //! them in the scene. Shapes are generated exactly as for export
 //! ([`generate_element_shape`]), so a replay matches the SVG export.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::color::apply_dark_mode_filter;
@@ -19,14 +19,15 @@ use super::sticky_note::{
     STICKY_NOTE_EDGE_SHADOW_OPACITY, STICKY_NOTE_EDGE_SHADOW_WIDTH, STICKY_NOTE_SHADOW_OPACITY,
 };
 use crate::env::Env;
-use crate::geometry::bounds::get_element_absolute_coords;
+use crate::geometry::bounds::{get_element_absolute_coords, get_element_bounds, Bounds};
 use crate::geometry::frame::{get_containing_frame, is_frame_clippable};
 use crate::geometry::linear_element_editor::get_bound_text_element_position;
 use crate::geometry::type_checks::{
     get_bound_text_element, get_container_element, is_arrow_element, is_iframe_like_element,
-    ElementsMap,
+    ElementIndex, ElementsMap,
 };
 use crate::geometry::utils::{get_corner_radius, is_path_a_loop};
+use crate::geometry::viewport::bounds_in_viewport;
 use crate::model::{Element, ElementData, ImageCrop, TextAlign};
 use crate::rough::jsmath::{self, number_to_string as s};
 use crate::rough::{Drawable, Op, OpSetType};
@@ -203,6 +204,12 @@ pub struct DisplayListConfig {
     pub embeds_validation_status: Option<HashMap<String, bool>>,
     pub now_ms: f64,
     pub utc_offset_minutes: f64,
+    /// The part of the scene on screen, `[x1, y1, x2, y2]` in scene
+    /// coordinates: only elements whose bounds intersect it are drawn
+    /// (`Renderer.getVisibleCanvasElements`, `isElementInViewport`); bound
+    /// text goes with its container. `None` draws every element, as an
+    /// export does.
+    pub viewport: Option<[f64; 4]>,
 }
 
 impl Default for DisplayListConfig {
@@ -215,6 +222,7 @@ impl Default for DisplayListConfig {
             embeds_validation_status: None,
             now_ms: 0.0,
             utc_offset_minutes: 0.0,
+            viewport: None,
         }
     }
 }
@@ -401,14 +409,24 @@ impl ConfigKey {
     }
 }
 
-/// A cached fragment: the element it was built from, its primitives, and its
-/// absolute coords (`getElementAbsoluteCoords`; a linear element's come from
-/// its generated curve, which upstream's `ShapeCache` also keeps). The coords
-/// are only used for elements other than text, whose coords depend on an
-/// arrow container.
+/// What the cache keeps for one element: the element it was computed from,
+/// its bounds once a viewport needed them, and its fragment once drawn.
 #[derive(Clone, Debug)]
 struct CacheEntry {
     element: Element,
+    /// `getElementBounds` (upstream caches them per element too:
+    /// `ElementBounds.boundsCache`). Only taken for elements that aren't
+    /// bound text, whose bounds don't depend on other elements.
+    bounds: Option<Bounds>,
+    fragment: Option<Fragment>,
+}
+
+/// A drawn element's primitives and its absolute coords
+/// (`getElementAbsoluteCoords`; a linear element's come from its generated
+/// curve, which upstream's `ShapeCache` also keeps). The coords are only used
+/// for elements other than text, whose coords depend on an arrow container.
+#[derive(Clone, Debug)]
+struct Fragment {
     primitives: Arc<[Primitive]>,
     coords: [f64; 6],
 }
@@ -419,7 +437,9 @@ struct CacheEntry {
 /// generated shapes kept per element, by theme) and of `renderElement.ts`'s
 /// `elementWithCanvasCache`. Only the primitives are cached, since they
 /// depend on the element alone; the transform, frame clip, opacity and clip
-/// rect depend on other elements and are computed on every build.
+/// rect depend on other elements and are computed on every build. With a
+/// viewport, each element's bounds are cached too, so elements off screen
+/// cost a lookup.
 ///
 /// DEVIATION: upstream keys its cache by the element object (a `WeakMap`).
 /// Elements are values here, so an entry is keyed by element id and hits only
@@ -456,11 +476,14 @@ impl DisplayListCache {
 
     /// The number of cached fragments.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries
+            .values()
+            .filter(|e| e.fragment.is_some())
+            .count()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 
     /// Clears the cache unless it was built under `key`.
@@ -479,26 +502,38 @@ impl DisplayListCache {
             .then_some(entry)
     }
 
+    /// The entry for `element`, replaced by an empty one unless it was
+    /// computed from this very element.
+    fn entry(&mut self, element: &Element) -> &mut CacheEntry {
+        if self.get(element).is_none() {
+            self.entries.insert(
+                element.id.clone(),
+                CacheEntry {
+                    element: element.clone(),
+                    bounds: None,
+                    fragment: None,
+                },
+            );
+        }
+        self.entries.get_mut(&element.id).expect("inserted above")
+    }
+
     fn insert(&mut self, element: &Element, primitives: &Arc<[Primitive]>, coords: [f64; 6]) {
         #[cfg(test)]
         {
             self.misses += 1;
         }
-        self.entries.insert(
-            element.id.clone(),
-            CacheEntry {
-                element: element.clone(),
-                primitives: Arc::clone(primitives),
-                coords,
-            },
-        );
+        self.entry(element).fragment = Some(Fragment {
+            primitives: Arc::clone(primitives),
+            coords,
+        });
     }
 
-    /// Drops the fragments of elements that `items` does not draw (deleted or
-    /// removed from the scene).
-    fn retain_drawn(&mut self, items: &[DisplayItem]) {
-        let drawn: HashSet<&str> = items.iter().map(|i| i.element_id.as_str()).collect();
-        self.entries.retain(|id, _| drawn.contains(id.as_str()));
+    /// Drops the entries of elements no longer in the scene (deleted or
+    /// removed). Elements outside the viewport keep theirs, so panning
+    /// doesn't regenerate them.
+    fn retain_scene(&mut self, map: ElementsMap<'_>) {
+        self.entries.retain(|id, _| map.get(id).is_some());
     }
 }
 
@@ -658,7 +693,12 @@ impl Builder<'_> {
         element: &Element,
         map: ElementsMap<'_>,
     ) -> (Arc<[Primitive]>, [f64; 6]) {
-        if let Some(found) = self.cache.as_deref().and_then(|c| c.get(element)) {
+        if let Some(found) = self
+            .cache
+            .as_deref()
+            .and_then(|c| c.get(element))
+            .and_then(|e| e.fragment.as_ref())
+        {
             let coords = if element.text().is_none() {
                 found.coords
             } else {
@@ -672,6 +712,23 @@ impl Builder<'_> {
             cache.insert(element, &primitives, coords);
         }
         (primitives, coords)
+    }
+
+    /// Whether `element` (not bound text) is drawn: always without a
+    /// viewport, else when `isElementInViewport`. Its bounds come from the
+    /// cache when it has them.
+    fn in_viewport(&mut self, element: &Element, map: ElementsMap<'_>) -> bool {
+        let Some(viewport) = self.config.viewport else {
+            return true;
+        };
+        let bounds = match self.cache.as_deref_mut() {
+            Some(cache) => *cache
+                .entry(element)
+                .bounds
+                .get_or_insert_with(|| get_element_bounds(element, map, false)),
+            None => get_element_bounds(element, map, false),
+        };
+        bounds_in_viewport(bounds, viewport)
     }
 
     /// Adds `element`'s item, then its placeholder label if it is an
@@ -826,7 +883,9 @@ fn build(
     if let Some(c) = cache.as_deref_mut() {
         c.prepare(ConfigKey::of(config));
     }
-    let map = ElementsMap::non_deleted(elements);
+    // every element is looked up several times (frame, container, bound text)
+    let index = ElementIndex::non_deleted(elements);
+    let map = index.map();
     let items = {
         let mut b = Builder {
             config,
@@ -844,7 +903,7 @@ fn build(
                 .and_then(|t| t.container_id.as_deref())
                 .filter(|c| !c.is_empty())
                 .is_some_and(|c| map.get(c).is_some());
-            if contained {
+            if contained || !b.in_viewport(element, map) {
                 continue;
             }
             b.element(element, map, true);
@@ -853,14 +912,14 @@ fn build(
             }
         }
         for element in elements.iter().filter(|e| is_iframe_like_element(e)) {
-            if !element.is_deleted {
+            if !element.is_deleted && b.in_viewport(element, map) {
                 b.element(element, map, true);
             }
         }
         b.items
     };
     if let Some(c) = cache {
-        c.retain_drawn(&items);
+        c.retain_scene(map);
     }
     DisplayList {
         background_color: apply_dark_mode_filter(view_background_color, config.dark),
@@ -1171,5 +1230,60 @@ mod tests {
         assert!(!cache.entries.contains_key("id0"));
         assert_eq!(cached(&elements, &config, &mut cache), want);
         assert!(want.items.iter().any(|i| i.element_id == "id0"));
+    }
+
+    fn drawn_ids(list: &DisplayList) -> Vec<&str> {
+        list.items.iter().map(|i| i.element_id.as_str()).collect()
+    }
+
+    #[test]
+    fn viewport_culls_elements_and_keeps_their_fragments() {
+        let _registry = registry_lock();
+        let elements = cache_scene();
+        let small = DisplayListConfig {
+            viewport: Some([0.0, 0.0, 150.0, 150.0]),
+            ..DisplayListConfig::default()
+        };
+        let all = DisplayListConfig {
+            viewport: Some([-1000.0, -1000.0, 2000.0, 2000.0]),
+            ..DisplayListConfig::default()
+        };
+        // the rectangle (with its label) and the arrow are in view
+        let want_small = uncached(&elements, &small);
+        assert_eq!(drawn_ids(&want_small), ["r", "t", "a"]);
+        // a viewport holding everything draws what no viewport draws
+        let want_all = uncached(&elements, &DisplayListConfig::default());
+        assert_eq!(uncached(&elements, &all), want_all);
+
+        let mut cache = DisplayListCache::new();
+        assert_eq!(cached(&elements, &small, &mut cache), want_small);
+        assert_eq!(cache.len(), 3);
+        assert_eq!(cached(&elements, &all, &mut cache), want_all);
+        let misses = cache.misses;
+        // panning away and back generates nothing: fragments off screen stay
+        assert_eq!(cached(&elements, &small, &mut cache), want_small);
+        assert_eq!(cached(&elements, &all, &mut cache), want_all);
+        assert_eq!(cache.misses, misses);
+        assert_eq!(cache.len(), elements.len() - 1);
+    }
+
+    #[test]
+    fn a_moved_element_enters_the_viewport() {
+        let _registry = registry_lock();
+        let mut elements = cache_scene();
+        let small = DisplayListConfig {
+            viewport: Some([0.0, 0.0, 150.0, 150.0]),
+            ..DisplayListConfig::default()
+        };
+        let mut cache = DisplayListCache::new();
+        cached(&elements, &small, &mut cache);
+        // the cached bounds of the ellipse must not keep it out once it moves
+        let i = index_of(&elements, "e");
+        mutate::mutate_element(&mut elements[i], &mut DeterministicEnv::new(3), |e| {
+            e.x = 40.0;
+        });
+        let list = cached(&elements, &small, &mut cache);
+        assert_eq!(list, uncached(&elements, &small));
+        assert!(drawn_ids(&list).contains(&"e"));
     }
 }

@@ -348,7 +348,7 @@ fn labelled_rect_and_rotated_ellipse() -> (ExcalidrawDocument, String, String, S
 fn display_list_items_in_paint_order() {
     use excalidraw_ffi::{DrawPrimitive, PathCommand, TextAnchor};
     let (doc, rect, text, ellipse) = labelled_rect_and_rotated_ellipse();
-    let list = doc.display_list(false);
+    let list = doc.display_list(false, None);
     assert_eq!(list.background_color, "#ffffff");
     let ids: Vec<&str> = list.items.iter().map(|i| i.element_id.as_str()).collect();
     assert_eq!(ids, [rect.as_str(), text.as_str(), ellipse.as_str()]);
@@ -385,7 +385,7 @@ fn display_list_items_in_paint_order() {
     );
 
     // dark mode filters the background
-    assert_ne!(doc.display_list(true).background_color, "#ffffff");
+    assert_ne!(doc.display_list(true, None).background_color, "#ffffff");
 }
 
 #[test]
@@ -423,7 +423,7 @@ fn export_svg_draws_the_elements() {
 
     // The display list replays the shapes the export draws: the rectangle's
     // path appears in the SVG, which rounds coordinates to two decimals.
-    let list = doc.display_list(false);
+    let list = doc.display_list(false, None);
     let item = list.items.iter().find(|i| i.element_id == rect).unwrap();
     let DrawPrimitive::Path { commands, .. } = &item.primitives[0] else {
         panic!("expected a path");

@@ -16,7 +16,7 @@ describe("excalidraw-mobile in Node.js", () => {
 
   it("opens a scene and builds its display list", () => {
     const doc = ExcalidrawDocument.open(scene("render-basic"));
-    const list = doc.displayList(false);
+    const list = doc.displayList(false, undefined);
     expect(list.items.length).toBeGreaterThan(0);
     expect(list.items[0].primitives[0].tag).toBe(DrawPrimitive_Tags.Path);
     expect(doc.exportSvg(undefined)).toMatch(/^<svg/);

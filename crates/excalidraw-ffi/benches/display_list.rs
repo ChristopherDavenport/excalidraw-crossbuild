@@ -14,6 +14,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use excalidraw_core::env::SystemEnv;
+use excalidraw_core::geometry::bounds::get_common_bounds;
 use excalidraw_core::geometry::freedraw::get_freedraw_outline_points;
 use excalidraw_core::history::types::default_history_app_state;
 use excalidraw_core::history::{CaptureUpdateAction, History, Store};
@@ -28,7 +29,8 @@ use excalidraw_core::render::shape::{
 };
 use excalidraw_core::restore::{load_scene, RestoreOptions};
 use excalidraw_ffi::{
-    DisplayList as FfiDisplayList, ExcalidrawDocument, PointerAction, PointerKind, PointerModifiers,
+    Bounds, DisplayList as FfiDisplayList, ExcalidrawDocument, PointerAction, PointerKind,
+    PointerModifiers,
 };
 use excalidraw_fonts::FontMeasurer;
 use serde_json::Value;
@@ -133,10 +135,22 @@ fn grabs(doc: &ExcalidrawDocument, el: &Value) -> bool {
     ok
 }
 
+/// A 1400x900 viewport (a desktop browser window at zoom 1) centred on
+/// scene point (x, y).
+fn viewport_at(x: f64, y: f64) -> Bounds {
+    Bounds {
+        x1: x - 700.0,
+        y1: y - 450.0,
+        x2: x + 700.0,
+        y2: y + 450.0,
+    }
+}
+
 /// Drags the rectangle `el` (JSON) by `DRAG_STEPS` small steps, timing each
-/// `pointer_move` and the `display_list(false)` after it. Returns the two
-/// stats and how far the element moved in the document.
-fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, f64) {
+/// `pointer_move` and the `display_list(false)` after it: whole, uncached,
+/// and culled to [`viewport_at`] the element. Returns the stats and how far
+/// the element moved in the document.
+fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, Stat, f64) {
     let id = el["id"].as_str().unwrap_or_default().to_owned();
     let (cx, cy) = center_of(el);
     doc.clear_selection();
@@ -144,6 +158,7 @@ fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, f64) {
     let mut moves = Vec::with_capacity(DRAG_STEPS);
     let mut lists = Vec::with_capacity(DRAG_STEPS);
     let mut uncached = Vec::with_capacity(DRAG_STEPS);
+    let mut culled = Vec::with_capacity(DRAG_STEPS);
     let (mut lx, mut ly) = (cx, cy);
     for i in 1..=DRAG_STEPS {
         lx = cx + 3.0 * i as f64;
@@ -155,12 +170,16 @@ fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, f64) {
         moves.push(ms(t.elapsed()));
         drop(action);
         let t = Instant::now();
-        let list = doc.display_list(false);
+        let list = doc.display_list(false, None);
         lists.push(ms(t.elapsed()));
         drop(list);
         let t = Instant::now();
-        let list = doc.display_list_uncached(false);
+        let list = doc.display_list_uncached(false, None);
         uncached.push(ms(t.elapsed()));
+        drop(list);
+        let t = Instant::now();
+        let list = doc.display_list(false, Some(viewport_at(lx, ly)));
+        culled.push(ms(t.elapsed()));
         drop(list);
     }
     doc.pointer_up(lx, ly, modifiers()).expect("pointer_up");
@@ -170,7 +189,13 @@ fn drag(doc: &ExcalidrawDocument, el: &Value) -> (Stat, Stat, Stat, f64) {
     )
     .expect("element JSON");
     let moved = after["x"].as_f64().unwrap_or(0.0) - el["x"].as_f64().unwrap_or(0.0);
-    (stat(moves), stat(lists), stat(uncached), moved)
+    (
+        stat(moves),
+        stat(lists),
+        stat(uncached),
+        stat(culled),
+        moved,
+    )
 }
 
 fn main() {
@@ -376,12 +401,22 @@ fn main() {
     println!("  (e) ExcalidrawDocument::display_list, end to end");
     row(
         "(e) display_list(false)",
-        measure(|| doc.display_list(false)),
+        measure(|| doc.display_list(false, None)),
     );
-    row("(e) display_list(true)", measure(|| doc.display_list(true)));
+    row(
+        "(e) display_list(true)",
+        measure(|| doc.display_list(true, None)),
+    );
     row(
         "(e) display_list_uncached(false)",
-        measure(|| doc.display_list_uncached(false)),
+        measure(|| doc.display_list_uncached(false, None)),
+    );
+    let [sx1, sy1, _, _] = get_common_bounds(&elements, None);
+    let window = viewport_at(sx1 + 700.0, sy1 + 450.0);
+    let in_view = doc.display_list(false, Some(window)).items.len();
+    row(
+        &format!("(e) 1400x900 viewport ({in_view} items)"),
+        measure(|| doc.display_list(false, Some(window))),
     );
     println!();
     println!("display list: {items} items, {primitives} primitives, {path_commands} path commands");
@@ -411,11 +446,12 @@ fn main() {
             println!("  no filled rectangle {label} in the scene");
             continue;
         };
-        let (moves, lists, uncached, moved) = drag(&doc, el);
+        let (moves, lists, uncached, culled, moved) = drag(&doc, el);
         println!("  {label} (moved {moved:.0} px in x): pointer_move, then display_list");
         row("pointer_move", moves);
         row("display_list(false) after each move", lists);
         row("display_list_uncached(false), same", uncached);
+        row("display_list, 1400x900 viewport", culled);
         drag_stat = Some(moves);
     }
     println!();

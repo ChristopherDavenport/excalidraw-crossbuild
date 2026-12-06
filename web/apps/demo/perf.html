@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Performance on a large scene</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <nav><a href="./index.html">Home</a><a href="./editor.html">Editor</a></nav>
+    <h1>Performance on a large scene</h1>
+    <p>
+      Android's <code>PerfTest</code> in this browser: the same 2,000-element scene, the same
+      operations, medians of 5 runs after a warm-up, plus the steps of a drag as the Lit editor runs
+      them. Every render reads one pixel back (<code>getImageData</code>) inside its timing, so the
+      drawing has completed.
+    </p>
+    <p id="status">Running…</p>
+    <pre id="output"></pre>
+    <script type="module" src="./src/perf-page.ts"></script>
+  </body>
+</html>

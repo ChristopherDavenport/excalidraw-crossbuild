@@ -112,7 +112,7 @@ Other operations:
 - `enableIncrements` / `takeIncrements` (each change as upstream's store increments, for sync);
 - `updateElement` (a raw `scene.mutateElement`; elbow arrows are re-routed; joins the next undo step unless given an `UndoCapture`);
 - `toObsidianMarkdown` (saves an opened `.excalidraw.md` with its notes and frontmatter intact);
-- `displayList` (what to draw, for Canvas / CoreGraphics; each element's drawing is cached by its content and the theme, so a redraw after an edit regenerates only the changed elements) and `exportSvg`;
+- `displayList` (what to draw, for Canvas / CoreGraphics) and `exportSvg`. Each element's drawing is cached by its content and the theme, so a redraw after an edit regenerates only the changed elements. Pass the `viewport` (the scene rectangle on screen) while editing: only the elements in view are listed, as the web editor's renderer culls them, so a large scene costs what is visible;
 - PNG export: `exportCanvas` (the bitmap size, scale, offset, background and display list of excalidraw.com's PNG export) and `embedSceneInPng` (turns the app's PNG into an `.excalidraw.png`). On Android, `ExcalidrawPngExport.export(doc, fonts, configJson, embedScene = true)` does both.
 
 Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`. To build for devices:

@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, after commit `a115c27`, with the throwing-measurer fix (not yet committed).
+Last updated: 2026-12-06, with drag performance stage 1 (viewport culling and an indexed `ElementsMap`).
 
 ## Where things stand
 
@@ -23,7 +23,8 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `57b3101` | Display-list caching per element, the freedraw path fix, the `display_list` benchmark |
 | `df53b4a` | UniFFI 0.33 → 0.31.2, for ubrn |
 | `14c619f` | The WebAssembly npm package, the Lit components, the demo and conformance pages, Node.js and three-browser tests |
-| (uncommitted) | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
+| `5100ced` | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
+| (this commit) | Drag performance stage 1: `displayList(dark, viewport)` culls to the viewport, `ElementIndex` makes the build's lookups O(1); the web perf page |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
@@ -46,6 +47,12 @@ Checks after the throwing-measurer fix:
   - Browsers: 9/9, with 31/31 API scenarios in each of Chromium, Firefox and WebKit.
   - Nothing is skipped for the throwing measurer any more.
 
+Checks after drag performance stage 1:
+- **Rust:** 689 tests pass, both clippy runs are clean, and golden is 197 cases and 1373 steps exact (with the culled comparison).
+- **Kotlin:** 40/40 on the JVM; 39/39 on the emulator (with `PerfTest`). The render comparison shows only its known differences.
+- **Acceptance:** exit 0.
+- **Web:** Node.js 69 pass, 2 skipped. Browsers 9/9, with 32/32 API scenarios in each.
+
 ## Decisions the user made
 
 - **Architecture:** a Rust core with UniFFI, rather than separate native Kotlin and Swift ports. The first milestone was the model and edit core.
@@ -63,11 +70,9 @@ Checks after the throwing-measurer fix:
   7. ~~Display-list caching per element version~~ (done; see below).
 - **After item 7 and the web package:** the user chose to work through these one at a time, in this order:
   1. ~~A throwing foreign `TextMeasurer` made recoverable on wasm~~ (done; see "A throwing measurer (done)").
-  2. **Next:** drag performance. Measure first (the bench, `PerfTest`, and the web editor), then choose between:
-     - an incremental display-list call;
-     - a per-item `Picture`/`RenderNode` cache;
-     - viewport culling.
-     See "Display-list caching".
+  2. Drag performance. Measured first (see "Display-list caching"); the user agreed to two stages:
+     - **Stage 1 (done, see "Drag performance stage 1"):** viewport culling and an indexed `ElementsMap`.
+     - **Next, stage 2, if the new measurements still call for it:** an incremental display-list call (only the changed items) and per-item render caches (`RenderNode`/`Picture` on Android, `Path2D` on the web). Those matter when the whole scene is in view (zoomed out).
   3. One conformance report for every platform: Android's `RenderComparisonTest` on the golden export configs and upstream's SVGs, as `web/apps/demo/src/conformance.ts` does.
   4. The Lit editor's gaps: text editing (an overlay textarea), two-finger pan and zoom, hover `pointerMove`, a real rotation handle.
   5. npm publishing:
@@ -230,6 +235,19 @@ Checks after the throwing-measurer fix:
   - an incremental FFI call that returns only the items whose fragment changed since a given list (plus the paint order), so Kotlin keeps unchanged items;
   - a per-item `Picture`/`RenderNode` cache in `ExcalidrawCanvasRenderer`, upstream's `elementWithCanvasCache` on the app side;
   - culling to the viewport, as upstream's `getVisibleElements` does.
+- **Measured again for item 2 (2026-12-06):** `PerfTest`'s 2,000-element scene (109,877 path commands), ported to `web/apps/demo/perf.html` (`PERF=1 pnpm exec playwright test perf`). One drag step, median ms:
+
+  | | move | `displayList` | of which the lift into JS/Kotlin | draw at 1:1 | total |
+  |---|---|---|---|---|---|
+  | Android emulator | 7.0 (`moveElements`) | 54.7 | most (Rust side a few ms) | 38.3 (2048 px) | ~100 |
+  | Chromium | 0.9 | 8.5 | 9.2 | 8.5 (1400×900) | 18.2 |
+  | WebKit | 1 | 10 | 8 | 23 | 35 |
+  | Firefox | 4 | 34 | 18 | 13 | 51 |
+
+  - Host Rust (the bench's own scene, 350k commands): `pointer_move` 1.5, `display_list` 6.9. That is a warm build of 4.3, conversion 1.8 and lowering 1.8.
+  - Most of a warm build is `ElementsMap` lookups. `ElementsMap::get` is a linear `rposition` scan (upstream's is a `Map`), and the per-element frame, frame-clip, bound-text and text-coords lookups each cost about 0.6 ms.
+  - Firefox runs the wasm 4–7× slower than Chromium (`open` 237 against 32 ms); not investigated.
+  - At 1:1 a phone or browser viewport shows about a tenth of the scene, yet everything is lifted and drawn.
 - **Memory:** the cache keeps each element and its primitives resident: about 20 MB of path commands on the 2,000-element bench scene, mostly freedraw outlines. Upstream keeps its shapes and canvases resident too. There is no API to clear the cache. Dropping the document frees it.
 
 ## Web (done): how it fits together
@@ -285,6 +303,45 @@ Checks after the throwing-measurer fix:
   - the `lib.rs` unit test of the adapter's fallback and cache clearing.
   - `throwingMeasurerLeavesDocumentUsable`, now run on the JVM, the emulator, Node.js and the three browsers.
 
+## Drag performance stage 1 (done): how it fits together
+
+- **Culling:**
+  - `DisplayListConfig.viewport` holds the scene rectangle on screen; the cache's `ConfigKey` ignores it.
+  - `build` skips elements whose bounds miss it. That ports `isElementInViewport` (`geometry/viewport.rs`) and `Renderer.getVisibleCanvasElements`. Bound text goes with its container, and iframe-likes are culled too.
+  - The caller passes the rectangle in scene coordinates, rather than upstream's zoom, scroll and offsets.
+- **Bounds cache:** `getElementBounds` of a line or arrow generates its rough curve. So a `CacheEntry` also keeps the element's bounds (`ElementBounds.boundsCache` upstream), and an off-screen element gets a bounds-only entry.
+  - Entries are now dropped only when their element leaves the scene, not when it isn't drawn, so panning regenerates nothing.
+  - `DisplayListCache::len` counts fragments.
+- **FFI:** `displayList(dark, viewport: Bounds? = null)`.
+  - Kotlin and Swift callers compile unchanged.
+  - TypeScript callers typed as `ExcalidrawDocumentLike` must pass `undefined`, since the interface drops defaults.
+  - The Lit view passes `visibleScene()`, and its fit uses the whole list. The Android sample passes the view's rectangle through the inverse of its matrix.
+- **`ElementIndex`** (`geometry/type_checks.rs`): an id → position `HashMap` borrowed by `ElementsMap` (`index.map()`), so `get` is O(1) as upstream's `Map`.
+  - The slice is borrowed for the index's lifetime, so it can't go stale.
+  - Only the display-list build uses it so far. Other hot paths (`pointer_move`, binding, hit tests) still scan; they can adopt it where a pass makes many lookups.
+- **Tests:**
+  - core: culling and panning keep fragments; a moved element enters the view; the index finds what a scan finds;
+  - `viewport.rs` unit tests;
+  - golden: every step is also compared cached against uncached, culled to the scene's top-left quarter;
+  - `crates/excalidraw-ffi/tests/display_list_cache.rs`: two viewports after every change, with each culled list required to be an in-order subset of the whole one, and a check that the viewports really cut;
+  - the API scenario `displayListCulledToTheViewport` (Kotlin and TS).
+- **Measurements:** the bench and both perf pages also time the culled list now. The web perf page (`web/apps/demo/perf.html`, opt-in `PERF=1`) is new in this batch.
+  - **Host bench:**
+    - the warm cached build fell from 4.3 to 0.69 ms (the index);
+    - `display_list` end to end from 6.2 to 3.5 ms;
+    - a 1400×900 viewport (71 of 2,000 items) takes 0.48 ms, and about 1.1 ms per drag step.
+  - **Drag step with the list culled to the screen,** median ms (before → after):
+
+    | | before (whole list) | culled | of which list / draw |
+    |---|---|---|---|
+    | Android emulator (2048 px window, 234 items) | ~100 | 12.5 | 2.9 / 6.7 (move 2.6) |
+    | Chromium (1400×900) | 17.9 | 4.8 | 1.3 / 2.8 |
+    | WebKit | 39 | 14 | 2 / 11 |
+    | Firefox | 51 | 12 | 4 / 4 |
+- **Still open (stage 2):** zoomed out to the whole scene, nothing is culled, and the costs measured before remain (Android ~50 ms list, ~45 ms draw). Two remedies would cover that case:
+  - an incremental list (only the changed items) for the lift;
+  - per-item `RenderNode`/`Path2D` caches for the draw.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
@@ -310,6 +367,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
 cargo fmt --all --check && cargo clippy --workspace --all-targets && cargo test --workspace
 cargo test -p excalidraw-core --test golden -- --nocapture     # prints "golden: N cases, M steps ok, ..."
 cargo bench -p excalidraw-ffi --bench display_list              # display-list and drag timings (not a check; compare by eye)
+(cd web/apps/demo && PERF=1 pnpm exec playwright test perf)    # the same scene as PerfTest, in three browsers (not a check)
 golden/generate.sh <case>        # regenerate one case only; never a full run unless every case changed
 SKIP_APP=1 acceptance/run.sh     # 1 min: our corpus through upstream's loader and export
 acceptance/run.sh                # ~10 min: also the real excalidraw-app with Playwright

@@ -21,13 +21,15 @@
 //! | [`laser_pointer`] | `@excalidraw/laser-pointer` (constant-width stroke outlines) |
 //! | [`transform_handles`] | `packages/element/src/transformHandles.ts` (where selection handles are drawn) |
 //! | [`resize_test`] | `packages/element/src/resizeTest.ts` and `AppSelectionTool.getTransformHandleAt` (which handle is under a point) |
+//! | [`viewport`] | `packages/element/src/viewport.ts` (whether an element is in the viewport) |
 //!
 //! Linear elements are measured on their rough (hand-drawn) curve, so their
 //! bounds depend on [`crate::rough`]. Upstream caches shapes and bounds per
 //! element version; we compute on demand.
 //!
 //! Lookups take an [`ElementsMap`] (upstream's `Map<id, element>`) over a
-//! slice of elements; mutating functions take the scene's elements as
+//! slice of elements, which scans unless it comes from an
+//! [`type_checks::ElementIndex`]; mutating functions take the scene's elements as
 //! `&mut [Element]` and treat them as `scene.getNonDeletedElementsMap()`.
 
 pub mod arrow_stacking;
@@ -49,6 +51,7 @@ pub mod shape;
 pub mod transform_handles;
 pub mod type_checks;
 pub mod utils;
+pub mod viewport;
 
 pub use binding::{
     get_binding_gap, get_global_fixed_point_for_bindable_element, normalize_fixed_point,

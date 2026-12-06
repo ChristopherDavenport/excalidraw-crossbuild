@@ -20,6 +20,7 @@ import android.widget.TextView
 import excalidraw.mobile.ExcalidrawCanvasRenderer
 import excalidraw.mobile.ExcalidrawFonts
 import excalidraw.mobile.SceneImages
+import uniffi.excalidraw_ffi.Bounds
 import uniffi.excalidraw_ffi.DisplayList
 import uniffi.excalidraw_ffi.ExcalidrawDocument
 import java.io.File
@@ -73,7 +74,6 @@ class SceneView(
         ExcalidrawFonts(context.cacheDir),
         SceneImages.fromDocument(doc),
     )
-    private var list: DisplayList = doc.displayList(false)
     private val view = Matrix()
     private val inverse = Matrix()
     private var selected: String? = null
@@ -90,6 +90,35 @@ class SceneView(
         val density = resources.displayMetrics.density
         view.setScale(density * 0.85f, density * 0.85f)
         view.postTranslate(24 * density, 48 * density)
+    }
+
+    /**
+     * What is drawn: only the elements on screen. Refreshed with [refresh]
+     * whenever the document or the view transform ([view]) or size changes,
+     * so that elements panned into view appear.
+     */
+    private var list: DisplayList = doc.displayList(false, visibleScene())
+
+    /**
+     * The part of the scene on screen, in scene coordinates: the view's
+     * rectangle mapped through the inverse of [view]. Null (the whole scene)
+     * before the view is laid out.
+     */
+    private fun visibleScene(): Bounds? {
+        if (width == 0 || height == 0) return null
+        view.invert(inverse)
+        val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        inverse.mapRect(r)
+        return Bounds(r.left.toDouble(), r.top.toDouble(), r.right.toDouble(), r.bottom.toDouble())
+    }
+
+    private fun refresh() {
+        list = doc.displayList(false, visibleScene())
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        refresh()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -134,18 +163,20 @@ class SceneView(
                     val last = lastScene!!
                     doc.moveElements(listOf(id), (p[0] - last[0]).toDouble(), (p[1] - last[1]).toDouble())
                     lastScene = p
-                    list = doc.displayList(false)
+                    refresh()
                 } else {
                     val last = lastScreen!!
                     view.postTranslate(e.x - last[0], e.y - last[1])
                     lastScreen = floatArrayOf(e.x, e.y)
+                    // the visible part of the scene changed
+                    refresh()
                 }
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
                 selected?.let { id ->
                     val frame = doc.dropElements(listOf(id), p[0].toDouble(), p[1].toDouble())
-                    list = doc.displayList(false)
+                    refresh()
                     val json = doc.elementJson(id).orEmpty()
                     val x = Regex("\"x\":(-?[0-9.]+)").find(json)?.groupValues?.get(1)
                     val y = Regex("\"y\":(-?[0-9.]+)").find(json)?.groupValues?.get(1)

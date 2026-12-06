@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import uniffi.excalidraw_ffi.ArrowBindMode
 import uniffi.excalidraw_ffi.ArrowEnd
+import uniffi.excalidraw_ffi.Bounds
 import uniffi.excalidraw_ffi.DrawPrimitive
 import uniffi.excalidraw_ffi.ExcalidrawDocument
 import uniffi.excalidraw_ffi.ExcalidrawException
@@ -563,6 +564,23 @@ abstract class ApiScenarios {
 
         // dark mode filters the background
         assertNotEquals("#ffffff", doc.displayList(true).backgroundColor)
+    }
+
+    /** A viewport lists only what it shows; a label goes with its box. */
+    @Test
+    fun displayListCulledToTheViewport() {
+        val (d, rect, text, ellipse) = labelledRectAndRotatedEllipse()
+        val doc = d as ExcalidrawDocument
+        val whole = doc.displayList(false)
+        val left = doc.displayList(false, Bounds(-10.0, -10.0, 150.0, 100.0))
+        assertEquals(listOf(rect, text), left.items.map { it.elementId })
+        assertEquals(whole.items.take(2), left.items)
+        val right = doc.displayList(false, Bounds(180.0, -10.0, 400.0, 100.0))
+        assertEquals(listOf(ellipse), right.items.map { it.elementId })
+        assertTrue(doc.displayList(false, Bounds(1000.0, 1000.0, 1100.0, 1100.0)).items.isEmpty())
+        // a moved element follows the viewport
+        doc.moveElements(listOf(ellipse as String), -150.0, 0.0)
+        assertEquals(listOf(rect, text, ellipse), doc.displayList(false, Bounds(-10.0, -10.0, 150.0, 100.0)).items.map { it.elementId })
     }
 
     @Test
