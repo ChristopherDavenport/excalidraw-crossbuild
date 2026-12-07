@@ -11,7 +11,7 @@ copies of the code. The bundled fonts and their licences are listed in
 
 | Project | Copyright | Used for |
 |---|---|---|
-| [Excalidraw](https://github.com/excalidraw/excalidraw), including its `sloppy` (roughjs fork) and `laser-pointer` packages | Copyright (c) 2020 Excalidraw | most of `excalidraw-core` is a port; the `golden/` harness runs it; test fixtures in `crates/excalidraw-core/tests/data/embed/` and `tests/data/library/` |
+| [Excalidraw](https://github.com/excalidraw/excalidraw), including its `sloppy` (roughjs fork) and `laser-pointer` packages | Copyright (c) 2020 Excalidraw | most of `excalidraw-core` is a port; in `web/`, the bitmap cache of `canvas-renderer.ts` (`renderElement.ts`) and the Lit editor's text editor, gestures and cursors (`textWysiwyg.tsx`, `App.tsx`, `resizeTest.ts`); the `golden/` harness runs it; test fixtures in `crates/excalidraw-core/tests/data/embed/` and `tests/data/library/` |
 | [roughjs](https://github.com/rough-stuff/rough) | Copyright (c) 2019 Preet Shihn | `rough/` (via Excalidraw's fork) |
 | [points-on-curve](https://github.com/pshihn/bezier-points) | Copyright (c) 2020 Preet Shihn | `rough/` |
 | [points-on-path](https://github.com/pshihn/points-on-path) | Copyright (c) 2020 Preet Shihn | `rough/` |

@@ -53,7 +53,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift: the API scenarios pass on Linux against the host library (`ios/`); the iOS build and the simulator run only in CI (`.github/workflows/swift.yml`), which hasn't run yet, as the repository has no remote. There is no iOS renderer or sample app yet.
 - **Web:**
   - not published to npm yet; `package.json` has a placeholder `repository`;
-  - the Lit editor has no text editing and no two-finger gestures.
+  - the Lit editor edits text with its own overlay: the text is applied when editing ends, not on each keystroke, and a new label takes two undo steps.
 - **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
 
 ## Using it from Kotlin or Swift

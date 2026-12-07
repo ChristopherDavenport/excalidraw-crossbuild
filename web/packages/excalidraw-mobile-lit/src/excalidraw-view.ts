@@ -12,6 +12,12 @@
  * so only changed items cross from WebAssembly and only they rebuild their
  * `Path2D`s. The session is made per document and theme, and freed when
  * either changes or the view is disconnected.
+ *
+ * Unchanged items are drawn from bitmaps at the current zoom
+ * (`ItemBitmapCache`, upstream's `elementWithCanvasCache`), so a zoomed-out
+ * scene of thousands of elements redraws quickly. During a zoom gesture
+ * (`zoomGestureStep`) the bitmaps are scaled; 300 ms after its last step
+ * they are made again at the new zoom.
  */
 import { LitElement, css, html, type CSSResultGroup, type PropertyValues } from "lit";
 import {
@@ -19,6 +25,7 @@ import {
   DisplayListSession,
   DrawPrimitive_Tags,
   ExcalidrawDocument,
+  ItemBitmapCache,
   PathCommand_Tags,
   drawDisplayList,
   init,
@@ -176,6 +183,11 @@ export class ExcalidrawView extends LitElement {
   private _sessionDark = false;
   /** What `_session` sent, applied. */
   private _mirror = new DisplayListMirror();
+  /** Bitmaps of the mirror's items. */
+  private _bitmaps = new ItemBitmapCache();
+  /** A zoom gesture is under way: draw bitmaps scaled (upstream's `shouldCacheIgnoreZoom`). */
+  private _zooming = false;
+  private _zoomingTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 
   /** Zoom: 1 = 100%. Setting it turns `fit` off. */
   get zoom(): number {
@@ -241,6 +253,8 @@ export class ExcalidrawView extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._resizeObserver?.disconnect();
+    clearTimeout(this._zoomingTimer);
+    this._zooming = false;
     // the session keeps its document alive: free it while not shown
     this.dropSession();
   }
@@ -274,6 +288,13 @@ export class ExcalidrawView extends LitElement {
    */
   protected paintOverlay(_ctx: CanvasRenderingContext2D): void {}
 
+  /**
+   * Elements not to paint, e.g. the text being edited, which upstream's
+   * renderer skips (`renderElement` for `appState.editingTextElement`)
+   * while its editor shows it. Set a new set and `refresh()`.
+   */
+  protected hiddenElementIds: ReadonlySet<string> = new Set();
+
   /** Runs `fn`, reporting a thrown error as an `error` event. */
   protected guard<T>(fn: () => T): T | undefined {
     try {
@@ -295,6 +316,22 @@ export class ExcalidrawView extends LitElement {
     this._scrollY = scrollY;
     this.syncDocView();
     this.refresh();
+  }
+
+  /**
+   * Marks a step of a zoom gesture (wheel or pinch): until 300 ms after the
+   * last one, items are drawn from their bitmaps scaled rather than
+   * rasterized again at every zoom, as upstream's
+   * `resetShouldCacheIgnoreZoomDebounced`. Then the view redraws sharp.
+   */
+  protected zoomGestureStep(): void {
+    this._zooming = true;
+    clearTimeout(this._zoomingTimer);
+    this._zoomingTimer = setTimeout(() => {
+      this._zooming = false;
+      this._zoomingTimer = undefined;
+      this.refresh();
+    }, 300);
   }
 
   /** Tells the document the viewport size and zoom. */
@@ -435,6 +472,7 @@ export class ExcalidrawView extends LitElement {
     this._session = undefined;
     this._sessionDoc = undefined;
     this._mirror = new DisplayListMirror();
+    this._bitmaps.clear();
     if (session && DisplayListSession.instanceOf(session)) session.uniffiDestroy();
   }
 
@@ -448,7 +486,12 @@ export class ExcalidrawView extends LitElement {
     const dpr = this.sizeCanvas(canvas);
     const doc = this.doc;
     if (!doc) this.dropSession();
-    const list = doc ? this.visibleList(doc, this.theme === "dark") : undefined;
+    const visible = doc ? this.visibleList(doc, this.theme === "dark") : undefined;
+    const hidden = this.hiddenElementIds;
+    const list =
+      visible && hidden.size > 0
+        ? { ...visible, items: visible.items.filter((item) => !hidden.has(item.elementId)) }
+        : visible;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = list?.backgroundColor ?? "#ffffff";
@@ -464,6 +507,8 @@ export class ExcalidrawView extends LitElement {
       drawDisplayList(ctx, list, {
         background: false,
         images: (id) => images?.get(id),
+        bitmaps: this._bitmaps,
+        zooming: this._zooming,
       });
     }
     applySceneTransform();

@@ -57,6 +57,9 @@ td {
   border: 1px solid #ced4da;
   background: repeating-conic-gradient(#f1f3f5 0 25%, #fff 0 50%) 0 0 / 16px 16px;
 }
+.row figure.small canvas {
+  max-width: 160px;
+}
 code {
   font-size: 0.8rem;
 }

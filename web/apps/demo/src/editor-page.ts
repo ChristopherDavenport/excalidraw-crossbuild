@@ -16,7 +16,7 @@ const scenes = import.meta.glob<{ input: unknown }>("../../../../golden/cases/re
 
 const editor = document.querySelector<ExcalidrawEditor>("#editor")!;
 const view = document.querySelector<ExcalidrawView>("#view")!;
-const TOOLS = ["selection", "rectangle", "diamond", "ellipse", "arrow", "line", "freedraw", "frame"] as const;
+const TOOLS = ["selection", "rectangle", "diamond", "ellipse", "arrow", "line", "freedraw", "frame", "text"] as const;
 
 await init();
 

@@ -14,6 +14,8 @@ export { ExcalidrawView, ensureLoaded, displayListBounds, FIT_PADDING, MIN_ZOOM,
 export type { SceneBounds, Theme } from "./excalidraw-view.js";
 export { ExcalidrawEditor, TOOL_NAMES } from "./excalidraw-editor.js";
 export type { ToolName } from "./excalidraw-editor.js";
+export { TextEditorController, BOUND_TEXT_PADDING, fontFamilyCss } from "./text-editor.js";
+export type { TextEditorHost } from "./text-editor.js";
 
 declare global {
   interface HTMLElementTagNameMap {

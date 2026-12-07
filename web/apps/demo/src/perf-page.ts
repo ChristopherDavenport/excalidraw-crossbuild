@@ -17,6 +17,7 @@ import {
   init,
   drawDisplayList,
   loadBundledFonts,
+  ItemBitmapCache,
   DisplayListMirror,
   DisplayListSession,
   DrawPrimitive_Tags,
@@ -53,6 +54,10 @@ export interface PerfReport {
    * the measured steps.
    */
   zoomedOutChangedItems: { min: number; median: number; max: number };
+  /** The bitmaps the zoomed-out view made, and their pixels. */
+  bitmaps: { count: number; pixels: number };
+  /** The bitmap-cached zoomed-out frame against a direct draw of it. */
+  bitmapDiff: PixelDiff;
   userAgent: string;
   results: Record<string, PerfStat>;
   text: string;
@@ -193,6 +198,34 @@ function time(block: () => void): number {
 
 const median = (v: number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
 
+/**
+ * How two RGBA images differ: the fraction of pixels whose largest channel
+ * difference exceeds 32 and 128, and the mean absolute channel difference.
+ */
+export interface PixelDiff {
+  over32: number;
+  over128: number;
+  meanAbs: number;
+}
+
+function pixelDiff(a: Uint8ClampedArray, b: Uint8ClampedArray): PixelDiff {
+  let over32 = 0;
+  let over128 = 0;
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    let d = 0;
+    for (let k = 0; k < 4; k++) {
+      const v = Math.abs(a[i + k] - b[i + k]);
+      sum += v;
+      if (v > d) d = v;
+    }
+    if (d > 32) over32++;
+    if (d > 128) over128++;
+  }
+  const n = a.length / 4;
+  return { over32: over32 / n, over128: over128 / n, meanAbs: sum / a.length };
+}
+
 function counts(list: DisplayList): { items: number; primitives: number; commands: number } {
   let primitives = 0;
   let commands = 0;
@@ -244,6 +277,10 @@ async function run(): Promise<PerfReport> {
   let commands = 0;
   let listBytes = 0;
   let windowItems = 0;
+  let bitmapCount = 0;
+  let bitmapPixels = 0;
+  let bitmapPages = 0;
+  let bitmapDiff: PixelDiff = { over32: 0, over128: 0, meanAbs: 0 };
   const changedCounts: number[] = [];
 
   for (let r = 0; r <= RUNS; r++) {
@@ -405,6 +442,61 @@ async function run(): Promise<PerfReport> {
     if (differing >= 0) {
       throw new Error(`the cached draw differs from a fresh one at byte ${differing}`);
     }
+
+    // The same zoomed-out drag with a bitmap per item (ItemBitmapCache), as
+    // the Lit view draws. The view is drawn twice before the drag (the
+    // second draw makes the bitmaps, timed on its own); each step then
+    // draws 1,999 bitmaps and the dragged item directly.
+    const bitmaps = new ItemBitmapCache();
+    const drawBitmaps = (l: DisplayList): number =>
+      time(() => {
+        big.setTransform(WHOLE_SCALE, 0, 0, WHOLE_SCALE, 0, 0);
+        drawDisplayList(big, l, { bitmaps });
+        big.setTransform(1, 0, 0, 1, 0, 0);
+        flush(big);
+      });
+    drawBitmaps(mirror.apply(session.update(undefined)));
+    const tFirstBitmaps = drawBitmaps(mirror.apply(session.update(undefined)));
+    bitmapCount = bitmaps.bitmaps;
+    bitmapPixels = bitmaps.pixels;
+    bitmapPages = bitmaps.pageCount;
+    const startB = JSON.parse(doc.elementJson("e10")!);
+    px = startB.x + startB.width / 2;
+    doc.pointerDown(px, py, PointerKind.Mouse, NO_MODIFIERS, 0.5);
+    for (let s = 0; s < DRAG_STEPS; s++) {
+      px += DRAG_STEP_PX;
+      const tMove = time(() => doc.pointerMove(px, py, NO_MODIFIERS, 0.5));
+      const tUpdate = time(() => mirror.apply(session.update(undefined)));
+      const tDraw = drawBitmaps(mirror.list);
+      if (measured) {
+        rec("zoomed-out drag (bitmaps): draw", tDraw);
+        rec("zoomed-out drag (bitmaps): total", tMove + tUpdate + tDraw);
+      }
+    }
+    doc.pointerUp(px, py, NO_MODIFIERS);
+    if (measured) rec("zoomed-out bitmaps: making them (one frame)", tFirstBitmaps);
+    // A zoom step (zooming: the bitmaps scaled), then the frame after the
+    // zoom gesture, which makes every bitmap again.
+    const zoomed = (z: number, zooming: boolean): number =>
+      time(() => {
+        big.setTransform(WHOLE_SCALE * z, 0, 0, WHOLE_SCALE * z, 0, 0);
+        drawDisplayList(big, mirror.list, { bitmaps, zooming });
+        big.setTransform(1, 0, 0, 1, 0, 0);
+        flush(big);
+      });
+    const tZoomStep = zoomed(1.1, true);
+    const tZoomEnd = zoomed(1.1, false);
+    if (measured) {
+      rec("zoomed-out bitmaps: zoom step (scaled)", tZoomStep);
+      rec("zoomed-out bitmaps: after the zoom (made again)", tZoomEnd);
+    }
+    // the bitmaps against a direct draw of the same list: not exact
+    // (resampling, whole-pixel placement), but close
+    drawBitmaps(mirror.list);
+    big.setTransform(1, 0, 0, 1, 0, 0);
+    const bitmapPx = big.getImageData(0, 0, big.canvas.width, big.canvas.height).data;
+    const directPx = pixels(mirror.list);
+    bitmapDiff = pixelDiff(bitmapPx, directPx);
     (session as DisplayListSession).uniffiDestroy();
 
     if (measured) for (const [k, v] of t) rec(k, v);
@@ -437,6 +529,11 @@ async function run(): Promise<PerfReport> {
     "zoomed-out drag: total",
     "zoomed-out drag: displayList (whole)",
     "zoomed-out drag: draw (whole list, fresh items)",
+    "zoomed-out bitmaps: making them (one frame)",
+    "zoomed-out drag (bitmaps): draw",
+    "zoomed-out drag (bitmaps): total",
+    "zoomed-out bitmaps: zoom step (scaled)",
+    "zoomed-out bitmaps: after the zoom (made again)",
   ];
   const changedItems = {
     min: Math.min(...changedCounts),
@@ -449,7 +546,10 @@ async function run(): Promise<PerfReport> {
     `large scene: ${COUNT} elements, ${Math.floor(bytes.length / 1024)} KiB JSON, ${items} items, ` +
     `${primitives} primitives, ${commands} path commands (display list ${Math.round(listBytes / 1024)} KiB); ` +
     `${windowItems} items in the 2048px window; zoomed-out drag: ${changedItems.median} changed ` +
-    `items per step (min ${changedItems.min}, max ${changedItems.max})\n`;
+    `items per step (min ${changedItems.min}, max ${changedItems.max}); ` +
+    `${bitmapCount} bitmaps on ${bitmapPages} pages (${(bitmapPixels / 1e6).toFixed(2)} Mpx); bitmaps against a direct draw: ` +
+    `${(bitmapDiff.over32 * 100).toFixed(3)} % of pixels off by > 32, ` +
+    `${(bitmapDiff.over128 * 100).toFixed(3)} % by > 128, mean ${bitmapDiff.meanAbs.toFixed(3)}\n`;
   for (const k of order) {
     const v = results.get(k)!;
     out[k] = { medianMs: median(v), minMs: Math.min(...v), maxMs: Math.max(...v), samples: v.length };
@@ -469,6 +569,8 @@ async function run(): Promise<PerfReport> {
     displayListBytes: listBytes,
     dragSteps: DRAG_STEPS * RUNS,
     zoomedOutChangedItems: changedItems,
+    bitmaps: { count: bitmapCount, pixels: bitmapPixels },
+    bitmapDiff,
     userAgent: navigator.userAgent,
     results: out,
     text,
@@ -494,6 +596,8 @@ setTimeout(async () => {
       displayListBytes: 0,
       dragSteps: 0,
       zoomedOutChangedItems: { min: 0, median: 0, max: 0 },
+      bitmaps: { count: 0, pixels: 0 },
+      bitmapDiff: { over32: 0, over128: 0, meanAbs: 0 },
       userAgent: navigator.userAgent,
       results: {},
       text: "",

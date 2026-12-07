@@ -15,12 +15,13 @@
       WebAssembly module and painted by our canvas renderer. <b>SVG</b> says whether our
       <code>exportSvg</code>, run here, is identical to upstream's. A pixel differs when a channel
       differs by more than 64 from every pixel within 1 px (as in the Android comparison); a step
-      passes at 0.15&nbsp;% or less.
+      passes at 0.15&nbsp;% or less. <b>Bitmap cache</b> compares ours with the same list painted
+      through the <code>ItemBitmapCache</code> the Lit view uses, by the same rule.
     </p>
     <p id="status">Running…</p>
     <table id="summary">
       <thead>
-        <tr><th>case</th><th>step</th><th>config</th><th>SVG</th><th>size</th><th>pixels differing</th><th>result</th></tr>
+        <tr><th>case</th><th>step</th><th>config</th><th>SVG</th><th>size</th><th>pixels differing</th><th>result</th><th>bitmap cache</th></tr>
       </thead>
       <tbody></tbody>
     </table>

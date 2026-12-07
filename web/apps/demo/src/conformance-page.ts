@@ -1,6 +1,6 @@
 // Renders the conformance results, and publishes a summary on
 // `window.conformance` for the Playwright tests.
-import { MAX_DIFF_PERCENT, RADIUS, runAll, THRESHOLD, type StepResult } from "./conformance";
+import { MAX_BITMAP_DIFF_PERCENT, MAX_DIFF_PERCENT, RADIUS, runAll, THRESHOLD, type StepResult } from "./conformance";
 
 /**
  * One step's result, in the shape every platform writes for
@@ -18,6 +18,8 @@ export interface Summary {
   known?: string;
   svgIdentical: boolean;
   svgDiff?: string;
+  /** Web only: the bitmap-cached canvas against the direct one (see conformance.ts). */
+  bitmapDiffPercent?: number;
 }
 
 declare global {
@@ -30,6 +32,7 @@ declare global {
       threshold: number;
       radius: number;
       maxDiffPercent: number;
+      maxBitmapDiffPercent: number;
     };
   }
 }
@@ -43,6 +46,7 @@ window.conformance = {
   threshold: THRESHOLD,
   radius: RADIUS,
   maxDiffPercent: MAX_DIFF_PERCENT,
+  maxBitmapDiffPercent: MAX_BITMAP_DIFF_PERCENT,
 };
 
 function cell(text: string, cls?: string): HTMLTableCellElement {
@@ -77,6 +81,10 @@ function show(r: StepResult): void {
     cell(`${r.width}×${r.height}`),
     cell(`${r.diffPixels} (${r.diffPercent.toFixed(3)} %)`),
     cell(verdict, r.pass ? "ok" : r.known ? "known" : "bad"),
+    cell(
+      `${r.bitmapDiffPercent.toFixed(3)} %`,
+      r.bitmapDiffPercent <= MAX_BITMAP_DIFF_PERCENT ? "ok" : "bad",
+    ),
   );
   tbody.append(tr);
 
@@ -90,6 +98,9 @@ function show(r: StepResult): void {
     figure("ours: display list on a canvas (wasm)", r.ours),
     figure("differing pixels in red", r.diff),
   );
+  const small = figure(`bitmap cache against ours: ${r.bitmapDiffPercent.toFixed(3)} %`, r.bitmapDiff);
+  small.className = "small";
+  row.append(small);
   details.append(h, row);
   if (r.svgDiff) {
     const p = document.createElement("pre");
@@ -108,6 +119,7 @@ function show(r: StepResult): void {
     known: r.known,
     svgIdentical: r.svgIdentical,
     svgDiff: r.svgDiff,
+    bitmapDiffPercent: r.bitmapDiffPercent,
   });
 }
 

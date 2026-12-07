@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, with drag performance stage 2 and the single conformance report.
+Last updated: 2026-12-06, with drag performance stage 3 (web) and the Lit editor's gaps (item 4).
 
 ## Where things stand
 
@@ -56,6 +56,11 @@ Checks after stage 2 and the conformance report:
 - **Web:** Node.js 73 pass, 2 skipped. Browsers 9/9, with 32/32 scenarios in each. The perf page's cached draw is byte-identical to a fresh draw.
 - **Conformance report:** no unexplained failures.
 
+Checks after stage 3 (web) and item 4 (web only; no Rust, Kotlin or Swift changed):
+- **Node.js:** 73 pass, 2 skipped.
+- **Browsers:** 11/11 in each of Chromium, Firefox and WebKit (conformance, 32/32 scenarios, editor, 4 gesture tests, 4 text-editing tests); `PERF=1` passes in all three.
+- **Conformance:** every step within tolerance, and the bitmap-cached canvas within 0.039 % of the direct one.
+
 Checks after drag performance stage 1:
 - **Rust:** 689 tests pass, both clippy runs are clean, and golden is 197 cases and 1373 steps exact (with the culled comparison).
 - **Kotlin:** 40/40 on the JVM; 39/39 on the emulator (with `PerfTest`). The render comparison shows only its known differences.
@@ -82,8 +87,10 @@ Checks after drag performance stage 1:
   2. Drag performance. Measured first (see "Display-list caching"); the user agreed to two stages:
      - **Stage 1 (done, see "Drag performance stage 1"):** viewport culling and an indexed `ElementsMap`.
      - **Stage 2 (done, see "Drag performance stage 2"):** the incremental display list (`DisplayListSession`), with mirrors and per-item caches on Android (`Picture`) and the web (`Path2D`).
+     - **Stage 3 (done on the web, see "Drag performance stage 3"):** a bitmap per item at the current zoom, for zoomed-out drawing (the user asked for it because WebKit was still at 81 ms).
   3. ~~One conformance report for every platform~~ (done; see "One conformance report (done)").
-  4. The Lit editor's gaps: text editing (an overlay textarea), two-finger pan and zoom, hover `pointerMove`, a real rotation handle.
+  The user then asked for stage 3 of item 2 and item 4, in that order.
+  4. ~~The Lit editor's gaps: text editing (an overlay textarea), two-finger pan and zoom, hover `pointerMove`, a real rotation handle~~ (done; see "The Lit editor's gaps (done)").
   5. npm publishing:
      - set the repository URL, versions and the files list;
      - check the package from a fresh Vite app and in plain Node;
@@ -275,7 +282,7 @@ Checks after drag performance stage 1:
   - the build is esbuild for the bundle, tsc for the `.d.ts`, and a copy of the `.wasm`.
 - **Package `excalidraw-mobile-lit`:** `<excalidraw-view>` and `<excalidraw-editor>`.
   - They drive `pointerDown`/`pointerMove`/`pointerUp`, draw the selection overlay and line-editor handles, and handle undo, redo, delete, wheel pan and zoom.
-  - Missing: text editing (`edit-text` hands it to the app), two-finger gestures, hover `pointerMove`. The rotation handle is drawn as a rect.
+  - Text editing, two-finger pan and zoom, hover and cursors, and upstream's handles were added with item 4; see "The Lit editor's gaps (done)".
 - **Demo and tests (`web/apps/demo`):** Vite pages `conformance.html`, `editor.html` and `scenarios.html`, and Playwright 1.55.1 in Chromium, Firefox and WebKit. See `web/README.md` for the conformance method.
   - The API scenarios are `web/packages/excalidraw-mobile/test/api-scenarios.ts`, ported from `ApiScenarios.kt`. Keep the two in step when adding scenarios.
 - **ubrn problems found:**
@@ -388,6 +395,49 @@ Checks after drag performance stage 1:
   | WebKit | 102 | 81 | 2 / 77 |
 
   Each step sends one item. Zoomed out, the draw is now the cost: rasterizing ~110k path commands. The `Path2D` cache saves only 10–25 % there, and a `Picture` about half. Upstream's answer is a bitmap per element at the current zoom (`renderElement.ts`'s `elementWithCanvasCache`); that would be stage 3, if needed.
+
+## Drag performance stage 3 (done on the web): how it fits together
+
+- **What:** a bitmap per display item at the current zoom, upstream's `elementWithCanvasCache` (`renderElement.ts`: `generateElementWithCanvas`, `generateElementCanvas`, `drawElementFromCanvas`, `canSnapElement`). It is `ItemBitmapCache` in `web/packages/excalidraw-mobile/src/canvas-renderer.ts`, opt-in through `drawDisplayList(ctx, list, { bitmaps, zooming })`. Exports and the conformance canvas don't use it.
+- **Rules:**
+  - An item is drawn directly the first time, and gets its bitmap the second time it is drawn at the same scale (by object identity, so through a mirror). The dragged element is a new item each frame and never makes one; upstream makes one per frame.
+  - A bitmap made at another scale is made again, except while `zooming` (upstream's `shouldCacheIgnoreZoom`), when it is drawn scaled. The Lit view sets it on wheel and pinch zoom steps (`zoomGestureStep`) and clears it 300 ms after the last one, as `resetShouldCacheIgnoreZoomDebounced`.
+  - Unrotated and right-angle items are blitted on whole device pixels without smoothing, as `canSnapElement`. Better than upstream: each bitmap is made with its origin on a device pixel of the view at that moment, so a still view is the direct drawing pixel for pixel. Upstream rasterizes at whatever sub-pixel phase the element has, which gave 0.3-2.9 % differing pixels on the golden scenes before this was added.
+  - Items with images are never cached. Limits are upstream's (16,777,216 px and 32,767 px per bitmap, scaled down beyond), plus a total budget (`maxTotalPixels`, 128 MB). The cache keeps only the items of the last list drawn.
+  - `DEVIATION:`s (in the class doc): opacity applies to the bitmap as a whole (as upstream's interactive canvas, unlike its export), and each item is snapped on its own, where upstream snaps a bound label to its container's grid.
+- **Atlas pages, the surprise:** WebKit pays about 80 µs per `drawImage` of a distinct small canvas or `ImageBitmap`. 2,000 separate bitmaps took 160 ms to draw (30 ms in the perf page), the same from one atlas 4 ms; Chromium and Firefox don't care. So bitmaps up to 512 px share 2048 px pages (shelf packing, 2 px gutters; a page's space is reused when it empties; the emptiest page is evicted at the budget), and larger ones get their own canvas. A frame makes all its new bitmaps before drawing any, so no page is written after being drawn from in that frame (WebKit would copy it). `ImageBitmap` (`transferToImageBitmap`) was tried first and didn't help WebKit. The micro-benchmark is `web/apps/demo/scratch/blitbench.mjs` (gitignored).
+- **Per-item blit without save/restore:** the item's matrix is composed with the view's by hand (`itemMatrix`); only items with a frame clip or `clipOut` go through `save`/`enterItem`/`restore`.
+- **Measurements:** the zoomed-out drag of `perf.html` (2,000 elements, the whole scene at 2048/8000), median ms per step:
+
+  | | stage 2 draw (`Path2D` cache) | bitmaps draw | step total, stage 2 → bitmaps | making all bitmaps (one frame) | zoom step (scaled) | frame after a zoom |
+  |---|---|---|---|---|---|---|
+  | Chromium | 21.2 | 9.5 | 24.7 → 12.3 | 42 | 12.8 | 44 |
+  | Firefox | 22 | 10 | 29 → 20 | 61 | 15 | 67 |
+  | WebKit | 78 | 7 | 81 → 11 | 93 | 8 | 105 |
+
+  Firefox's remaining step time is its slower wasm (`pointerMove` and `session.update`, 5 ms each). The frame after a zoom remakes every bitmap at once, as upstream does; spreading that over frames would need the view to schedule follow-up draws (not done).
+- **Checks:**
+  - the conformance page paints every golden render step through the cache too and requires ≤ 0.15 % differing pixels by the usual rule: worst 0.005 % (Chromium, Firefox) and 0.039 % (WebKit);
+  - `perf.spec.ts` requires the zoomed-out bitmap frame to be within 1 % of pixels off by > 32 and 0.05 % off by > 128 of a direct draw (measured 0.19 % and 0.000 %).
+- **Android: not done.** The Android sample still draws through `Picture`s (19.7 ms zoomed out on the emulator). The same design would apply (a `Bitmap` atlas, or `RenderNode`s); not agreed yet.
+
+## The Lit editor's gaps (done): how they fit together
+
+All in `web/packages/excalidraw-mobile-lit/src/`; the user-facing description is that package's README.
+- **Text editing** (`text-editor.ts`, `TextEditorController`): a `<textarea>` over the element, as upstream's `textWysiwyg`/`updateWysiwygStyle`.
+  - It opens on a double click or touch double tap (after `doc.doubleTap`, in `handleCanvasDoubleClick`'s order), with the component's own `text` tool, and on a drawn sticky note (`edit-text` is now cancelable).
+  - The view's `hiddenElementIds` skips the edited element.
+  - Commit is `setText`, or `createElement("text")` (+ `bindText` for a label).
+  - `DEVIATION:`s: the text is applied at commit, not per keystroke, since each `setText` is an undo step; a new label is two undo steps.
+  - Font names and line heights for new text are a TS copy of upstream's constants (`fontFamilyCss`), not read from the core.
+  - A blur within 500 ms of opening refocuses the textarea, because a touch tap's compatibility mouse events would otherwise close it at once.
+  - Undo after clicking away: the first Ctrl+Z restores the selection the click cleared, the second the text (the test checks both; selection changes are in history, as upstream).
+  - Not covered by tests: touch double tap, the touch text tool, rotated text.
+- **Two fingers** (`excalidraw-editor.ts`, `startPinch`/`movePinch`): upstream's `updateGestureOnPointerDown`/`updateMultiTouchGesture`. The second finger ends the first one's gesture (a drawing through the core's second `pointerDown`, a selection gesture with `pointerCancel`). The zoom is the starting zoom × the distance ratio about the center; the scene stays under the fingers, where upstream pans by twice the center's movement. Zoom steps mark `zoomGestureStep` for the bitmap cache.
+- **Hover:** with no button down, a mouse or pen sends `pointerMove` while a line is placed point by point or the line editor is open. The cursor follows upstream's `getCursorForResizingElement` (`resizeCursor`, turned with the single selected element), `grab`, `move`, a pointer on a line point, and a crosshair for drawing tools.
+- **Handles:** upstream's `renderTransformHandles`: a circle for the rotation handle, `roundRect` squares (radius 2/zoom, not rotated) for the rest.
+- **Form factor (a bug found by the hover test):** the FFI's default form factor is phone, which also makes it a touch screen, so a mouse click with the line tool drew a fixed-length line. The editor now calls `setFormFactor`: desktop when the primary pointer is fine, else upstream's `getFormFactor` breakpoints. The core still switches to touch at the first touch or pen pointer, as upstream does. Kotlin and Swift apps choose their own.
+- **Tests:** `web/apps/demo/tests/editor-gestures.spec.ts` (pinch, second finger, hover, cursors and handle pixels; touch as synthetic `PointerEvent`s) and `editor-text.spec.ts`. `setPointerCapture` is now guarded, as it throws for synthetic pointers.
 
 ## Swift (done): how it fits together
 

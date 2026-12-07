@@ -5,17 +5,24 @@
  * selection overlay and line-editor handles are drawn on top.
  *
  * Events: `change` after the document's elements change; `error` for a
- * thrown error; `edit-text` when a sticky note was drawn and the app should
- * open its text editor (`detail: { elementId }`).
+ * thrown error; `edit-text` (cancelable) when a sticky note was drawn: the
+ * editor opens its text editor on the note's label unless the event's
+ * default is prevented (`detail: { elementId }`).
+ *
+ * Text is typed in a textarea over the canvas (`TextEditorController`):
+ * double click (or double tap) text, a shape, or empty canvas, or click
+ * with the "text" tool.
  */
 import { css, type CSSResultGroup, type PropertyValues } from "lit";
 import {
+  FormFactor,
   PointerAction_Tags,
   PointerKind,
   Tool,
   type PointerModifiers,
 } from "excalidraw-mobile";
 import { ExcalidrawView, MAX_ZOOM, MIN_ZOOM } from "./excalidraw-view.js";
+import { TextEditorController } from "./text-editor.js";
 
 export const TOOL_NAMES = [
   "selection",
@@ -27,6 +34,7 @@ export const TOOL_NAMES = [
   "freedraw",
   "sticky",
   "frame",
+  "text",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -40,6 +48,9 @@ const TOOL_BY_NAME: Record<ToolName, Tool> = {
   freedraw: Tool.Freedraw,
   sticky: Tool.StickyNote,
   frame: Tool.Frame,
+  // Not a core tool: the document keeps the selection tool while the
+  // editor places text itself.
+  text: Tool.Selection,
 };
 
 function nameOf(tool: Tool): ToolName {
@@ -62,6 +73,52 @@ function pointerKindOf(pointerType: string): PointerKind {
 
 function modifiersOf(e: MouseEvent): PointerModifiers {
   return { shift: e.shiftKey, ctrlOrCmd: e.ctrlKey || e.metaKey, alt: e.altKey };
+}
+
+/** upstream's `RESIZE_CURSORS` (resizeTest.ts), clockwise from "ns". */
+const RESIZE_CURSORS = ["ns", "nesw", "ew", "nwse"];
+
+/**
+ * upstream's `getCursorForResizingElement` (resizeTest.ts): the CSS cursor
+ * for a transform handle, turned with the element (when one is selected)
+ * and swapped for a flipped one.
+ */
+export function resizeCursor(
+  handle: string,
+  element: { width?: number; height?: number; angle?: number } | null,
+): string {
+  const swap =
+    element != null && Math.sign(element.height ?? 0) * Math.sign(element.width ?? 0) === -1;
+  let cursor: string | undefined;
+  switch (handle) {
+    case "n":
+    case "s":
+      cursor = "ns";
+      break;
+    case "w":
+    case "e":
+      cursor = "ew";
+      break;
+    case "nw":
+    case "se":
+      cursor = swap ? "nesw" : "nwse";
+      break;
+    case "ne":
+    case "sw":
+      cursor = swap ? "nwse" : "nesw";
+      break;
+    case "rotation":
+      return "grab";
+  }
+  if (cursor && element) {
+    // rotateResizeCursor
+    const index = RESIZE_CURSORS.indexOf(cursor);
+    if (index >= 0) {
+      const a = Math.round((element.angle ?? 0) / (Math.PI / 4));
+      cursor = RESIZE_CURSORS[(index + a) % RESIZE_CURSORS.length];
+    }
+  }
+  return cursor ? `${cursor}-resize` : "";
 }
 
 export class ExcalidrawEditor extends ExcalidrawView {
@@ -89,9 +146,56 @@ export class ExcalidrawEditor extends ExcalidrawView {
   private _pointerKind: PointerKind = PointerKind.Mouse;
   /** The elements' JSON before the gesture in progress, to detect edits. */
   private _before: string | undefined = undefined;
+  /** The scene point of the gesture's last pointer event. */
+  private _lastPoint: { x: number; y: number } | undefined = undefined;
+  /** Touch pointers down, by id: client coordinates. */
+  private _touches = new Map<number, { x: number; y: number }>();
+  /** A two-finger pan and zoom, from the second finger down to the last up. */
+  private _pinch:
+    | { lastCenter: { x: number; y: number }; initialDistance: number; initialZoom: number }
+    | undefined = undefined;
 
   /** Pointer and key events are on the canvas and host; attached once. */
   private _listening = false;
+
+  /** The textarea over the canvas where text is typed. */
+  private _text: TextEditorController = ((editor: ExcalidrawEditor) =>
+    new TextEditorController({
+    get doc() {
+      return editor.doc;
+    },
+    get root() {
+      return editor.renderRoot;
+    },
+    get zoom() {
+      return editor.zoom;
+    },
+    sceneToView: (x, y) => this.sceneToView(x, y),
+    canvasOffset: () => {
+      const canvas = this.canvasEl;
+      return { left: canvas?.offsetLeft ?? 0, top: canvas?.offsetTop ?? 0 };
+    },
+    setHidden: (ids) => {
+      this.hiddenElementIds = ids;
+    },
+    guard: (fn) => this.guard(fn),
+    changed: () => this.dispatchEvent(new Event("change")),
+    refresh: () => this.refresh(),
+  }))(this);
+  /** The pointer of a click with the text tool. */
+  private _textPointer: number | undefined = undefined;
+  /** The last touch tap (time, client point), for a double tap. */
+  private _lastTap: { time: number; x: number; y: number } | undefined = undefined;
+
+  /** The text editor's controller (for tests and apps). */
+  get textEditor(): TextEditorController {
+    return this._text;
+  }
+
+  override refresh(): void {
+    super.refresh();
+    this._text?.layout();
+  }
 
   protected override firstUpdated(): void {
     if (!this.hasAttribute("tabindex")) this.tabIndex = 0;
@@ -103,16 +207,52 @@ export class ExcalidrawEditor extends ExcalidrawView {
       canvas.addEventListener("pointerup", this.onPointerUp);
       canvas.addEventListener("pointercancel", this.onPointerCancel);
       canvas.addEventListener("wheel", this.onWheel, { passive: false });
+      canvas.addEventListener("dblclick", this.onDoubleClick);
       this.addEventListener("keydown", this.onKeyDown);
     }
   }
 
   protected override updated(changed: PropertyValues): void {
+    if (changed.has("doc")) {
+      this._formFactor = undefined;
+      // The text editor closes, committing to the document it edits.
+      this._text.commit();
+    }
     if (changed.has("tool") || changed.has("toolLocked") || changed.has("doc")) {
       this.applyTool();
     }
     super.updated(changed);
   }
+
+  /**
+   * Also tells the document the form factor: upstream's `getFormFactor`
+   * from the editor's size (phone below 600 px, or a landscape phone; a
+   * tablet up to 1180 px), but desktop where the primary pointer is fine
+   * (a mouse): the core's form factor also sets whether this is a touch
+   * screen (a tap with the line tool draws a fixed-length line), which
+   * upstream's web editor assumes only after a touch or pen pointer.
+   * The core still switches to touch at the first touch or pen pointer.
+   */
+  protected override syncDocView(): void {
+    super.syncDocView();
+    const doc = this.doc;
+    const w = this.clientWidth;
+    const h = this.clientHeight;
+    if (!doc || w <= 0 || h <= 0) return;
+    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    let form = FormFactor.Desktop;
+    if (coarse) {
+      if (w <= 599 || (h < 500 && w < 1000)) form = FormFactor.Phone;
+      else if (Math.min(w, h) >= 600 && Math.max(w, h) <= 1180) form = FormFactor.Tablet;
+    }
+    if (form !== this._formFactor) {
+      this._formFactor = form;
+      this.guard(() => doc.setFormFactor(form));
+    }
+  }
+
+  /** The form factor last given to the document. */
+  private _formFactor: FormFactor | undefined = undefined;
 
   /** Makes the tool the document's active tool. */
   private applyTool(): void {
@@ -150,10 +290,19 @@ export class ExcalidrawEditor extends ExcalidrawView {
       ctx.strokeRect(multi.x1 - p, multi.y1 - p, multi.x2 - multi.x1 + 2 * p, multi.y2 - multi.y1 + 2 * p);
       ctx.setLineDash([]);
     }
+    // upstream's renderTransformHandles (interactiveScene.ts): the rotation
+    // handle is a circle, the others rounded squares (`roundRect`, so not
+    // rotated with the selection), filled white and stroked
     for (const h of overlay.handles) {
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(h.x, h.y, h.width, h.height);
-      ctx.strokeRect(h.x, h.y, h.width, h.height);
+      ctx.beginPath();
+      if (h.handle === "rotation") {
+        ctx.arc(h.x + h.width / 2, h.y + h.height / 2, h.width / 2, 0, Math.PI * 2);
+      } else {
+        ctx.roundRect(h.x, h.y, h.width, h.height, 2 / z);
+      }
+      ctx.fill();
+      ctx.stroke();
     }
 
     const lines = doc.lineEditorHandles();
@@ -203,9 +352,28 @@ export class ExcalidrawEditor extends ExcalidrawView {
   private onPointerDown = (e: PointerEvent): void => {
     const doc = this.doc;
     if (!doc || e.button !== 0) return;
+    // A press outside the textarea ends the text editing first.
+    this._text.commit();
     this.focus();
-    this.canvasEl?.setPointerCapture(e.pointerId);
+    try {
+      this.canvasEl?.setPointerCapture(e.pointerId);
+    } catch {
+      // not an active pointer (a synthetic event): no capture
+    }
+    if (e.pointerType === "touch") {
+      this._touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this._touches.size >= 2) {
+        this.startPinch(e);
+        return;
+      }
+    }
+    if (this.tool === "text" && this._touches.size <= 1) {
+      // The text tool's click is not forwarded to the document.
+      this._textPointer = e.pointerId;
+      return;
+    }
     this._pointerId = e.pointerId;
+    this._lastPoint = this.scenePoint(e);
     this._pointerKind = pointerKindOf(e.pointerType);
     const { x, y } = this.scenePoint(e);
     this._before = doc.elementsJson(true);
@@ -215,31 +383,97 @@ export class ExcalidrawEditor extends ExcalidrawView {
 
   private onPointerMove = (e: PointerEvent): void => {
     const doc = this.doc;
-    if (!doc || e.pointerId !== this._pointerId) return;
-    const { x, y } = this.scenePoint(e);
+    if (!doc) return;
+    if (this._touches.has(e.pointerId)) {
+      this._touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this._pinch) {
+        this.movePinch();
+        return;
+      }
+    }
+    if (e.pointerId !== this._pointerId) {
+      if (this._pointerId === undefined && e.pointerType !== "touch") this.hover(e);
+      return;
+    }
+    const { x, y } = (this._lastPoint = this.scenePoint(e));
     this.guard(() => doc.pointerMove(x, y, modifiersOf(e), e.pressure));
     this.refresh();
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    const wasPinch = this._pinch !== undefined;
+    this.releaseTouch(e);
     const doc = this.doc;
+    if (doc && e.pointerId === this._textPointer) {
+      this._textPointer = undefined;
+      if (wasPinch) return;
+      // upstream's text tool: a click starts a text there; the tool then
+      // returns to selection unless locked.
+      const { x, y } = this.scenePoint(e);
+      if (!this.toolLocked) this.tool = "selection";
+      this._text.startNewText(x, y);
+      return;
+    }
     if (!doc || e.pointerId !== this._pointerId) return;
     this._pointerId = undefined;
     const { x, y } = this.scenePoint(e);
     const result = this.guard(() => doc.pointerUp(x, y, modifiersOf(e)));
+    let editLabel: string | undefined;
     if (result) {
       const next = nameOf(result.activeTool.tool);
       if (next !== this.tool) this.tool = next;
       if (result.editTextInContainer !== undefined) {
-        this.dispatchEvent(
-          new CustomEvent("edit-text", { detail: { elementId: result.editTextInContainer } }),
-        );
+        const event = new CustomEvent("edit-text", {
+          detail: { elementId: result.editTextInContainer },
+          cancelable: true,
+        });
+        this.dispatchEvent(event);
+        if (!event.defaultPrevented) editLabel = result.editTextInContainer;
       }
     }
     this.finishGesture();
+    if (editLabel !== undefined) {
+      this._text.editLabel(editLabel);
+    } else if (e.pointerType === "touch" && this.tool === "selection") {
+      // A double tap: two taps within 300 ms and 30 px.
+      const last = this._lastTap;
+      const now = e.timeStamp;
+      if (last && now - last.time < 300 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+        this._lastTap = undefined;
+        this.doubleClickAt(e);
+      } else {
+        this._lastTap = { time: now, x: e.clientX, y: e.clientY };
+      }
+    }
   };
 
+  private onDoubleClick = (e: MouseEvent): void => {
+    if (this.tool !== "selection") return;
+    this.doubleClickAt(e);
+  };
+
+  /**
+   * upstream's `handleCanvasDoubleClick`: the core opens a line editor or
+   * enters a group (`doubleTap`); otherwise the text editor opens on the
+   * text, the shape's label, or a new text at the point.
+   */
+  private doubleClickAt(e: MouseEvent): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const { x, y } = this.scenePoint(e);
+    const lineBefore = doc.lineEditor() !== undefined;
+    const before = doc.elementsJson(true);
+    const group = this.guard(() => doc.doubleTap(x, y, modifiersOf(e)));
+    if (doc.elementsJson(true) !== before) this.dispatchEvent(new Event("change"));
+    if (group !== undefined || (!lineBefore && doc.lineEditor() !== undefined)) {
+      this.refresh();
+      return;
+    }
+    this._text.editAt(x, y);
+  }
+
   private onPointerCancel = (e: PointerEvent): void => {
+    this.releaseTouch(e);
     const doc = this.doc;
     if (!doc || e.pointerId !== this._pointerId) return;
     this._pointerId = undefined;
@@ -247,6 +481,110 @@ export class ExcalidrawEditor extends ExcalidrawView {
     this.guard(() => doc.pointerCancel(x, y));
     this.finishGesture();
   };
+
+  /**
+   * A second finger went down: upstream's `updateGestureOnPointerDown`. The
+   * first finger's gesture ends where it is: a drawing as the core ends it
+   * for a second pointer down (nothing is drawn), a selection gesture as a
+   * cancel. From then on the two fingers pan and zoom the view, and nothing
+   * reaches the document until every finger is up.
+   */
+  private startPinch(e: PointerEvent): void {
+    const doc = this.doc;
+    const first = this._pointerId;
+    if (doc && first !== undefined && this._touches.size === 2) {
+      this._pointerId = undefined;
+      const { x, y } = this.scenePoint(e);
+      if (this.tool !== "selection") {
+        this.guard(() => doc.pointerDown(x, y, PointerKind.Touch, modifiersOf(e), e.pressure));
+      }
+      const last = this._lastPoint ?? { x, y };
+      this.guard(() => doc.pointerCancel(last.x, last.y));
+      const next = this.guard(() => nameOf(doc.activeTool().tool));
+      if (next !== undefined && next !== this.tool) this.tool = next;
+      this.finishGesture();
+    }
+    if (this._touches.size !== 2) return;
+    const [a, b] = [...this._touches.values()];
+    this._pinch = {
+      lastCenter: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      initialDistance: Math.hypot(a.x - b.x, a.y - b.y),
+      initialZoom: this._zoom,
+    };
+  }
+
+  /**
+   * Two fingers moved: upstream's `updateMultiTouchGesture`. The zoom is the
+   * starting zoom times the change in the fingers' distance, about their
+   * center, and the scene point under the center follows it.
+   * Upstream pans by twice the center's movement ("a magic number"); here
+   * the scene stays under the fingers.
+   */
+  private movePinch(): void {
+    const pinch = this._pinch;
+    if (!pinch || this._touches.size !== 2) return;
+    const [a, b] = [...this._touches.values()];
+    const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const distance = Math.hypot(a.x - b.x, a.y - b.y);
+    const rect = this.canvasEl?.getBoundingClientRect();
+    const left = rect?.left ?? 0;
+    const top = rect?.top ?? 0;
+    const anchor = this.viewToScene(pinch.lastCenter.x - left, pinch.lastCenter.y - top);
+    pinch.lastCenter = center;
+    const zoom =
+      pinch.initialDistance > 0
+        ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (pinch.initialZoom * distance) / pinch.initialDistance))
+        : this._zoom;
+    this.zoomGestureStep();
+    this.setView(zoom, anchor.x - (center.x - left) / zoom, anchor.y - (center.y - top) / zoom);
+    this.fit = false;
+  }
+
+  /** A touch ended; the pinch ends with the last finger. */
+  private releaseTouch(e: PointerEvent): void {
+    if (!this._touches.delete(e.pointerId)) return;
+    if (this._touches.size === 0) this._pinch = undefined;
+  }
+
+  /**
+   * A mouse or pen moved with no button down: the line being placed point
+   * by point follows it, the line editor highlights the point under it
+   * (both in the core's `pointerMove`), and the cursor shows what a press
+   * would do.
+   */
+  private hover(e: PointerEvent): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const { x, y } = this.scenePoint(e);
+    if (doc.isPlacingPoints() || doc.lineEditor() !== undefined) {
+      this.guard(() => doc.pointerMove(x, y, modifiersOf(e), 0.5));
+      this.refresh();
+    }
+    const canvas = this.canvasEl;
+    if (canvas) canvas.style.cursor = this.guard(() => this.cursorAt(x, y, pointerKindOf(e.pointerType))) ?? "";
+  }
+
+  /**
+   * The cursor for a press at scene point (x, y), as upstream's
+   * `handleCanvasPointerMove` sets it: a crosshair for drawing tools; with
+   * the selection tool, a resize cursor on a transform handle
+   * (`getCursorForResizingElement`), "grab" on the rotation handle, a
+   * pointer on a line editor's point, "move" over an element.
+   */
+  private cursorAt(x: number, y: number, kind: PointerKind): string {
+    const doc = this.doc;
+    if (!doc) return "";
+    if (this.tool !== "selection") return "crosshair";
+    const handle = doc.transformHandleAt(x, y, kind);
+    if (handle !== undefined) {
+      const ids = doc.selection().elementIds;
+      const el = ids.length === 1 ? JSON.parse(doc.elementJson(ids[0]) ?? "null") : null;
+      return resizeCursor(handle, el);
+    }
+    const lines = doc.lineEditorHandles();
+    if (lines?.highlightX !== undefined) return "pointer";
+    return doc.elementAt(x, y) !== undefined ? "move" : "";
+  }
 
   /** Fires `change` if the gesture edited elements. */
   private finishGesture(): void {
@@ -273,6 +611,7 @@ export class ExcalidrawEditor extends ExcalidrawView {
       const anchor = this.viewToScene(vx, vy);
       const zoom = this._zoom * Math.exp(-dy * 0.002);
       const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+      this.zoomGestureStep();
       this.setView(clamped, anchor.x - vx / clamped, anchor.y - vy / clamped);
     } else {
       // Pan.
@@ -283,6 +622,8 @@ export class ExcalidrawEditor extends ExcalidrawView {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.doc) return;
+    // Typing in the text editor's textarea is not a shortcut.
+    if (e.composedPath()[0] instanceof HTMLTextAreaElement) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     let handled = true;

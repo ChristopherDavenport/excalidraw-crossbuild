@@ -23,7 +23,8 @@ test("matches upstream: SVG identical, canvas within tolerance", async ({ page, 
   const lines = results.map(
     (r) =>
       `${`${r.name} ${r.step}`.padEnd(28)} svg ${r.svgIdentical ? "identical" : "DIFFERS  "}  ` +
-      `${r.diffPercent.toFixed(3).padStart(7)} %  ${r.pass ? "ok" : r.known ? `known: ${r.known}` : "MISMATCH"}`,
+      `${r.diffPercent.toFixed(3).padStart(7)} %  ${r.pass ? "ok" : r.known ? `known: ${r.known}` : "MISMATCH"}` +
+      `  (bitmaps ${r.bitmapDiffPercent!.toFixed(3)} %)`,
   );
   await info.attach(`conformance-${info.project.name}.txt`, { body: lines.join("\n"), contentType: "text/plain" });
   await page.screenshot({ path: info.outputPath(`conformance-${info.project.name}.png`), fullPage: true });
@@ -50,4 +51,10 @@ test("matches upstream: SVG identical, canvas within tolerance", async ({ page, 
   expect(results.length).toBeGreaterThan(30);
   expect(results.filter((r) => !r.svgIdentical).map((r) => `${r.name} ${r.step}: ${r.svgDiff}`)).toEqual([]);
   expect(results.filter((r) => !r.pass && !r.known).map((r) => `${r.name} ${r.step}: ${r.diffPercent.toFixed(3)} %`)).toEqual([]);
+  // the bitmap cache stays close to the direct drawing
+  expect(
+    results
+      .filter((r) => r.bitmapDiffPercent! > c.maxBitmapDiffPercent)
+      .map((r) => `${r.name} ${r.step}: ${r.bitmapDiffPercent!.toFixed(3)} %`),
+  ).toEqual([]);
 });

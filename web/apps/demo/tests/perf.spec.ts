@@ -32,7 +32,13 @@ test("timing on a 2,000-element scene", async ({ page }, info) => {
 
   expect(report.displayItems).toBe(report.elements);
   expect(report.pathCommands).toBeGreaterThan(0);
-  expect(Object.keys(report.results).length).toBe(25);
+  expect(Object.keys(report.results).length).toBe(30);
   // a drag step changes the dragged element only
   expect(report.zoomedOutChangedItems.max).toBe(1);
+  // the bitmap-cached frame is the direct one, but for anti-aliasing at
+  // the edges (0.2 % off by > 32 when written; a missing label would add
+  // dark pixels off by > 128)
+  expect(report.bitmaps.count).toBe(report.elements);
+  expect(report.bitmapDiff.over32).toBeLessThan(0.01);
+  expect(report.bitmapDiff.over128).toBeLessThan(0.0005);
 });

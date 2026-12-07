@@ -11,6 +11,11 @@
  * 2. our display list painted on a canvas (`exportCanvas` + the Canvas
  *    renderer) with this browser's rasterization of upstream's SVG, pixel by
  *    pixel, with the rule the Android render comparison uses.
+ *
+ * It also paints the same list through an `ItemBitmapCache`, as the Lit view
+ * does, and compares that with our direct canvas by the same rule: the
+ * bitmaps are resampled and placed on whole pixels, so they are close to,
+ * not equal to, the direct drawing.
  */
 import {
   init,
@@ -19,6 +24,10 @@ import {
   loadBundledFonts,
   loadSceneImages,
   renderCanvasExport,
+  drawDisplayList,
+  ItemBitmapCache,
+  type CanvasExport,
+  type ImageSource,
   type TextMeasurer,
 } from "excalidraw-mobile";
 
@@ -27,6 +36,8 @@ export const THRESHOLD = 64;
 export const RADIUS = 1;
 /** A step passes when at most this percentage of pixels differ. */
 export const MAX_DIFF_PERCENT = 0.15;
+/** The bitmap-cached canvas may differ from the direct one in at most this percentage of pixels. */
+export const MAX_BITMAP_DIFF_PERCENT = 0.15;
 
 /**
  * Differences we know of, by `case step`, that are not the renderer's.
@@ -63,6 +74,9 @@ export interface StepResult {
   ours: HTMLCanvasElement;
   diff: HTMLCanvasElement;
   ourSvg: string;
+  /** Pixels where the bitmap-cached canvas differs from `ours`, in percent. */
+  bitmapDiffPercent: number;
+  bitmapDiff: HTMLCanvasElement;
 }
 
 /** Upstream's test-mode metrics, which the golden cases were made with: 10px per UTF-16 unit. */
@@ -222,6 +236,40 @@ function compare(
   return { count, diff };
 }
 
+/**
+ * `renderCanvasExport`, through an `ItemBitmapCache`: painted twice, since
+ * an item gets its bitmap the second time it is drawn.
+ */
+function renderWithBitmaps(layout: CanvasExport, images: ImageSource): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = layout.width;
+  canvas.height = layout.height;
+  const ctx = canvas.getContext("2d")!;
+  const bitmaps = new ItemBitmapCache();
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.save();
+    ctx.clearRect(0, 0, layout.width, layout.height);
+    ctx.scale(layout.scale, layout.scale);
+    if (layout.background !== undefined) {
+      ctx.fillStyle = layout.background;
+      ctx.fillRect(0, 0, layout.width / layout.scale, layout.height / layout.scale);
+    }
+    ctx.translate(layout.scrollX, layout.scrollY);
+    if (layout.clip) {
+      const c = layout.clip;
+      ctx.beginPath();
+      ctx.rect(c.x, c.y, c.width, c.height);
+      ctx.clip();
+    }
+    drawDisplayList(ctx, layout.displayList, { background: false, images, bitmaps });
+    ctx.restore();
+  }
+  if (bitmaps.bitmaps === 0 && layout.displayList.items.length > 0) {
+    throw new Error("the bitmap cache made no bitmap");
+  }
+  return canvas;
+}
+
 function firstDifference(a: string, b: string): string | undefined {
   if (a === b) return undefined;
   let i = 0;
@@ -260,6 +308,9 @@ export async function runCase(name: string): Promise<StepResult[]> {
         Math.floor(attr("height")) || layout.height,
       );
       const diffPercent = (100 * count) / (layout.width * layout.height);
+      const bitmaps = renderWithBitmaps(layout, (id) => images.get(id));
+      const bitmapCompare = compare(bitmaps, ours, layout.width, layout.height);
+      const bitmapDiffPercent = (100 * bitmapCompare.count) / (layout.width * layout.height);
       const known = KNOWN[`${name} ${step}`];
       results.push({
         name,
@@ -277,6 +328,8 @@ export async function runCase(name: string): Promise<StepResult[]> {
         ours,
         diff,
         ourSvg,
+        bitmapDiffPercent,
+        bitmapDiff: bitmapCompare.diff,
       });
     } finally {
       (doc as ExcalidrawDocument).uniffiDestroy();

@@ -83,7 +83,31 @@ primitives, and their clips, in a `WeakMap` keyed by the `DisplayItem` object.
 - The output is pixel-identical: `perf.html` checks a cached draw against a
   fresh one, byte for byte, in each browser.
 
-`<excalidraw-view>` draws this way, with the list culled to the screen.
+**Bitmap cache:** pass an `ItemBitmapCache` to `drawDisplayList`
+(`{ bitmaps, zooming }`) and unchanged items are drawn from a bitmap made at
+the current zoom: upstream's `elementWithCanvasCache`. Use one cache per
+view, with lists from a mirror.
+- An item is drawn directly the first time, and gets its bitmap the second
+  time it is drawn at the same scale. So the element being dragged, a new
+  item every frame, never makes one.
+- A bitmap made at another zoom is made again, unless `zooming` is set; then
+  it is drawn scaled (upstream's `shouldCacheIgnoreZoom`). Set it during
+  zoom gestures, clear it 300 ms after the last step and redraw.
+- Unrotated and right-angle items are placed on whole device pixels without
+  smoothing, as upstream does. Each bitmap is made with its origin on a
+  device pixel of the view at that moment, so a still view is the direct
+  drawing, pixel for pixel; fractional pans move items by up to half a pixel.
+- Small bitmaps share 2048 px atlas pages. WebKit pays about 80 µs per
+  `drawImage` of a distinct small canvas or `ImageBitmap`, and almost nothing
+  for regions of one canvas: 2,000 separate bitmaps took 160 ms to draw,
+  one atlas 4 ms. A frame makes its new bitmaps before drawing any.
+- Items with images are always drawn directly. The cache keeps only the
+  items of the last list drawn, within `maxTotalPixels` (128 MB by default).
+- An item's opacity applies to its bitmap as a whole, as on upstream's
+  interactive canvas. Exports (`renderCanvasExport`) don't use the cache.
+
+`<excalidraw-view>` draws this way, with the list culled to the screen and
+the bitmap cache.
 
 ## Tests
 
@@ -112,7 +136,12 @@ cd apps/demo && pnpm test                    # builds the pages, then Playwright
 - `apps/demo/tests/`: in each browser, three tests and an opt-in one:
   - conformance: the SVG is identical, and the canvas is within tolerance;
   - the API scenarios;
-  - the editor: draw, drag, undo, redo, freedraw.
+  - the editor: draw, drag, undo, redo, freedraw;
+  - the editor's gestures (`editor-gestures.spec.ts`): a two-finger pinch
+    (synthetic touch events), a second finger ending a drawing, hover while
+    placing a line's points, cursors and the round rotation handle;
+  - text editing (`editor-text.spec.ts`): new text, editing and undoing it,
+    a rectangle's label, the text tool, and an empty text creating nothing.
   - performance (`perf.spec.ts`): skipped unless `PERF=1`, see below.
 
 ### Performance
@@ -149,6 +178,12 @@ included (2,000 mixed elements with text, freedraw and arrows; about
   `mirror.apply`. Only changed items cross from WebAssembly and build paths.
   The header line reports how many items each step sent (1: the dragged
   element).
+- `zoomed-out bitmaps: making them (one frame)`, `zoomed-out drag (bitmaps):
+  draw` and `total`, `zoom step (scaled)` and `after the zoom (made again)`:
+  the zoomed-out view through an `ItemBitmapCache`, as the Lit view draws.
+  The header line reports the bitmaps and atlas pages, and how the bitmap
+  frame differs from a direct draw (the test requires under 1 % of pixels
+  off by more than 32, and under 0.05 % by more than 128).
 - `zoomed-out drag: displayList (whole)` and `draw (whole list, fresh items)`:
   for comparison, at each of those steps, the whole list from `displayList`
   and its draw. Its items are new objects, so every path is built. The
@@ -180,6 +215,9 @@ For every golden render step, the page:
    more than 64 from every pixel within 1 px, and a step passes at 0.15 % or
    less.
 4. Checks that our `exportSvg`, run in the browser, equals upstream's SVG.
+5. Paints the same list through an `ItemBitmapCache` (twice, so the bitmaps
+   are used) and compares that with step 2 by the same rule, also passing at
+   0.15 % or less.
 
 `tests/conformance.spec.ts` writes each browser's results to
 `apps/demo/conformance-results/<browser>.json` (gitignored), in the shape
