@@ -2,7 +2,7 @@
 
 Gradle project that uses `excalidraw-ffi` from Kotlin.
 
-- `excalidraw/`: Android library: the generated Kotlin bindings, the `.so` files, and `ExcalidrawCanvasRenderer`, which draws a `DisplayList` on an `android.graphics.Canvas` with the bundled fonts. `DisplayListMirror` applies a `DisplayListSession`'s deltas (only changed items cross the FFI), and `drawCached` replays its unchanged items from recorded `Picture`s; the sample app draws this way.
+- `excalidraw/`: Android library: the generated Kotlin bindings, the `.so` files, and `ExcalidrawCanvasRenderer`, which draws a `DisplayList` on an `android.graphics.Canvas` with the bundled fonts. `DisplayListMirror` applies a `DisplayListSession`'s deltas (only changed items cross the FFI), `drawCached` replays its unchanged items from recorded `Picture`s, and `drawBitmaps` draws them from bitmaps at the current zoom (upstream's `elementWithCanvasCache`; much faster zoomed out, above all on the GPU). The sample app draws with `drawBitmaps`, and zooms with two fingers.
 - `jvm-tests/`: the API scenarios on the desktop JVM against the host build of the library (JNA). Fast, no emulator.
 - `shared-tests/`: the scenarios themselves (`ApiScenarios.kt`), shared by the JVM and device tests.
 - `excalidraw/src/androidTest/`: the same scenarios on a device, plus:

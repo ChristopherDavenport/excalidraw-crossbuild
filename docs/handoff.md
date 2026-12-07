@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, with drag performance stage 3 (web) and the Lit editor's gaps (item 4).
+Last updated: 2026-12-06, with drag performance stage 3 (web, then Android) and the Lit editor's gaps (item 4).
 
 ## Where things stand
 
@@ -58,6 +58,11 @@ Checks after stage 2 and the conformance report:
 - **Web:** Node.js 73 pass, 2 skipped. Browsers 9/9, with 32/32 scenarios in each. The perf page's cached draw is byte-identical to a fresh draw.
 - **Conformance report:** no unexplained failures.
 
+Checks after stage 3 on Android:
+- **Emulator:** 45/45 (`BitmapCacheTest` added). The sample builds and runs.
+- **Kotlin on the JVM:** 40/40.
+- No Rust, web or Swift code changed.
+
 Checks after stage 3 (web) and item 4 (web only; no Rust, Kotlin or Swift changed):
 - **Node.js:** 73 pass, 2 skipped.
 - **Browsers:** 11/11 in each of Chromium, Firefox and WebKit (conformance, 32/32 scenarios, editor, 4 gesture tests, 4 text-editing tests); `PERF=1` passes in all three.
@@ -89,7 +94,7 @@ Checks after drag performance stage 1:
   2. Drag performance. Measured first (see "Display-list caching"); the user agreed to two stages:
      - **Stage 1 (done, see "Drag performance stage 1"):** viewport culling and an indexed `ElementsMap`.
      - **Stage 2 (done, see "Drag performance stage 2"):** the incremental display list (`DisplayListSession`), with mirrors and per-item caches on Android (`Picture`) and the web (`Path2D`).
-     - **Stage 3 (done on the web, see "Drag performance stage 3"):** a bitmap per item at the current zoom, for zoomed-out drawing (the user asked for it because WebKit was still at 81 ms).
+     - **Stage 3 (done, see "Drag performance stage 3"):** a bitmap per item at the current zoom, for zoomed-out drawing. The user asked for it because WebKit was still at 81 ms; the web came first, then Android (the user chose that over npm publishing).
   3. ~~One conformance report for every platform~~ (done; see "One conformance report (done)").
   The user then asked for stage 3 of item 2 and item 4, in that order.
   4. ~~The Lit editor's gaps: text editing (an overlay textarea), two-finger pan and zoom, hover `pointerMove`, a real rotation handle~~ (done; see "The Lit editor's gaps (done)").
@@ -398,7 +403,7 @@ Checks after drag performance stage 1:
 
   Each step sends one item. Zoomed out, the draw is now the cost: rasterizing ~110k path commands. The `Path2D` cache saves only 10–25 % there, and a `Picture` about half. Upstream's answer is a bitmap per element at the current zoom (`renderElement.ts`'s `elementWithCanvasCache`); that would be stage 3, if needed.
 
-## Drag performance stage 3 (done on the web): how it fits together
+## Drag performance stage 3 (done): how it fits together
 
 - **What:** a bitmap per display item at the current zoom, upstream's `elementWithCanvasCache` (`renderElement.ts`: `generateElementWithCanvas`, `generateElementCanvas`, `drawElementFromCanvas`, `canSnapElement`). It is `ItemBitmapCache` in `web/packages/excalidraw-mobile/src/canvas-renderer.ts`, opt-in through `drawDisplayList(ctx, list, { bitmaps, zooming })`. Exports and the conformance canvas don't use it.
 - **Rules:**
@@ -421,7 +426,30 @@ Checks after drag performance stage 1:
 - **Checks:**
   - the conformance page paints every golden render step through the cache too and requires ≤ 0.15 % differing pixels by the usual rule: worst 0.005 % (Chromium, Firefox) and 0.039 % (WebKit);
   - `perf.spec.ts` requires the zoomed-out bitmap frame to be within 1 % of pixels off by > 32 and 0.05 % off by > 128 of a direct draw (measured 0.19 % and 0.000 %).
-- **Android: not done.** The Android sample still draws through `Picture`s (19.7 ms zoomed out on the emulator). The same design would apply (a `Bitmap` atlas, or `RenderNode`s); not agreed yet.
+- **Android (done after the web, at the user's request):** `ExcalidrawCanvasRenderer.drawBitmaps(canvas, list, view, zooming)`, with the cache in `android/excalidraw/src/main/kotlin/excalidraw/mobile/ItemBitmapCache.kt`. The same rules, atlas and pixel alignment as the web, with these differences:
+  - The caller passes `view` (scene to canvas pixels) and has already applied it to the canvas: a hardware canvas doesn't report its matrix reliably (`Canvas.getMatrix` is deprecated for that reason).
+  - Keyed by the identity of the item's `primitives` list, as `drawCached`.
+  - Opacity matches the direct path exactly, since `draw` already uses a layer (`saveLayerAlpha`).
+  - The atlas matters more here: HWUI uploads each distinct `Bitmap` as a texture.
+  - The default budget is 64 MB (`maxBitmapPixels`, 16,777,216). Bitmaps are left to the GC, never `recycle()`d: a recorded display list may still draw them.
+  - `drawCached` (pictures) stays.
+- **Android sample:** draws with `drawBitmaps`, and has a pinch zoom (`ScaleGestureDetector`) that sets `zooming` until 300 ms after the last step.
+- **Android tests:** `BitmapCacheTest` (3 device tests):
+  - every golden scene plus a coded one (rotations, a right angle, opacity, text, dashes, negative coordinates), at the export scale and ×0.37, before and after an edit, by the conformance rule: worst 0.0497 %;
+  - the first draw is identical to `draw`;
+  - zooming keeps and scales the bitmaps, which are made again afterwards;
+  - over budget, everything is drawn directly and identically.
+- **Android timings** (`PerfTest`, emulator, zoomed-out drag, median ms):
+
+  | | picture cache | bitmaps |
+  |---|---|---|
+  | software canvas (the existing measurements) | draw 19.7-21.4, step 25.9-30.4 | draw 11.8, step 17.9 |
+  | GPU: HWUI into an `ImageReader` (SwiftShader), one frame | 230 (no cache: 265) | 26 |
+
+  - Making all 1,999 bitmaps (2 atlas pages) takes one frame of 88-123 ms (software), and so does the frame after a zoom.
+  - The GPU rows are new (`HardwareTarget` in `PerfTest`, API 29+). They are the realistic case for a `View`: pictures replay ~110k path commands per frame there.
+  - Emulator timings are noisy; the maxima reach hundreds of ms.
+  - Not checked: pixel equality on the GPU path (only the software canvas is compared).
 
 ## The Lit editor's gaps (done): how they fit together
 

@@ -30,7 +30,8 @@ import kotlin.math.roundToInt
  * (x, y) is drawn at the canvas' current matrix applied to (x, y).
  *
  * [draw] draws every primitive each time; [drawCached] replays unchanged
- * items from recorded pictures, for the lists of a [DisplayListMirror].
+ * items from recorded pictures, and [drawBitmaps] draws them from bitmaps
+ * at the current zoom, for the lists of a [DisplayListMirror].
  *
  * Not thread-safe (reuses paints, paths and the picture cache); use one
  * instance per thread.
@@ -180,10 +181,188 @@ class ExcalidrawCanvasRenderer(
         cache = next
     }
 
-    /** Drops every recording [drawCached] made. */
+    /** Drops every recording [drawCached] made and every bitmap [drawBitmaps] made. */
     fun clearCache() {
         cache.clear()
         spare.clear()
+        bitmapCache.clear()
+    }
+
+    /**
+     * The bitmaps of [drawBitmaps]. [maxBitmapPixels] bounds them all
+     * together (atlas pages and bitmaps of their own; default 16,777,216, so
+     * 64 MB); beyond it, items are drawn directly. Changing it clears them.
+     */
+    var maxBitmapPixels: Long = ItemBitmapCache.AREA_LIMIT
+        set(value) {
+            field = value
+            bitmapCache = ItemBitmapCache(ItemBitmapCache.AREA_LIMIT, value)
+        }
+    private var bitmapCache = ItemBitmapCache(ItemBitmapCache.AREA_LIMIT, maxBitmapPixels)
+
+    /** How many items [drawBitmaps] holds a bitmap of (for tests and stats). */
+    val cachedBitmaps: Int get() = bitmapCache.bitmaps
+
+    /** The pixels [drawBitmaps] has allocated: atlas pages and bitmaps of their own. */
+    val bitmapPixels: Long get() = bitmapCache.pixels
+
+    /** The atlas pages [drawBitmaps] has allocated. */
+    val bitmapPages: Int get() = bitmapCache.pageCount
+
+    private val viewValues = FloatArray(9)
+    private val blitPaint = Paint()
+    private val blitMatrix = Matrix()
+    private val blitPoint = FloatArray(2)
+
+    /**
+     * Paints [list] as [draw] does, drawing unchanged items from bitmaps made
+     * at the current zoom: upstream's `elementWithCanvasCache`
+     * (`renderElement.ts`), the web renderer's `ItemBitmapCache`. Zoomed out,
+     * a scene of thousands of elements has too many path commands to
+     * rasterize every frame, and its bitmaps are small.
+     *
+     * The canvas must already have the view transform applied, and [view]
+     * must be that transform (scene to the canvas's pixels): a hardware
+     * canvas doesn't report its matrix reliably.
+     *
+     * - **When:** as [drawCached], an item (keyed by the identity of its
+     *   primitives list, so use a [DisplayListMirror]) is drawn directly the
+     *   first time and from a bitmap from its second draw at the same scale.
+     *   The element being dragged, new every frame, never makes one; upstream
+     *   makes one per frame.
+     * - **Zoom:** a bitmap made at another scale is made again, unless
+     *   [zooming], when it is drawn scaled (upstream's `shouldCacheIgnoreZoom`).
+     *   Pass `zooming = true` during a pinch, and redraw with `false` once it
+     *   has been still for a moment (upstream waits 300 ms).
+     * - **Pixels:** unrotated and right-angle items are drawn on whole pixels
+     *   without filtering (upstream's `canSnapElement`), from a bitmap made
+     *   with its origin on a pixel of the view at that moment. A still view
+     *   is then the direct drawing pixel for pixel; fractional pans move items
+     *   by up to half a pixel. Other angles are drawn filtered.
+     * - **Opacity** applies to the bitmap as a whole, as [draw]'s layer does.
+     * - **Images:** items with an image are always drawn directly.
+     * - **Memory:** bitmaps up to 512 px share 2048 px atlas pages; at most
+     *   [maxBitmapPixels] in all. After each call only the items of [list]
+     *   keep theirs. Draw one list per renderer.
+     *
+     * DEVIATION: upstream snaps a bound label to its container's pixel grid;
+     * here each item is snapped on its own.
+     */
+    fun drawBitmaps(
+        canvas: Canvas,
+        list: DisplayList,
+        view: Matrix,
+        zooming: Boolean = false,
+        drawBackground: Boolean = true,
+    ) {
+        if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
+        val scale = ItemBitmapCache.scaleOf(view, viewValues)
+        val bitmaps = bitmapCache
+        if (scale > 0f && scale.isFinite()) {
+            // every new bitmap first, so that no page is written after a draw
+            // from it was recorded
+            for (item in list.items) {
+                bitmaps.prepare(item, view, scale, zooming, ::paintBounds, ::drawPrimitives)
+            }
+        }
+        for (item in list.items) {
+            val e = if (scale > 0f && scale.isFinite()) bitmaps.usable(item, scale, zooming) else null
+            if (e == null) drawItem(canvas, item, null) else blit(canvas, item, e, view, scale, zooming)
+        }
+        bitmaps.retain(list.items)
+    }
+
+    /** Draws [item] from its bitmap: [drawItem]'s clips and transform around one `drawBitmap`. */
+    private fun blit(
+        canvas: Canvas,
+        item: DisplayItem,
+        e: ItemBitmapCache.Entry,
+        view: Matrix,
+        scale: Float,
+        zooming: Boolean,
+    ) {
+        val source = e.source ?: return
+        val count = canvas.save()
+        try {
+            item.frameClip?.let { canvas.clipPath(frameClipPath(it, clipPath)) }
+            val t = item.transform
+            canvas.translate(t.x.toFloat(), t.y.toFloat())
+            if (t.angle != 0.0) {
+                canvas.rotate(Math.toDegrees(t.angle).toFloat(), t.cx.toFloat(), t.cy.toFloat())
+            }
+            item.clipOut?.let {
+                rectF.set(it.x.toFloat(), it.y.toFloat(), (it.x + it.width).toFloat(), (it.y + it.height).toFloat())
+                canvas.clipOutRect(rectF)
+            }
+            val snap = !zooming && ItemBitmapCache.isRightAngle(t.angle)
+            if (snap) {
+                // upstream's drawElementFromCanvas: the bitmap's origin on a
+                // whole pixel, at its own resolution unfiltered (a 1:1 copy)
+                val shift = bitmapCache.pixelPhase(view, item, e.dst.left, e.dst.top)
+                canvas.translate(-shift[0], -shift[1])
+            }
+            blitPaint.isFilterBitmap = !(snap && e.scale == scale)
+            blitPaint.isAntiAlias = !snap
+            blitPaint.alpha = (item.opacity * 255).roundToInt().coerceIn(0, 255)
+            canvas.drawBitmap(source, e.src, e.dst, blitPaint)
+        } finally {
+            canvas.restoreToCount(count)
+        }
+    }
+
+    private val boundsPath = Path()
+    private val boundsRect = RectF()
+
+    /**
+     * What [item] paints, in local coordinates, with the margin to add for
+     * strokes (twice the widest: miter joins at limit 4) and glyph overhang
+     * (half the font size, upstream's `getCanvasPadding`): path control
+     * points, text from its runs' advances, image rectangles. Null when it
+     * paints nothing.
+     */
+    private fun paintBounds(item: DisplayItem): ItemBitmapCache.Bounds? {
+        val r = RectF()
+        var any = false
+        var pad = 0f
+        fun add(b: RectF) {
+            if (!any) r.set(b) else r.union(b)
+            any = true
+        }
+        for (p in item.primitives) {
+            when (p) {
+                is DrawPrimitive.Path -> {
+                    if (p.commands.isEmpty()) continue
+                    toPath(p.commands, boundsPath).computeBounds(boundsRect, true)
+                    p.stroke?.let { if (it.width > 0) pad = maxOf(pad, (2 * it.width).toFloat()) }
+                    add(boundsRect)
+                }
+                is DrawPrimitive.Text -> {
+                    if (p.text.isEmpty()) continue
+                    textPaint.textSize = p.fontSize.toFloat()
+                    var total = 0f
+                    for (run in fonts.runs(p.text, p.fontFamily)) {
+                        textPaint.typeface = run.typeface
+                        total += advance(textPaint, run.text, p.rtl)
+                    }
+                    val x = p.x.toFloat()
+                    val left = when (p.anchor) {
+                        TextAnchor.MIDDLE -> x - total / 2
+                        TextAnchor.START -> if (p.rtl) x - total else x
+                        TextAnchor.END -> if (p.rtl) x else x - total
+                    }
+                    val size = p.fontSize.toFloat()
+                    boundsRect.set(left, p.y.toFloat() - 1.5f * size, left + total, p.y.toFloat() + 0.6f * size)
+                    pad = maxOf(pad, size / 2)
+                    add(boundsRect)
+                }
+                is DrawPrimitive.Image -> {
+                    boundsRect.set(p.x.toFloat(), p.y.toFloat(), (p.x + p.width).toFloat(), (p.y + p.height).toFloat())
+                    add(boundsRect)
+                }
+            }
+        }
+        if (!any || !(r.left + r.top + r.right + r.bottom).isFinite()) return null
+        return ItemBitmapCache.Bounds(r, pad)
     }
 
     /**

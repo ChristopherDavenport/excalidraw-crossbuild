@@ -29,7 +29,8 @@ import kotlin.math.sin
  * Two drags of e10: one viewed at zoom 1 through a 2048 px window (where
  * viewport culling keeps the list short), and one with the whole scene in
  * view, through a [DisplayListMirror] and [ExcalidrawCanvasRenderer.drawCached],
- * compared with the whole `displayList` drawn directly.
+ * compared with the whole `displayList` drawn directly, then again with
+ * [ExcalidrawCanvasRenderer.drawBitmaps].
  */
 @RunWith(AndroidJUnit4::class)
 class PerfTest {
@@ -114,6 +115,8 @@ class PerfTest {
         val zoomedOutChanged = mutableListOf<Int>()
         var zoomedOutItems = 0
         var pictures = 0
+        var bitmaps = 0
+        var bitmapPages = 0
         repeat(RUNS + 1) { run ->
             lateinit var doc: ExcalidrawDocument
             val tOpen = time { doc = ExcalidrawDocument.open(bytes) }
@@ -241,6 +244,88 @@ class PerfTest {
             doc.pointerUp(px, py, NO_MODIFIERS)
             assertEquals(DRAG_STEPS * DRAG_STEP_PX, JSONObject(doc.elementJson("e10")!!).getDouble("x") - x1, 1e-9)
             pictures = cached.cachedPictures
+
+            // The same zoomed-out drag drawn with a bitmap per item
+            // (drawBitmaps), as web/apps/demo/src/perf-page.ts times it: two
+            // draws before the drag (the second makes the bitmaps), then per
+            // step 1,999 bitmaps and the dragged item drawn directly; then a
+            // zoom step (bitmaps scaled) and the frame after the zoom (made
+            // again).
+            val withBitmaps = ExcalidrawCanvasRenderer(fonts)
+            val whole = android.graphics.Matrix().apply { setScale(2048f / 8000f, 2048f / 8000f) }
+            fun drawBitmaps(view: android.graphics.Matrix = whole, zooming: Boolean = false) {
+                canvas.save()
+                canvas.concat(view)
+                withBitmaps.drawBitmaps(canvas, mirror.list, view, zooming)
+                canvas.restore()
+            }
+            mirror.update(session)
+            drawBitmaps()
+            val tMake = time { drawBitmaps() }
+            val x2 = JSONObject(doc.elementJson("e10")!!).getDouble("x")
+            px = x2 + e10.getDouble("width") / 2
+            doc.select(listOf("e10"), false)
+            doc.pointerDown(px, py, PointerKind.MOUSE, NO_MODIFIERS, 0.5)
+            repeat(DRAG_STEPS) {
+                px += DRAG_STEP_PX
+                val tStepMove = time { doc.pointerMove(px, py, NO_MODIFIERS, 0.5) }
+                val tStepUpdate = time { mirror.update(session) }
+                val tStepDraw = time { drawBitmaps() }
+                if (run > 0) {
+                    rec("zoomed-out drag (bitmaps): draw", tStepDraw)
+                    rec("zoomed-out drag (bitmaps): total", tStepMove + tStepUpdate + tStepDraw)
+                }
+            }
+            doc.pointerUp(px, py, NO_MODIFIERS)
+            val zoomed = android.graphics.Matrix(whole).apply { postScale(1.1f, 1.1f) }
+            val tZoomStep = time { drawBitmaps(zoomed, zooming = true) }
+            val tZoomEnd = time { drawBitmaps(zoomed) }
+            if (run > 0) {
+                rec("zoomed-out bitmaps: making them (one frame)", tMake)
+                rec("zoomed-out bitmaps: zoom step (scaled)", tZoomStep)
+                rec("zoomed-out bitmaps: after the zoom (made again)", tZoomEnd)
+            }
+            bitmaps = withBitmaps.cachedBitmaps
+            bitmapPages = withBitmaps.bitmapPages
+
+            // The zoomed-out drag again, rendered as an app's View is: by
+            // HWUI on the GPU (the emulator's is SwiftShader), into an
+            // ImageReader, waiting for each frame to be presented. Pictures
+            // replay their path commands on every frame; bitmaps are one
+            // textured draw each.
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                HardwareTarget(2048, 2048).use { hw ->
+                    val hwPictures = ExcalidrawCanvasRenderer(fonts)
+                    val hwBitmaps = ExcalidrawCanvasRenderer(fonts)
+                    fun frame(draw: (Canvas) -> Unit) = hw.draw { c ->
+                        c.concat(whole)
+                        draw(c)
+                    }
+                    mirror.update(session)
+                    repeat(2) {
+                        frame { hwPictures.drawCached(it, mirror.list) }
+                        frame { hwBitmaps.drawBitmaps(it, mirror.list, whole) }
+                    }
+                    val x3 = JSONObject(doc.elementJson("e10")!!).getDouble("x")
+                    px = x3 + e10.getDouble("width") / 2
+                    doc.select(listOf("e10"), false)
+                    doc.pointerDown(px, py, PointerKind.MOUSE, NO_MODIFIERS, 0.5)
+                    repeat(DRAG_STEPS) {
+                        px += DRAG_STEP_PX
+                        doc.pointerMove(px, py, NO_MODIFIERS, 0.5)
+                        mirror.update(session)
+                        val tPictures = time { frame { hwPictures.drawCached(it, mirror.list) } }
+                        val tBitmaps = time { frame { hwBitmaps.drawBitmaps(it, mirror.list, whole) } }
+                        val tDirect = time { frame { hwPictures.draw(it, mirror.list) } }
+                        if (run > 0) {
+                            rec("zoomed-out drag (GPU): frame, no cache", tDirect)
+                            rec("zoomed-out drag (GPU): frame, picture cache", tPictures)
+                            rec("zoomed-out drag (GPU): frame, bitmaps", tBitmaps)
+                        }
+                    }
+                    doc.pointerUp(px, py, NO_MODIFIERS)
+                }
+            }
             session.destroy()
             doc.destroy()
         }
@@ -249,13 +334,15 @@ class PerfTest {
             .put("dragSteps", DRAG_STEPS * RUNS).put("device", android.os.Build.MODEL)
             .put("abi", android.os.Build.SUPPORTED_ABIS.first())
             .put("zoomedOutItems", zoomedOutItems).put("zoomedOutPictures", pictures)
+            .put("zoomedOutBitmaps", bitmaps).put("bitmapPages", bitmapPages)
             .put("zoomedOutChangedMedian", median(zoomedOutChanged.map { it.toDouble() }).toInt())
             .put("zoomedOutChangedMax", zoomedOutChanged.max())
         val sb = StringBuilder("large scene: $COUNT elements, ${bytes.size / 1024} KiB JSON, $items items, $primitives primitives, $commands path commands, $viewportItems items in the 1:1 viewport list\n")
         sb.append(
             "zoomed-out drag: $zoomedOutItems items in view, changed items per session.update: " +
                 "median ${median(zoomedOutChanged.map { it.toDouble() }).toInt()}, min ${zoomedOutChanged.min()}, " +
-                "max ${zoomedOutChanged.max()} (over ${zoomedOutChanged.size} steps); $pictures pictures cached\n",
+                "max ${zoomedOutChanged.max()} (over ${zoomedOutChanged.size} steps); $pictures pictures cached; " +
+                "$bitmaps bitmaps on $bitmapPages atlas pages\n",
         )
         for ((k, v) in results) {
             out.put(k, JSONObject().put("medianMs", median(v)).put("minMs", v.min()).put("maxMs", v.max()))
@@ -265,5 +352,39 @@ class PerfTest {
         println(sb)
         TestStorage().openOutputFile("render-compare/perf.json").use { it.write(out.toString(2).toByteArray()) }
         TestStorage().openOutputFile("render-compare/perf.txt").use { it.write(sb.toString().toByteArray()) }
+    }
+}
+
+/**
+ * A 2048 px surface HWUI renders to, as it renders a View: a [RenderNode]
+ * recorded by [draw], drawn by a [HardwareRenderer] into an [ImageReader].
+ */
+@androidx.annotation.RequiresApi(29)
+private class HardwareTarget(width: Int, height: Int) : AutoCloseable {
+    private val reader = android.media.ImageReader.newInstance(
+        width, height, android.graphics.PixelFormat.RGBA_8888, 3,
+        android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
+    )
+    private val node = android.graphics.RenderNode("perf").apply { setPosition(0, 0, width, height) }
+    private val renderer = android.graphics.HardwareRenderer().apply {
+        setSurface(reader.surface)
+        setContentRoot(node)
+    }
+
+    /** Records [block] and renders it, returning once the frame is presented. */
+    fun draw(block: (Canvas) -> Unit) {
+        val canvas = node.beginRecording()
+        try {
+            block(canvas)
+        } finally {
+            node.endRecording()
+        }
+        renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+        reader.acquireLatestImage()?.close()
+    }
+
+    override fun close() {
+        renderer.destroy()
+        reader.close()
     }
 }

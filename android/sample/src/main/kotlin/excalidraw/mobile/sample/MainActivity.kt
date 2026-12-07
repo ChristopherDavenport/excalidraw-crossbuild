@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -65,7 +66,10 @@ class MainActivity : Activity() {
     }
 }
 
-/** Draws the document; dragging an element moves it through the API, dragging elsewhere pans. */
+/**
+ * Draws the document; dragging an element moves it through the API,
+ * dragging elsewhere pans, and two fingers zoom.
+ */
 class SceneView(
     context: Context,
     private val doc: ExcalidrawDocument,
@@ -96,8 +100,8 @@ class SceneView(
     /**
      * The document's display list as a session sends it: each [refresh]
      * brings over only the items that changed (the dragged element), and the
-     * mirror keeps the others as they were, so [renderer] replays them from
-     * its picture cache ([ExcalidrawCanvasRenderer.drawCached]).
+     * mirror keeps the others as they were, so [renderer] draws them from
+     * its bitmaps ([ExcalidrawCanvasRenderer.drawBitmaps]).
      */
     private val session = doc.displayListSession(false)
     private val mirror = DisplayListMirror()
@@ -138,7 +142,7 @@ class SceneView(
     override fun onDraw(canvas: Canvas) {
         canvas.save()
         canvas.concat(view)
-        renderer.drawCached(canvas, list)
+        renderer.drawBitmaps(canvas, list, view, zooming)
         selected?.let { id ->
             list.items.firstOrNull { it.elementId == id }?.let { item ->
                 val r = ExcalidrawCanvasRenderer.localBounds(item, RectF())
@@ -152,6 +156,38 @@ class SceneView(
         canvas.restore()
     }
 
+    /**
+     * A pinch is under way: the bitmaps are drawn scaled rather than made
+     * again at every step, until 300 ms after the last one (upstream's
+     * `shouldCacheIgnoreZoom`).
+     */
+    private var zooming = false
+    private val endZoom = Runnable {
+        zooming = false
+        invalidate()
+    }
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                // a pinch, not a drag: let go of the element
+                selected = null
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                view.postScale(detector.scaleFactor, detector.scaleFactor, detector.focusX, detector.focusY)
+                zooming = true
+                removeCallbacks(endZoom)
+                postDelayed(endZoom, 300)
+                refresh()
+                invalidate()
+                return true
+            }
+        },
+    )
+
     private fun toScene(e: MotionEvent): FloatArray {
         view.invert(inverse)
         val p = floatArrayOf(e.x, e.y)
@@ -160,6 +196,12 @@ class SceneView(
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(e)
+        if (e.pointerCount > 1 || scaleDetector.isInProgress) {
+            // two fingers: the pan resumes from wherever the remaining finger is
+            lastScreen = null
+            return true
+        }
         val p = toScene(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -179,7 +221,7 @@ class SceneView(
                     lastScene = p
                     refresh()
                 } else {
-                    val last = lastScreen!!
+                    val last = lastScreen ?: floatArrayOf(e.x, e.y)
                     view.postTranslate(e.x - last[0], e.y - last[1])
                     lastScreen = floatArrayOf(e.x, e.y)
                     // the visible part of the scene changed
