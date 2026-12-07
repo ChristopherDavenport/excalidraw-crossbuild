@@ -28,6 +28,7 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `e683407` | The Swift package `ios/`: bindings, the 32 API scenarios on Linux, the CI workflow for macOS and the iOS Simulator |
 | `b4db19f` | Drag performance stage 2 (`DisplayListSession`, mirrors, per-item caches), one conformance report |
 | `9a5ed8f` | Drag performance stage 3 on the web (`ItemBitmapCache`, atlas pages), the Lit editor's gaps (text editing, two fingers, hover, cursors, handles) |
+| `40bf0f1` | Drag performance stage 3 on Android (`drawBitmaps`, `ItemBitmapCache.kt`), the sample's pinch zoom, GPU timings in `PerfTest` |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
