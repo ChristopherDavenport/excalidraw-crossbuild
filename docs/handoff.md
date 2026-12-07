@@ -26,6 +26,8 @@ The library reads, normalizes, edits, renders and writes Excalidraw scenes exact
 | `350f353` | A throwing `TextMeasurer` fails the call and rolls it back instead of panicking (recoverable on wasm) |
 | `5eac575` | Drag performance stage 1: `displayList(dark, viewport)` culls to the viewport, `ElementIndex` makes the build's lookups O(1); the web perf page |
 | `e683407` | The Swift package `ios/`: bindings, the 32 API scenarios on Linux, the CI workflow for macOS and the iOS Simulator |
+| `b4db19f` | Drag performance stage 2 (`DisplayListSession`, mirrors, per-item caches), one conformance report |
+| `9a5ed8f` | Drag performance stage 3 on the web (`ItemBitmapCache`, atlas pages), the Lit editor's gaps (text editing, two fingers, hover, cursors, handles) |
 
 Checks after item 7:
 - **Tests:** `cargo test --workspace` passes 681 tests and clippy is clean.
