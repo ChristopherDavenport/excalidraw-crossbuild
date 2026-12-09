@@ -117,9 +117,9 @@ Checks after drag performance stage 1:
 - **2026-12-09: not releasing yet.** The user asked to commit the packaging work (`6a04095`) and then "run down all of" the open items, in this order:
   1. ~~The API gaps~~ (done; see "API gaps (done)").
   2. iOS: the renderer and sample app; the CI needs a GitHub remote, which only the user can add.
-  3. The selection tool's missing features: interactive arrow-end dragging, cropping, the lasso, Alt-drag duplication, grid and object snapping.
+  3. The selection tool's missing features: ~~Alt-drag duplication~~, ~~the lasso~~ (done; see "Selection tool, item 3"), then the arrows' focus-point handles and label dragging (arrow-end dragging itself was already ported), cropping, grid and object snapping.
   4. Smaller items: history sharing unchanged elements, library thumbnails, ~~Obsidian CRLF~~ (done), SVG font inlining.
-  5. Pre-release checks: ~~OFL reserved names~~ (checked: a decision for the user, see "Known gaps"), and Safari measurement (needs a Mac).
+  5. Pre-release checks: OFL reserved names (renamed for now; **the final decision is open, before release**, see "Known gaps"), and Safari measurement (needs a Mac).
 - **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (the workflow is written; it runs once the repo has a GitHub remote). Not yet decided: whether stage 2 of item 2 or item 3 comes next, and when to write the iOS renderer and sample app.
 - **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
   - **UniFFI 0.31, for ubrn:** the user chose to move the project from UniFFI 0.33 to 0.31, because ubrn (uniffi-bindgen-react-native) supports only 0.31. We used nothing from 0.32 or 0.33. Upgrade when ubrn does: 0.32 is tracked in ubrn's issue #449 and PR #468, 0.33 in issue #549. Keep the web build separate, so a lagging ubrn never blocks Kotlin or Swift. If it falls too far behind, a hand-written `wasm-bindgen` wrapper for the web package is the fallback. "We can always adjust later."
@@ -140,7 +140,7 @@ Checks after drag performance stage 1:
 - **Golden for App-level code:** `golden/generate-app.test.tsx` renders the real `<Excalidraw/>` and drives it with upstream's `Pointer`/`Keyboard` test helpers. Cases named `app-*` run there. Prefer this to transcribing App methods.
 - **Deviations to remember:**
   - Upstream's selection element draws an id and PRNG values on pointer down and on every box move. So after a selection gesture, test-mode ids and nonces drift from the web app's (harmless in production).
-  - Alt-drag duplication, grid and object snapping, cropping and links are not in the gesture.
+  - Alt-drag duplicates (`duplicate_dragged_selection` in `actions/duplicate.rs`, upstream's `duplicateDraggedSelection`; one undo step; the seeds drawn as upstream's overrides). Grid and object snapping, cropping and links are not in the gesture.
   - `selectionOverlay` draws handles at the given pointer size; upstream always draws mouse-sized ones.
   - `Eventually` selection changes (`select`, `clearSelection`) join the next undo step, as upstream's do.
 
@@ -544,17 +544,24 @@ The gaps the Android and acceptance tests found, closed on 2026-12-09:
 
 `obsidian.rs` reads CRLF files by normalizing to LF and mapping positions back, so unchanged bytes are copied from the original. Regenerated sections use the file's majority line ending (ties: the first line's); new files are LF. Fixtures `tests/data/obsidian/crlf-*` (derived from LF fixtures; `.gitattributes` keeps their bytes).
 
+## Selection tool, item 3 (in progress): how it fits together
+
+- **Alt-drag duplication:** `duplicate_dragged_selection` (`actions/duplicate.rs`), upstream's `duplicateDraggedSelection`, called by the FFI's `pointer_move` on the first move with Alt (`SelectionPointerDown::has_been_duplicated`). The originals go back, the copies are dragged and selected; releasing Alt keeps them, as upstream. Its seeds are drawn after `duplicate_elements`, where upstream's overrides run. `DEVIATION:`s: list markers of copied text aren't advanced; the host's `onDuplicate` isn't modelled.
+- **The lasso:** core `actions/lasso.rs` (`get_lasso_selected_element_ids`, `LassoSession`, `select_elements_from_ids`; upstream's `lasso/utils.ts` and `LassoTrail`, with its unit tests from `lasso.test.tsx`). FFI `ffi/src/lasso.rs`: `Tool::Lasso`, `PointerAction::Lasso`, `lasso_path() -> Option<Vec<ScenePoint>>` for the app to draw; Ctrl/Cmd+Alt from the selection tool, and Alt during a box selection, switch to it (`shouldStartLassoSelection`). The Lit editor draws the trail (still, dashed; upstream's is animated) and has a lasso tool (`editor-lasso.spec.ts`). `DEVIATION:`s: on touch, a press on an element goes to the selection tool; releasing Alt keeps a lasso. Android's sample has no lasso button yet.
+- **Golden drives selection drags now** (`drag_selection`/`drop_selection` in `tests/golden.rs`). Upstream's `scene.mutateElement` and `replaceAllElements` draw a scene nonce (`triggerUpdate`) on each change: `drag_selected_elements_in_scene(.., inform_mutation: true, ..)` and the drag pointer-up (`trigger_update` after `update_frame_membership_after_drag`, in the FFI and golden) reproduce it. Draw-exact comparison needs `"recordDrawing": true` (the runner with the store, whose deltas draw too). Case: `app-selection-alt-duplicate`.
+- Lesson, again: when nonces drift, log upstream's draws with stack traces (instrument `random.ts`, a step marker in the copied harness, a scratch `GOLDEN_DIR`), log ours the same way (a temporary `eprintln!` in `DeterministicEnv::random_integer`), and line the two up. Both are reverted after.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
 
 - **API gaps found by the Android and acceptance tests:** all closed on 2026-12-09 (see "API gaps (done)").
-- **TypeScript defaults:** ubrn's generated `*Like` interfaces (what `ExcalidrawDocument.open`/`newEmpty` return) drop UniFFI default arguments: `createElement`'s `capture`, `updateElement`'s `capture` and `toObsidianMarkdown`'s `compress` must be passed (`undefined`) when typed against the interface; the classes have them optional. A post-generation fix or an upstream ubrn fix would remove this.
+- **TypeScript defaults (fixed):** ubrn's generated `*Like` interfaces dropped UniFFI default arguments; `web/packages/excalidraw-mobile/scripts/fix-interface-defaults.mjs`, run by `pnpm generate`, makes them optional as in the classes. Remove it once ubrn does this itself.
 - **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measured at item 7: a commit costs ~1 ms on 2,000 elements, so it is not a bottleneck yet.
 - **iOS:** the Swift API is tested on Linux, but the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS renderer or sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
-  - **OFL reserved font names, checked 2026-12-09** (`crates/excalidraw-fonts/README.md`, "Reserved Font Names"): Lilita One and Cascadia Code are subsets (modified versions) that keep their reserved names. Before release the user must choose: ship the unmodified release files, rename the subsets, or get permission. Assistant (reserved "Source") and Liberation Sans are fine.
+  - **OFL reserved font names (follow up before release):** Lilita One and Cascadia Code are subsets that kept their reserved names. As a stopgap (user, 2026-12-09: "rename subset for now"), build.rs renames the built files to "Excalidraw Mobile Heading" / "Excalidraw Mobile Code"; the CSS identifiers stay upstream's. Before release, decide: keep the renames, ship the unmodified originals, or get permission; see `crates/excalidraw-fonts/README.md`, "Reserved Font Names".
   - CJK is the optional `cjk` feature (13 MB).
 - **Upstream bug we copy on purpose:** the SVG export rotates a clipped frame with radians in `rotate()` (`export.ts` 1139-1141; ours is `render/export.rs`). The display list is correct.
 

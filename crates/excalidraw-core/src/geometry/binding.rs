@@ -286,6 +286,28 @@ pub fn update_bound_arrow(
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
 ) {
+    update_bound_arrow_in_scene(elements, arrow_index, bound_element_moved, false, m, env);
+}
+
+/// [`update_bound_arrow`]; with `inform_mutation`, `scene.mutateElement`
+/// updates the scene ([`trigger_update`]) when the arrow changed
+/// (`_updatePoints`, `linearElementEditor.ts`), and again when its label
+/// changed.
+// DEVIATION: a label re-wrap that mutates more than once draws only once.
+fn update_bound_arrow_in_scene(
+    elements: &mut [Element],
+    arrow_index: usize,
+    bound_element_moved: bool,
+    inform_mutation: bool,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) {
+    let version = elements[arrow_index].version;
+    let label_version = |elements: &[Element]| {
+        let map = ElementsMap::non_deleted(elements);
+        get_bound_text_element(&elements[arrow_index], map).map(|t| (t.id.clone(), t.version))
+    };
+    let label_before = label_version(elements);
     let map = ElementsMap::non_deleted(elements);
     let arrow = &elements[arrow_index];
     let start_binding_element =
@@ -295,7 +317,6 @@ pub fn update_bound_arrow(
     let move_mid_points_with_element = bound_element_moved
         && start_binding_element.is_some()
         && start_binding_element.map(|e| &e.id) == end_binding_element.map(|e| &e.id);
-
     let updates = get_bound_point_updates(arrow, map);
     move_points(
         elements,
@@ -308,9 +329,14 @@ pub fn update_bound_arrow(
         },
         env,
     );
-
+    if inform_mutation && elements[arrow_index].version != version {
+        trigger_update(env);
+    }
     let arrow_id = elements[arrow_index].id.clone();
     update_arrow_label(elements, &arrow_id, m, env);
+    if inform_mutation && label_before.is_some() && label_version(elements) != label_before {
+        trigger_update(env);
+    }
 }
 
 /// `getBoundPointUpdates(arrow, elementsMap)` (`binding.ts`): where the
@@ -514,6 +540,28 @@ pub fn update_bound_elements(
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
 ) {
+    update_bound_elements_in_scene(
+        elements,
+        changed_element_id,
+        simultaneously_updated,
+        false,
+        m,
+        env,
+    );
+}
+
+/// [`update_bound_elements`]; with `inform_mutation`, each arrow (and arrow
+/// label) changed updates the scene ([`trigger_update`]), as the
+/// `scene.mutateElement` in `LinearElementEditor._updatePoints`
+/// (`linearElementEditor.ts`, reached from `updateBoundArrow`) does.
+pub fn update_bound_elements_in_scene(
+    elements: &mut [Element],
+    changed_element_id: &str,
+    simultaneously_updated: Option<&HashSet<String>>,
+    inform_mutation: bool,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) {
     let map = ElementsMap::non_deleted(elements);
     let Some(changed) = map.get(changed_element_id) else {
         return;
@@ -545,7 +593,7 @@ pub fn update_bound_elements(
         if simultaneously_updated.is_some_and(|s| s.contains(&arrow.id)) {
             continue;
         }
-        update_bound_arrow(elements, ai, true, m, env);
+        update_bound_arrow_in_scene(elements, ai, true, inform_mutation, m, env);
     }
 }
 

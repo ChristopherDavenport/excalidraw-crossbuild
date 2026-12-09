@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::binding::{
     get_frame_arrow_ids_to_reattach, get_simultaneously_updated_element_ids, move_frame_arrows,
-    unbind_binding_element, update_bound_elements, StartOrEnd,
+    unbind_binding_element_in_scene, update_bound_elements_in_scene, StartOrEnd,
 };
 use super::bounds::{get_common_bounds, get_grid_point, Bounds};
 use super::math::Point;
@@ -16,6 +16,7 @@ use crate::env::Env;
 use crate::model::Element;
 use crate::mutate::mutate_element;
 use crate::rough::jsmath;
+use crate::scene::trigger_update;
 use crate::text::TextMeasurer;
 
 /// `DRAGGING_THRESHOLD` (`common/src/constants.ts`), in px.
@@ -57,6 +58,36 @@ pub fn drag_selected_elements(
     offset: Point,
     snap_offset: Point,
     grid_size: Option<f64>,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) {
+    drag_selected_elements_in_scene(
+        elements,
+        original_elements,
+        selected_ids,
+        offset,
+        snap_offset,
+        grid_size,
+        false,
+        m,
+        env,
+    );
+}
+
+/// [`drag_selected_elements`] on the editor's scene: with
+/// `inform_mutation`, each element changed updates the scene
+/// ([`trigger_update`]), as `scene.mutateElement` does (the editor's
+/// `updateElementCoords`, `dragElements.ts`, and the bound arrows'
+/// `updateBoundArrow`, `binding.ts`).
+#[allow(clippy::too_many_arguments)]
+pub fn drag_selected_elements_in_scene(
+    elements: &mut [Element],
+    original_elements: &[Element],
+    selected_ids: &[String],
+    offset: Point,
+    snap_offset: Point,
+    grid_size: Option<f64>,
+    inform_mutation: bool,
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
 ) {
@@ -160,7 +191,14 @@ pub fn drag_selected_elements(
             continue;
         };
         if !is_arrow_element(&elements[index]) {
-            update_element_coords(elements, original_map, index, adjusted_offset, env);
+            update_element_coords(
+                elements,
+                original_map,
+                index,
+                adjusted_offset,
+                inform_mutation,
+                env,
+            );
 
             // arrow labels are positioned when rendering
             let text_index = {
@@ -168,9 +206,23 @@ pub fn drag_selected_elements(
                 get_bound_text_element_id(&elements[index]).and_then(|t| map.index_of(t))
             };
             if let Some(ti) = text_index {
-                update_element_coords(elements, original_map, ti, adjusted_offset, env);
+                update_element_coords(
+                    elements,
+                    original_map,
+                    ti,
+                    adjusted_offset,
+                    inform_mutation,
+                    env,
+                );
             }
-            update_bound_elements(elements, id, Some(&elements_to_update_ids), m, env);
+            update_bound_elements_in_scene(
+                elements,
+                id,
+                Some(&elements_to_update_ids),
+                inform_mutation,
+                m,
+                env,
+            );
         } else {
             let (has_start, has_end) = elements[index].linear().map_or((false, false), |l| {
                 (l.start_binding.is_some(), l.end_binding.is_some())
@@ -182,7 +234,14 @@ pub fn drag_selected_elements(
                     > DRAGGING_THRESHOLD
                 || (!has_start && !has_end)
             {
-                update_element_coords(elements, original_map, index, adjusted_offset, env);
+                update_element_coords(
+                    elements,
+                    original_map,
+                    index,
+                    adjusted_offset,
+                    inform_mutation,
+                    env,
+                );
 
                 let (should_unbind_start, should_unbind_end) = {
                     let l = elements[index].linear();
@@ -196,10 +255,22 @@ pub fn drag_selected_elements(
                 // moving a bound arrow unbinds it, otherwise its ends would
                 // jump back onto the shapes
                 if should_unbind_start {
-                    unbind_binding_element(elements, id, StartOrEnd::Start, env);
+                    unbind_binding_element_in_scene(
+                        elements,
+                        id,
+                        StartOrEnd::Start,
+                        inform_mutation,
+                        env,
+                    );
                 }
                 if should_unbind_end {
-                    unbind_binding_element(elements, id, StartOrEnd::End, env);
+                    unbind_binding_element_in_scene(
+                        elements,
+                        id,
+                        StartOrEnd::End,
+                        inform_mutation,
+                        env,
+                    );
                 }
             }
         }
@@ -249,16 +320,22 @@ fn update_element_coords(
     original_elements: ElementsMap<'_>,
     index: usize,
     drag_offset: Point,
+    inform_mutation: bool,
     env: &mut dyn Env,
 ) {
     let element = &elements[index];
     let original = original_elements.get(&element.id).unwrap_or(element);
     let next_x = original.x + drag_offset[0];
     let next_y = original.y + drag_offset[1];
-    mutate_element(&mut elements[index], env, |e| {
+    let changed = mutate_element(&mut elements[index], env, |e| {
         e.x = next_x;
         e.y = next_y;
     });
+    // `scene.mutateElement` (dragElements.ts `updateElementCoords`) updates
+    // the scene when the element changed: `Scene.triggerUpdate`'s draw
+    if changed && inform_mutation {
+        trigger_update(env);
+    }
 }
 
 /// `getDragOffsetXY(selectedElements, x, y)` (`dragElements.ts`).

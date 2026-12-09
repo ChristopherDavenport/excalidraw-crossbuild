@@ -34,7 +34,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 
 ### Not yet supported
 
-- **Interactive arrow dragging:** the binding strategies and elbow-arrow options used while an arrow end is being dragged (`isDragging`, ...). Finished edits are supported.
+- **Arrows:** the focus-point handles of bound arrows (dragging where a binding points), dragging an arrow's label along it, and the binding strategy behind upstream's `COMPLEX_BINDINGS` flag (off by default). Dragging arrow ends, binding while dragging and elbow routing are supported.
 - **Rendering details:**
   - SVG export doesn't inline font data (apps get the font files from `excalidraw-fonts`);
   - embeddables are exported as links, not iframes;
@@ -44,7 +44,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
   - emoji and scripts the fonts don't cover use an estimate unless the app supplies a measurer;
   - Safari on macOS/iOS was not measured directly, only Playwright's WebKit on Linux.
 - **Obsidian:** adding new embedded images to the vault.
-- **Selection tool:** cropping, links, the lasso, Alt-drag duplication, and grid and object snapping. Remote collaborators' selections aren't drawn.
+- **Selection tool:** cropping, links, and grid and object snapping. Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
 - **Libraries:** item thumbnails (draw `itemElementsJson`), installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).

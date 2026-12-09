@@ -367,3 +367,303 @@ fn double_tap_with_alt_does_nothing() {
     assert_eq!(doc.double_tap(10.0, 10.0, ALT), Default::default());
     assert_eq!(doc.double_tap(500.0, 500.0, ALT), Default::default());
 }
+
+/// Alt-drags from (x, y) by (dx, dy) in three moves, Alt held throughout
+/// unless `release_alt`, which lets go of it after the first move.
+fn alt_drag(doc: &ExcalidrawDocument, x: f64, y: f64, dx: f64, dy: f64, release_alt: bool) {
+    doc.pointer_down(x, y, PointerKind::Mouse, ALT, 0.5);
+    for (i, t) in [0.25, 0.5, 1.0].into_iter().enumerate() {
+        let m = if release_alt && i > 0 { NONE } else { ALT };
+        assert_eq!(
+            doc.pointer_move(x + dx * t, y + dy * t, m, 0.5).unwrap(),
+            PointerAction::Drag
+        );
+    }
+    doc.pointer_up(x + dx, y + dy, NONE).unwrap();
+}
+
+fn new_ids(doc: &ExcalidrawDocument, before: &[String]) -> Vec<String> {
+    doc.element_ids()
+        .into_iter()
+        .filter(|id| !before.contains(id))
+        .collect()
+}
+
+#[test]
+fn alt_drag_duplicates_the_selection_in_one_undo_step() {
+    let (doc, a, b) = two_squares();
+    tap(&doc, 50.0, 50.0, NONE);
+    doc.clear_history();
+    let before = doc.element_ids();
+    alt_drag(&doc, 50.0, 50.0, 100.0, 120.0, false);
+
+    let copies = new_ids(&doc, &before);
+    assert_eq!(copies.len(), 1);
+    let copy = &copies[0];
+    // the original stays, the copy moved by the drag
+    assert_eq!(
+        (el(&doc, &a)["x"].as_f64(), el(&doc, &a)["y"].as_f64()),
+        (Some(0.0), Some(0.0))
+    );
+    assert_eq!(
+        (el(&doc, copy)["x"].as_f64(), el(&doc, copy)["y"].as_f64()),
+        (Some(100.0), Some(120.0))
+    );
+    assert_eq!(el(&doc, &b)["x"].as_f64(), Some(200.0));
+    // right above the original
+    assert_eq!(doc.element_ids(), vec![a.clone(), copy.clone(), b.clone()]);
+    assert!(el(&doc, &a)["index"].as_str() < el(&doc, copy)["index"].as_str());
+    assert!(el(&doc, copy)["index"].as_str() < el(&doc, &b)["index"].as_str());
+    assert_eq!(doc.selection().element_ids, vec![copy.clone()]);
+
+    assert!(doc.undo());
+    assert!(el(&doc, copy)["isDeleted"].as_bool().unwrap());
+    assert_eq!(el(&doc, &a)["x"].as_f64(), Some(0.0));
+    assert_eq!(doc.selection().element_ids, vec![a.clone()]);
+    assert!(!doc.undo());
+}
+
+#[test]
+fn releasing_alt_mid_drag_keeps_dragging_the_copy() {
+    let (doc, a, _) = two_squares();
+    tap(&doc, 50.0, 50.0, NONE);
+    let before = doc.element_ids();
+    alt_drag(&doc, 50.0, 50.0, 100.0, 0.0, true);
+    let copies = new_ids(&doc, &before);
+    assert_eq!(copies.len(), 1);
+    assert_eq!(el(&doc, &a)["x"].as_f64(), Some(0.0));
+    assert_eq!(el(&doc, &copies[0])["x"].as_f64(), Some(100.0));
+}
+
+/// A labelled rectangle (`box`) with an arrow from it to an ellipse, all
+/// selected; returns the ids and the rectangle's center.
+fn labelled_box_with_arrow(doc: &ExcalidrawDocument) -> (Vec<String>, [f64; 2]) {
+    let skeleton = serde_json::json!([
+        {
+            "id": "box", "type": "rectangle", "x": 0, "y": 0, "width": 200, "height": 100,
+            "backgroundColor": "#ffc9c9", "fillStyle": "solid",
+            "label": { "text": "Hello" }
+        },
+        {
+            "type": "arrow", "x": 210, "y": 50, "width": 200,
+            "start": { "id": "box" },
+            "end": { "type": "ellipse" }
+        }
+    ]);
+    let ids = doc
+        .insert_skeleton(skeleton.to_string(), 300.0, 300.0)
+        .unwrap();
+    let elements: Vec<Value> = serde_json::from_str(&doc.elements_json(false)).unwrap();
+    let rect = elements
+        .iter()
+        .find(|e| {
+            e["type"] == "rectangle"
+                && e["boundElements"]
+                    .as_array()
+                    .is_some_and(|b| b.iter().any(|b| b["type"] == "text"))
+        })
+        .unwrap();
+    let c = [
+        rect["x"].as_f64().unwrap() + 20.0,
+        rect["y"].as_f64().unwrap() + 20.0,
+    ];
+    (ids, c)
+}
+
+#[test]
+fn alt_drag_copies_labels_and_arrow_bindings() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let (_, [x, y]) = labelled_box_with_arrow(&doc);
+    let all: Vec<Value> = serde_json::from_str(&doc.elements_json(false)).unwrap();
+    // select everything, then Alt-drag it by the labelled rectangle
+    doc.select(
+        all.iter()
+            .map(|e| e["id"].as_str().unwrap().to_owned())
+            .collect(),
+        false,
+    );
+    let before = doc.element_ids();
+    alt_drag(&doc, x, y, 0.0, 300.0, false);
+
+    let copies: Vec<Value> = new_ids(&doc, &before)
+        .iter()
+        .map(|id| el(&doc, id))
+        .collect();
+    assert_eq!(copies.len(), before.len());
+    let of = |t: &str| copies.iter().find(|e| e["type"] == t).unwrap();
+    let (rect, label, arrow, ellipse) = (of("rectangle"), of("text"), of("arrow"), of("ellipse"));
+    // the label is bound to the copy
+    assert_eq!(label["containerId"], rect["id"]);
+    assert!(rect["boundElements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["id"] == label["id"]));
+    // the arrow binds the copies
+    assert_eq!(arrow["startBinding"]["elementId"], rect["id"]);
+    assert_eq!(arrow["endBinding"]["elementId"], ellipse["id"]);
+    assert!(ellipse["boundElements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["id"] == arrow["id"]));
+    // the originals stay
+    for id in &before {
+        let original = all.iter().find(|e| e["id"] == id.as_str()).unwrap();
+        assert_eq!(el(&doc, id)["y"], original["y"]);
+    }
+    let mut selected = doc.selection().element_ids;
+    selected.sort();
+    let mut expected: Vec<String> = copies
+        .iter()
+        .filter(|e| e["type"] != "text")
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .collect();
+    expected.sort();
+    assert_eq!(selected, expected);
+}
+
+/// A lasso with the lasso tool: a loop through `points`, from pointer
+/// down at the first to pointer up at the last.
+fn lasso(
+    doc: &ExcalidrawDocument,
+    points: &[[f64; 2]],
+    modifiers: PointerModifiers,
+) -> excalidraw_ffi::PointerUp {
+    let [x0, y0] = points[0];
+    assert_eq!(
+        doc.pointer_down(x0, y0, PointerKind::Mouse, modifiers, 0.5),
+        PointerAction::Lasso
+    );
+    assert!(doc.lasso_path().is_some());
+    for &[x, y] in &points[1..] {
+        assert_eq!(
+            doc.pointer_move(x, y, modifiers, 0.5).unwrap(),
+            PointerAction::Lasso
+        );
+    }
+    let path = doc.lasso_path().unwrap();
+    assert_eq!(path.len(), points.len());
+    let [x, y] = *points.last().unwrap();
+    let up = doc.pointer_up(x, y, modifiers).unwrap();
+    assert_eq!(doc.lasso_path(), None);
+    up
+}
+
+/// A loop around the squares at x 0 and 200 (not one at 400).
+const AROUND_TWO: [[f64; 2]; 6] = [
+    [-20.0, -20.0],
+    [320.0, -20.0],
+    [320.0, 120.0],
+    [-20.0, 120.0],
+    [-20.0, -10.0],
+    [-20.0, -20.0],
+];
+
+#[test]
+fn lasso_selects_what_it_encloses_and_the_tool_stays() {
+    let (doc, a, b) = two_squares();
+    let c = rect(&doc, 400.0, 0.0);
+    doc.set_active_tool(excalidraw_ffi::Tool::Lasso, false);
+    let up = lasso(&doc, &AROUND_TWO, NONE);
+    let mut selected = up.selection.element_ids.clone();
+    selected.sort();
+    let mut expected = vec![a.clone(), b.clone()];
+    expected.sort();
+    assert_eq!(selected, expected);
+    assert!(!selected.contains(&c));
+    // the lasso tool stays active
+    assert_eq!(up.active_tool.tool, excalidraw_ffi::Tool::Lasso);
+
+    // without Shift, a new lasso replaces the selection
+    let up = lasso(
+        &doc,
+        &[
+            [380.0, -20.0],
+            [520.0, -20.0],
+            [520.0, 120.0],
+            [380.0, 120.0],
+            [380.0, -20.0],
+        ],
+        NONE,
+    );
+    assert_eq!(up.selection.element_ids, vec![c.clone()]);
+}
+
+#[test]
+fn lasso_with_shift_keeps_the_previous_selection() {
+    let (doc, a, b) = two_squares();
+    let c = rect(&doc, 400.0, 0.0);
+    doc.select(vec![c.clone()], false);
+    doc.set_active_tool(excalidraw_ffi::Tool::Lasso, false);
+    // picking the lasso tool clears the selection
+    assert!(doc.selection().element_ids.is_empty());
+    doc.select(vec![c.clone()], false);
+    // the lasso starts away from the selection
+    let up = lasso(&doc, &AROUND_TWO, SHIFT);
+    let mut selected = up.selection.element_ids;
+    selected.sort();
+    let mut expected = vec![a, b, c];
+    expected.sort();
+    assert_eq!(selected, expected);
+}
+
+#[test]
+fn lasso_around_a_lone_line_opens_its_line_editor() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let line = doc
+        .create_element(
+            "line".into(),
+            r#"{"x":0,"y":0,"points":[[0,0],[100,50]]}"#.into(),
+            None,
+        )
+        .unwrap();
+    tap(&doc, 500.0, 500.0, NONE);
+    doc.set_active_tool(excalidraw_ffi::Tool::Lasso, false);
+    let up = lasso(
+        &doc,
+        &[
+            [-20.0, -20.0],
+            [150.0, -20.0],
+            [150.0, 80.0],
+            [-20.0, 80.0],
+            [-20.0, -20.0],
+        ],
+        NONE,
+    );
+    assert_eq!(up.selection.element_ids, vec![line.clone()]);
+    let editor = doc.line_editor().unwrap();
+    assert_eq!(editor.element_id, line);
+    assert!(!editor.is_editing);
+}
+
+#[test]
+fn ctrl_alt_on_an_element_lassoes_from_the_selection_tool() {
+    let (doc, a, b) = two_squares();
+    let ctrl_alt = PointerModifiers {
+        shift: false,
+        ctrl_or_cmd: true,
+        alt: true,
+    };
+    let [x0, y0] = [50.0, 50.0];
+    assert_eq!(
+        doc.pointer_down(x0, y0, PointerKind::Mouse, ctrl_alt, 0.5),
+        PointerAction::Lasso
+    );
+    assert_eq!(doc.active_tool().tool, excalidraw_ffi::Tool::Lasso);
+    // a loop starting on `a` cuts through it: only `b` is enclosed
+    for [x, y] in [
+        [150.0, -20.0],
+        [320.0, -20.0],
+        [320.0, 120.0],
+        [150.0, 120.0],
+    ] {
+        doc.pointer_move(x, y, ctrl_alt, 0.5).unwrap();
+    }
+    let up = doc.pointer_up(150.0, 120.0, ctrl_alt).unwrap();
+    // back to the selection tool
+    assert_eq!(up.active_tool.tool, excalidraw_ffi::Tool::Selection);
+    assert_eq!(doc.lasso_path(), None);
+    assert_eq!(up.selection.element_ids, vec![b]);
+    assert!(!doc.selection().element_ids.contains(&a));
+}

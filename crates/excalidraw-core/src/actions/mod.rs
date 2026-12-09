@@ -9,6 +9,7 @@
 //! | [`selection`] | `packages/element/src/selection.ts` (`getSelectedElements`, `getElementsWithinSelection`, ...), `selectGroupsForSelectedElements` (`excalidraw/components/App.selection.ts`) |
 //! | [`app_text`] | what a text edit is about: the queries of `AppText` and the target resolution of `startTextEditing` (`excalidraw/components/App.text.ts`) |
 //! | [`app_selection`] | the rest of `excalidraw/components/App.selection.ts` (`getSelectionStateForElements` and friends, `AppSelection`) |
+//! | [`lasso`] | `packages/excalidraw/lasso/` (`getLassoSelectedElementIds`, `LassoTrail` without the drawing) |
 //! | [`selection_tool`] | the selection tool's selection: `AppSelectionTool` (`excalidraw/components/App.selectionTool.ts`) and the parts of `App.tsx` it relies on, `actionSelectAll` |
 //! | [`drawing_tool`] | drawing with the editor's tools: `handleCanvasPointerDown` and the pointer move and up handlers of `App.tsx` for the shape, frame, sticky-note, freedraw, line and arrow tools, `dragNewElement` (`element/src/dragElements.ts`), the drawing parts of `LinearElementEditor`, `actionFinalize` |
 //! | [`groups`] | `packages/element/src/groups.ts` |
@@ -47,6 +48,7 @@ pub mod groups;
 pub mod history;
 pub mod insert;
 pub mod insert_images;
+pub mod lasso;
 pub mod line_editor;
 pub mod new_element;
 pub mod selection;

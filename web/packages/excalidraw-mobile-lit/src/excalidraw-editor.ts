@@ -26,6 +26,7 @@ import { TextEditorController } from "./text-editor.js";
 
 export const TOOL_NAMES = [
   "selection",
+  "lasso",
   "rectangle",
   "diamond",
   "ellipse",
@@ -40,6 +41,7 @@ export type ToolName = (typeof TOOL_NAMES)[number];
 
 const TOOL_BY_NAME: Record<ToolName, Tool> = {
   selection: Tool.Selection,
+  lasso: Tool.Lasso,
   rectangle: Tool.Rectangle,
   diamond: Tool.Diamond,
   ellipse: Tool.Ellipse,
@@ -306,6 +308,8 @@ export class ExcalidrawEditor extends ExcalidrawView {
       ctx.stroke();
     }
 
+    this.paintLasso(ctx, doc.lassoPath());
+
     const lines = doc.lineEditorHandles();
     if (lines) {
       for (const p of lines.handles) {
@@ -327,6 +331,34 @@ export class ExcalidrawEditor extends ExcalidrawView {
         ctx.fill();
       }
     }
+    ctx.restore();
+  }
+
+  /**
+   * The lasso trail while a lasso is drawn: upstream's `LassoTrail`
+   * (lasso/index.ts) on an `AnimatedTrail` (animatedTrail.ts), stroked in
+   * the selection color with dashes "7 7" and filled with the selection
+   * color at alpha 0.05, 1 px wide on screen.
+   *
+   * DEVIATION: upstream draws a perfect-freehand outline (streamline 0.4,
+   * tapered by `sizeMapping`) as an SVG path whose dashes march (the
+   * `stroke-dashoffset` animation); here the path is the core's points as a
+   * static dashed polyline, and the fill is the loop it encloses.
+   */
+  private paintLasso(ctx: CanvasRenderingContext2D, path: readonly { x: number; y: number }[] | undefined): void {
+    if (!path || path.length < 2) return;
+    const z = this._zoom;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(path[0].x, path[0].y);
+    for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+    ctx.fillStyle = "rgba(105, 101, 219, 0.05)";
+    ctx.fill();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 1 / z;
+    ctx.setLineDash([7 / z, 7 / z]);
+    ctx.lineDashOffset = 10 / z;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -498,7 +530,7 @@ export class ExcalidrawEditor extends ExcalidrawView {
     if (doc && first !== undefined && this._touches.size === 2) {
       this._pointerId = undefined;
       const { x, y } = this.scenePoint(e);
-      if (this.tool !== "selection") {
+      if (this.tool !== "selection" && this.tool !== "lasso") {
         this.guard(() => doc.pointerDown(x, y, PointerKind.Touch, modifiersOf(e), e.pressure));
       }
       const last = this._lastPoint ?? { x, y };

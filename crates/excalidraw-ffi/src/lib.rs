@@ -88,6 +88,7 @@ mod display_list_session;
 mod drawing;
 mod export;
 mod files;
+mod lasso;
 mod library;
 mod line_editor;
 mod render;
@@ -439,6 +440,9 @@ struct Inner {
     gesture: Option<Gesture>,
     /// The selection tool's gesture between `pointer_down` and `pointer_up`.
     pointer: Option<selection::PointerGesture>,
+    /// The lasso being drawn (`lassoTrail`), from `pointer_down` to
+    /// `pointer_up`.
+    lasso: Option<lasso::LassoGesture>,
     /// `appState.zoom.value`: hit tolerances and handle sizes depend on it.
     zoom: f64,
     /// The device, for transform handles and hit tests.
@@ -516,6 +520,7 @@ impl Inner {
             container_cache: OriginalContainerCache::default(),
             gesture: None,
             pointer: None,
+            lasso: None,
             zoom: 1.0,
             editor_interface: FormFactor::default().into(),
             obsidian,

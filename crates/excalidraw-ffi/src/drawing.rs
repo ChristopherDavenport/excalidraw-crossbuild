@@ -39,13 +39,16 @@ pub enum Tool {
     Freedraw,
     Line,
     Arrow,
+    /// Selects what a loop drawn around elements encloses (see
+    /// [`ExcalidrawDocument::lasso_path`]); stays active after each lasso.
+    Lasso,
 }
 
 impl Tool {
-    /// The drawing tool, or `None` for the selection tool.
+    /// The drawing tool, or `None` for the selection and lasso tools.
     pub(crate) fn drawing(self) -> Option<DrawingTool> {
         Some(match self {
-            Tool::Selection => return None,
+            Tool::Selection | Tool::Lasso => return None,
             Tool::Rectangle => DrawingTool::Rectangle,
             Tool::Diamond => DrawingTool::Diamond,
             Tool::Ellipse => DrawingTool::Ellipse,
@@ -327,6 +330,7 @@ impl ExcalidrawDocument {
         let mut guard = self.edit(Capture::Now(action));
         guard.gesture = None;
         guard.pointer = None;
+        guard.lasso = None;
         guard.active_tool = tool;
         guard.tool_locked = locked;
         if tool.drawing().is_some() {
@@ -337,6 +341,13 @@ impl ExcalidrawDocument {
             guard.selection.selected_linear_element = None;
         } else {
             guard.drawing = None;
+        }
+        // the lasso tool starts from an empty selection (`setActiveTool`
+        // without `keepSelection`)
+        if tool == Tool::Lasso {
+            guard.selection.selected_element_ids.clear();
+            guard.selection.selected_group_ids.clear();
+            guard.selection.editing_group_id = None;
         }
     }
 

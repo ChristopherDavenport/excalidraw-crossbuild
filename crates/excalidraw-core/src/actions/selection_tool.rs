@@ -130,6 +130,10 @@ pub struct SelectionPointerDown {
     pub drag_has_occurred: bool,
     /// `boxSelection.hasOccurred`.
     pub box_selection_has_occurred: bool,
+    /// `hit.hasBeenDuplicated`: an Alt-drag duplicated the selection
+    /// (`duplicate::duplicate_dragged_selection`); the drag goes on with
+    /// the copies, Alt held or not.
+    pub has_been_duplicated: bool,
     /// `appState.selectionElement`'s `[x, y, width, height]`.
     pub selection_element: [f64; 4],
 }
@@ -342,6 +346,7 @@ pub(crate) fn handle_selection_on_pointer_down_with_hit(
                 ctx.zoom,
             ),
         cycle_target: None,
+        has_been_duplicated: false,
         // every path below sets `previousSelectedElementIds` to this
         previous_selected_element_ids: snapshot.selected_element_ids.clone(),
         drag_has_occurred: false,

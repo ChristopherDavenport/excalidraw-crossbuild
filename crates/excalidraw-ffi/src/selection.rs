@@ -12,6 +12,7 @@
 use excalidraw_core::actions::app_selection::{self, SelectOptions};
 use excalidraw_core::actions::app_text::TextEditingContext;
 use excalidraw_core::actions::drawing_tool::DrawingSession;
+use excalidraw_core::actions::duplicate::duplicate_dragged_selection;
 use excalidraw_core::actions::frame::update_frame_membership_after_drag;
 use excalidraw_core::actions::groups::get_selected_group_ids;
 use excalidraw_core::actions::line_editor::{self, LineEditorPointerDown, LineEditorPointerMove};
@@ -24,7 +25,7 @@ use excalidraw_core::actions::selection_tool::{
 };
 use excalidraw_core::geometry::bounds::{get_common_bounds_of, get_element_absolute_coords};
 use excalidraw_core::geometry::drag_elements::{
-    drag_selected_elements, get_selected_element_ids, DRAGGING_THRESHOLD,
+    drag_selected_elements_in_scene, get_selected_element_ids, DRAGGING_THRESHOLD,
 };
 use excalidraw_core::geometry::frame::{
     get_element_at_position, get_elements_at_position, ElementAtPositionOptions, HitTestContext,
@@ -39,11 +40,13 @@ use excalidraw_core::model::{Element, ElementData};
 use excalidraw_core::render::selection_overlay::{
     get_selection_overlay, SelectionBorderKind as CoreBorderKind, SelectionOverlayConfig,
 };
+use excalidraw_core::scene::trigger_update;
 use excalidraw_core::transform::resize::get_resize_offset_xy;
 use excalidraw_core::transform::{transform_elements, TransformHandleType, TransformOptions};
 use serde_json::Value;
 
 use crate::drawing::{self, drawing_pointer, PointerUp, Tool};
+use crate::lasso;
 use crate::line_editor::{apply_line_outcome, refresh_hover};
 use crate::{
     failed, frame_rendering, Capture, EditGuard, ExcalidrawDocument, ExcalidrawError, Gesture,
@@ -132,6 +135,8 @@ pub enum PointerAction {
     /// Drawing with the active tool: the element being drawn (`None` once
     /// a click finished a line).
     Draw { element_id: Option<String> },
+    /// Selecting with a lasso; see [`ExcalidrawDocument::lasso_path`].
+    Lasso,
 }
 
 /// The selection.
@@ -266,7 +271,7 @@ impl Inner {
     }
 
     /// `appState.boxSelectionMode` (`"contain"` by default).
-    fn box_selection_mode(&self) -> BoxSelectionMode {
+    pub(crate) fn box_selection_mode(&self) -> BoxSelectionMode {
         match self
             .scene
             .app_state
@@ -288,7 +293,7 @@ impl Inner {
 
     /// The selection's transform handle under the point, if any
     /// (`AppSelectionTool.getTransformHandleAt`).
-    fn transform_handle_at(
+    pub(crate) fn transform_handle_at(
         &self,
         x: f64,
         y: f64,
@@ -654,7 +659,20 @@ impl ExcalidrawDocument {
                 guard.pointer = None;
                 drawing::pointer_down(&mut guard, tool, x, y, pointer, modifiers, pressure)
             }
-            _ => selection_pointer_down(&mut guard, x, y, pointer, modifiers),
+            None => {
+                guard.lasso = None;
+                let lasso = if guard.active_tool == Tool::Lasso {
+                    lasso::lasso_tool_pointer_down(&mut guard, x, y, pointer, modifiers)
+                } else if guard.transform_handle_at(x, y, pointer).is_none() {
+                    lasso::selection_tool_pointer_down(&mut guard, x, y, modifiers)
+                } else {
+                    None
+                };
+                match lasso {
+                    Some(action) => action,
+                    None => selection_pointer_down(&mut guard, x, y, pointer, modifiers),
+                }
+            }
         };
         if first_pen {
             drawing::pen_detected(&mut guard);
@@ -726,8 +744,11 @@ impl ExcalidrawDocument {
     /// point by point ([`Self::is_placing_points`]), the next point
     /// follows the pointer (a mouse or pen hovering).
     ///
-    /// DEVIATION: an Alt-drag does not duplicate the selection, and nothing
-    /// snaps to the grid or to other elements.
+    /// An Alt-drag of the selection duplicates it on its first move and
+    /// drags the copies, leaving the originals in place; releasing Alt
+    /// later keeps the copies (as upstream).
+    ///
+    /// DEVIATION: nothing snaps to the grid or to other elements.
     #[uniffi::method(default(pressure = 0.5))]
     pub fn pointer_move(
         &self,
@@ -739,6 +760,9 @@ impl ExcalidrawDocument {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
         if guard.drawing.is_some() {
             return Ok(drawing::pointer_move(&mut guard, x, y, modifiers, pressure));
+        }
+        if guard.lasso.is_some() {
+            return Ok(lasso::pointer_move(&mut guard, x, y, modifiers));
         }
         // a transform or a drag measures (bound text follows); hovering
         // doesn't
@@ -800,21 +824,49 @@ impl ExcalidrawDocument {
                 let refs: Vec<&str> = selected_ids.iter().map(String::as_str).collect();
                 let ids = get_selected_element_ids(&scene.elements, &refs);
                 let [ox, oy] = down.origin;
-                drag_selected_elements(
+                // the editor's scene: each moved element updates it
+                drag_selected_elements_in_scene(
                     &mut scene.elements,
                     originals,
                     &ids,
                     [x - ox, y - oy],
                     [0.0, 0.0],
                     None,
+                    true,
                     &self.measurer,
                     env.as_mut(),
                 );
+                // We duplicate the selected element if alt is pressed on
+                // pointer move (`AppSelectionTool
+                // .handleSelectionDragOnPointerMove`)
+                if modifiers.alt && !down.has_been_duplicated {
+                    duplicate_dragged_selection(
+                        &mut scene.elements,
+                        selection,
+                        down,
+                        originals,
+                        [x, y],
+                        &self.measurer,
+                        env.as_mut(),
+                    )
+                    .map_err(failed)?;
+                }
                 PointerAction::Drag
             }
             SelectionPointerMove::BoxSelection => PointerAction::BoxSelect,
             SelectionPointerMove::None => PointerAction::None,
         };
+        // Alt during a box selection switches to a lasso from there
+        // (`onPointerMoveFromPointerDownHandler`)
+        if action == PointerAction::BoxSelect && modifiers.alt {
+            let [ox, oy] = down.origin;
+            if !modifiers.shift {
+                selection.editing_group_id = None;
+            }
+            guard.start_lasso(ox, oy, modifiers.shift, true);
+            guard.active_tool = Tool::Lasso;
+            return Ok(PointerAction::Lasso);
+        }
         guard.check_measure()?;
         Ok(action)
     }
@@ -853,6 +905,9 @@ impl ExcalidrawDocument {
         modifiers: PointerModifiers,
     ) -> Result<PointerUp, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        if guard.lasso.is_some() {
+            return Ok(lasso::pointer_up(&mut guard, true));
+        }
         if drawing::is_drawing(&guard) {
             return Ok(drawing::pointer_up(&mut guard, x, y, modifiers, true));
         }
@@ -870,6 +925,9 @@ impl ExcalidrawDocument {
     pub fn pointer_cancel(&self, x: f64, y: f64) -> Result<Selection, ExcalidrawError> {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
         let none = PointerModifiers::default();
+        if guard.lasso.is_some() {
+            return Ok(lasso::pointer_up(&mut guard, false).selection);
+        }
         if guard.drawing.as_ref().is_some_and(|d| d.is_pointer_down()) {
             return Ok(drawing::pointer_up(&mut guard, x, y, none, false).selection);
         }
@@ -908,6 +966,8 @@ fn selection_pointer_up(
                         env.as_mut(),
                     )
                     .map_err(failed)?;
+                    // `scene.replaceAllElements` ends with `triggerUpdate`
+                    trigger_update(env.as_mut());
                     if dropped.exited_editing_group {
                         selection.editing_group_id = None;
                     }

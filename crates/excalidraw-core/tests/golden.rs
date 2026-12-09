@@ -1609,6 +1609,8 @@ mod app_selection_ops {
     use std::collections::{BTreeMap, BTreeSet};
 
     use excalidraw_core::actions::app_selection::{self, SelectOptions};
+    use excalidraw_core::actions::duplicate::duplicate_dragged_selection;
+    use excalidraw_core::actions::frame::update_frame_membership_after_drag;
     use excalidraw_core::actions::selection::BoxSelectionMode;
     use excalidraw_core::actions::selection_tool::{
         action_select_all, handle_double_click_on_group, handle_selection_on_pointer_down,
@@ -1617,7 +1619,9 @@ mod app_selection_ops {
     };
     use excalidraw_core::actions::ElementsState;
     use excalidraw_core::geometry::frame::HitTestContext;
+    use excalidraw_core::geometry::{drag_selected_elements_in_scene, get_selected_element_ids};
     use excalidraw_core::model::{Element, JsonMap};
+    use excalidraw_core::text::measurements::TestMeasurer;
     use serde_json::{json, Value};
 
     use super::{str_list, State};
@@ -1630,6 +1634,14 @@ mod app_selection_ops {
         pointer_down: Option<SelectionPointerDown>,
         box_selection_mode: Option<BoxSelectionMode>,
         drawing: Option<drawing::Drawing>,
+        /// `pointerDownState.originalElements` of a selection drag.
+        drag_originals: Vec<Element>,
+        /// The gesture dragged the selection (not a line editor's points):
+        /// its pointer up runs `handleSelectionDragOnPointerUp`.
+        selection_dragged: bool,
+        /// The editor has loaded the case's elements (outside drawing cases;
+        /// those keep their own flag).
+        loaded: bool,
     }
 
     thread_local! {
@@ -1740,12 +1752,14 @@ mod app_selection_ops {
         );
         let previous = id_map(&pd.previous_selected_element_ids);
         session.pointer_down = Some(pd);
+        session.drag_originals = drag_originals(&state.elements);
+        session.selection_dragged = false;
         Ok(previous)
     }
 
     fn pointer_up(
         session: &mut Session,
-        state: &State,
+        state: &mut State,
         sel: &mut ElementsState,
         op: &JsonMap,
     ) -> Result<bool, String> {
@@ -1753,6 +1767,9 @@ mod app_selection_ops {
             .pointer_down
             .take()
             .ok_or("pointer up without pointer down")?;
+        if std::mem::take(&mut session.selection_dragged) {
+            drop_selection(state, sel, &pd, op)?;
+        }
         Ok(handle_selection_on_pointer_up(
             &state.elements,
             sel,
@@ -1761,6 +1778,86 @@ mod app_selection_ops {
             &HitTestContext::default(),
         )
         .capture)
+    }
+
+    // Selection drags, as the FFI's `pointer_move` / `pointer_up` drive
+    // them (`AppSelectionTool.handleSelectionDragOnPointerMove` and
+    // `handleSelectionDragOnPointerUp`): shared by both runners.
+
+    /// `pointerDownState.originalElements`, taken at pointer down.
+    fn drag_originals(elements: &[Element]) -> Vec<Element> {
+        elements.iter().filter(|e| !e.is_deleted).cloned().collect()
+    }
+
+    /// A pointer move that drags the selection: moves it from where it was
+    /// at pointer down, and on the first move with Alt, duplicates it
+    /// (`duplicateDraggedSelection`).
+    fn drag_selection(
+        state: &mut State,
+        sel: &mut ElementsState,
+        pd: &mut SelectionPointerDown,
+        originals: &mut Vec<Element>,
+        op: &JsonMap,
+    ) -> Result<(), String> {
+        let [x, y] = point(op)?;
+        let selected: Vec<&str> = sel
+            .selected_element_ids
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let ids = get_selected_element_ids(&state.elements, &selected);
+        let [ox, oy] = pd.origin;
+        let m = TestMeasurer::new();
+        drag_selected_elements_in_scene(
+            &mut state.elements,
+            originals,
+            &ids,
+            [x - ox, y - oy],
+            [0.0, 0.0],
+            None,
+            true,
+            &m,
+            &mut state.env,
+        );
+        if modifiers(op).alt && !pd.has_been_duplicated {
+            duplicate_dragged_selection(
+                &mut state.elements,
+                sel,
+                pd,
+                originals,
+                [x, y],
+                &m,
+                &mut state.env,
+            )
+            .map_err(|e| format!("duplicate_dragged_selection: {e:?}"))?;
+        }
+        Ok(())
+    }
+
+    /// A pointer up after a drag: the dragged elements join or leave frames.
+    fn drop_selection(
+        state: &mut State,
+        sel: &mut ElementsState,
+        pd: &SelectionPointerDown,
+        op: &JsonMap,
+    ) -> Result<(), String> {
+        if pd.drag_has_occurred {
+            let dropped = update_frame_membership_after_drag(
+                &mut state.elements,
+                sel,
+                point(op)?,
+                &HitTestContext::default(),
+                &mut state.env,
+            )
+            .map_err(|e| format!("update_frame_membership_after_drag: {e:?}"))?;
+            // the editor's `scene.replaceAllElements` ends with
+            // `triggerUpdate`, a draw
+            excalidraw_core::scene::trigger_update(&mut state.env);
+            if dropped.exited_editing_group {
+                sel.editing_group_id = None;
+            }
+        }
+        Ok(())
     }
 
     /// The `AppSelection` ops and `appSelectAll`: false for another op.
@@ -1803,6 +1900,11 @@ mod app_selection_ops {
         if session.drawing.is_some() {
             return drawing::run(session, state, op);
         }
+        if !session.loaded {
+            // `API.setElements`: the scene is replaced (`Scene.triggerUpdate`)
+            session.loaded = true;
+            excalidraw_core::scene::trigger_update(&mut state.env);
+        }
         let name = op.get("op").and_then(Value::as_str).unwrap_or("");
         let mut sel = read_state(&state.app_state);
         let elements = &state.elements;
@@ -1841,7 +1943,8 @@ mod app_selection_ops {
                     &mut state.env,
                 );
                 if outcome == SelectionPointerMove::DragSelection {
-                    return Err("dragging the selection is not supported".into());
+                    drag_selection(state, &mut sel, pd, &mut session.drag_originals, op)?;
+                    session.selection_dragged = true;
                 }
             }
             "appPointerUp" => {
@@ -2185,7 +2288,14 @@ mod app_selection_ops {
                         if moved
                             == LineEditorPointerMove::Selection(SelectionPointerMove::DragSelection)
                         {
-                            return Err("dragging the selection is not supported".into());
+                            super::drag_selection(
+                                state,
+                                &mut sel,
+                                pd,
+                                &mut session.drag_originals,
+                                op,
+                            )?;
+                            session.selection_dragged = true;
                         }
                     } else if !d.added_point {
                         let ctx = line_editor_context(&hit_test, d);
@@ -2500,6 +2610,8 @@ mod app_selection_ops {
                     d.added_point = false;
                     d.previous_selected = pd.previous_selected_element_ids.clone();
                     session.pointer_down = Some(*pd);
+                    session.drag_originals = super::drag_originals(&state.elements);
+                    session.selection_dragged = false;
                 }
             }
             fx.previous = Some(id_map(&d.previous_selected));
@@ -2525,6 +2637,9 @@ mod app_selection_ops {
                 .pointer_down
                 .take()
                 .ok_or("pointer up without pointer down")?;
+            if std::mem::take(&mut session.selection_dragged) {
+                super::drop_selection(state, sel, &pd, op)?;
+            }
             let pointer = DrawingPointer {
                 pressure: 0.0,
                 ..pointer_of(op)?

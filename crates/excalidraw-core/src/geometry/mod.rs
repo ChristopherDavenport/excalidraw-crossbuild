@@ -56,12 +56,14 @@ pub mod viewport;
 
 pub use binding::{
     get_binding_gap, get_global_fixed_point_for_bindable_element, normalize_fixed_point,
-    unbind_binding_element, update_bound_arrow, update_bound_elements, update_bound_point,
-    StartOrEnd,
+    unbind_binding_element, update_bound_arrow, update_bound_elements,
+    update_bound_elements_in_scene, update_bound_point, StartOrEnd,
 };
 pub use bounds::{
     aabb_for_element, element_center_point, get_common_bounds, get_element_absolute_coords,
     get_element_bounds, get_element_points_coords, get_resized_element_absolute_coords, Bounds,
 };
-pub use drag_elements::{drag_selected_elements, get_selected_element_ids};
+pub use drag_elements::{
+    drag_selected_elements, drag_selected_elements_in_scene, get_selected_element_ids,
+};
 pub use type_checks::ElementsMap;

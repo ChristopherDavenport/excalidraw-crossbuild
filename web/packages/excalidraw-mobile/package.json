@@ -24,7 +24,7 @@
     "licenses"
   ],
   "scripts": {
-    "generate": "ubrn build wasm2 --config ubrn.config.yaml --release",
+    "generate": "ubrn build wasm2 --config ubrn.config.yaml --release && node scripts/fix-interface-defaults.mjs",
     "bundle": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --external:@ubjs/* --outfile=dist/index.js",
     "build": "pnpm generate && pnpm build:ts",
     "build:ts": "pnpm bundle && tsc -p tsconfig.json && node scripts/copy-wasm.mjs",

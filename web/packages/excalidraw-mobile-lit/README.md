@@ -61,7 +61,7 @@ Everything in the view, plus:
 
 | Property | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `tool` | `ToolName` | `"selection"` | `selection`, `rectangle`, `diamond`, `ellipse`, `arrow`, `line`, `freedraw`, `sticky`, `frame`, `text`. Follows the document: after a drawing the tool goes back to `selection` unless `toolLocked`. `text` is the component's own (the core has no text tool): a click starts a new text there. |
+| `tool` | `ToolName` | `"selection"` | `selection`, `lasso`, `rectangle`, `diamond`, `ellipse`, `arrow`, `line`, `freedraw`, `sticky`, `frame`, `text`. Follows the document: after a drawing the tool goes back to `selection` unless `toolLocked`. `text` is the component's own (the core has no text tool): a click starts a new text there. |
 | `toolLocked` | `boolean` | `false` | Keep `tool` after each drawing (attribute `tool-locked`). |
 
 Input:
@@ -78,6 +78,12 @@ Input:
   shows what a press would do (resize cursors turned with the element,
   `grab` on the rotation handle, `move` over an element, a crosshair with a
   drawing tool).
+- Lasso (the core decides, see `crates/excalidraw-ffi/src/lasso.rs`): with
+  the `lasso` tool a drag draws a loop and selects the elements it encloses
+  or crosses (Shift adds to the selection); the tool stays `lasso`. With the
+  selection tool, Ctrl/Cmd+Alt+drag on an element starts a lasso and the
+  tool is `selection` again on pointer up; Alt during a box selection turns
+  it into a lasso. The cursor is a crosshair, as upstream's.
 - Double click (or a touch double tap) with the selection tool: the core's
   `doubleTap` (upstream's `handleCanvasDoubleClick`) opens a line editor or
   enters a group, or says which text to edit (`editText`): an existing text
@@ -134,6 +140,10 @@ since the last draw cross from WebAssembly and rebuild their `Path2D`s.
   the last step.
 - The selection overlay follows upstream's `renderTransformHandles`: a round
   rotation handle and rounded square resize handles.
+- The lasso trail (`doc.lassoPath()`, while defined) follows upstream's
+  `LassoTrail`: the selection color, dashed "7 7", 1 px on screen, filled at
+  alpha 0.05. DEVIATION: a static polyline through the core's points, not
+  upstream's marching-dash perfect-freehand outline; the fill is the loop.
 - The editor sets the document's form factor: desktop when the primary
   pointer is fine (a mouse), else upstream's `getFormFactor` breakpoints.
 

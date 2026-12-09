@@ -4,21 +4,30 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::app_selection::get_selection_state_for_elements;
 use super::frame::bind_elements_to_frames_after_duplication;
 use super::groups::{get_new_group_ids_for_duplication, get_selected_group_for_element};
 use super::insert::replace_all_elements;
 use super::selection::{get_selected_elements, SelectedElementsOpts};
+use super::selection_tool::SelectionPointerDown;
 use super::sort_elements::normalize_element_order;
 use super::ElementsState;
 use crate::env::Env;
 use crate::fractional_index::{sync_moved_indices, OrderKeyError};
+use crate::geometry::binding::update_bound_elements_in_scene;
 use crate::geometry::elbow_arrow::{update_elbow_arrow_points, ElbowArrowPointsUpdates};
+use crate::geometry::math::Point;
+use crate::geometry::type_checks::is_bindable_element;
 use crate::geometry::type_checks::{
     get_bound_text_element, get_container_element, has_bound_text_element, is_bound_to_container,
     is_elbow_arrow, is_frame_like_element, ElementsMap,
 };
+use crate::model::BoundElementType;
 use crate::model::{Element, Field};
 use crate::mutate::bump_version;
+use crate::mutate::mutate_element;
+use crate::scene::trigger_update;
+use crate::text::TextMeasurer;
 
 /// `DEFAULT_GRID_SIZE` (`constants.ts`); duplicates are offset by half of it.
 pub const DEFAULT_GRID_SIZE: f64 = 20.0;
@@ -567,4 +576,164 @@ pub fn action_duplicate_selection(
         duplicated_ids,
         orig_id_to_duplicate_id,
     })
+}
+
+/// `AppDuplicate.duplicateDraggedSelection(pointerDownState, event)`
+/// (`components/App.duplicate.ts`), called by
+/// `AppSelectionTool.handleSelectionDragOnPointerMove` on the first drag
+/// move with Alt held, right after the selection was dragged: duplicates
+/// the dragged selection in place (with bound text, frame children and
+/// whole selected groups; arrows between duplicated elements bind to the
+/// copies), puts the originals back where the drag started and goes on
+/// dragging the copies, which become the selection. The drag origin moves
+/// to `pointer`, and `originals` (`pointerDownState.originalElements`)
+/// gets the copies as they are now.
+///
+/// Releasing Alt later doesn't undo the duplication: upstream only checks
+/// `hit.hasBeenDuplicated` on later moves.
+///
+/// Not ported (UI): the host's `props.onDuplicate` (never vetoes here),
+/// font loading, the snapping caches.
+/// DEVIATION: duplicated list markers are not advanced
+/// (`advanceDuplicatedListMarkers`), and the duplicated text being edited
+/// (`hit.editedTextId`) is not tracked.
+pub fn duplicate_dragged_selection(
+    elements: &mut Vec<Element>,
+    state: &mut ElementsState,
+    pointer_down: &mut SelectionPointerDown,
+    originals: &mut Vec<Element>,
+    pointer: Point,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+) -> Result<(), OrderKeyError> {
+    pointer_down.has_been_duplicated = true;
+
+    let mut selected: Vec<String> = get_selected_elements(
+        elements,
+        &state.selected_element_ids,
+        SelectedElementsOpts {
+            include_bound_text_element: true,
+            include_elements_in_frames: true,
+        },
+    )
+    .into_iter()
+    .map(|i| elements[i].id.clone())
+    .collect();
+    if let Some(hit) = &pointer_down.hit_element {
+        // hit element may not end up being selected if we're alt-dragging
+        // a common bounding box over the hit element
+        if pointer_down.was_added_to_selection && !selected.contains(&hit.id) {
+            selected.push(hit.id.clone());
+        }
+    }
+    let ids_to_duplicate: HashSet<&str> = selected.iter().map(String::as_str).collect();
+
+    // reset to the original element's frameId (unless we've duplicated
+    // alongside a frame in which case we need to keep the duplicate frame's
+    // id) so that the element frame membership is refreshed on pointerup
+    let overrides = |duplicate: &mut Element, orig: &Element, _: &HashMap<String, String>| {
+        if duplicate.frame_id.is_none() {
+            duplicate.frame_id = orig.frame_id.clone();
+        }
+    };
+    let duplication = duplicate_elements(
+        elements,
+        DuplicateKind::InPlace {
+            ids_to_duplicate: &selected,
+            state,
+        },
+        &DuplicateOptions {
+            randomize_seed: true,
+            overrides: Some(&overrides),
+        },
+        env,
+    );
+    let Duplication {
+        mut elements_with_duplicates,
+        duplicated_ids,
+        orig_id_to_duplicate_id,
+        ..
+    } = duplication;
+    // the overrides' `seed: randomInteger()`: `duplicateElements` applies
+    // overrides last, per duplicate in order, so drawing here keeps
+    // upstream's random sequence (`Object.assign`: no version bump)
+    for id in &duplicated_ids {
+        if let Some(d) = elements_with_duplicates.iter_mut().find(|e| &e.id == id) {
+            d.seed = env.random_integer();
+        }
+    }
+
+    // the originals go back to where the drag started
+    {
+        let original_map = ElementsMap::new(originals);
+        for element in elements_with_duplicates.iter_mut() {
+            if !ids_to_duplicate.contains(element.id.as_str()) {
+                continue;
+            }
+            if let Some(orig) = original_map.get(&element.id) {
+                let (x, y) = (orig.x, orig.y);
+                mutate_element(element, env, |e| {
+                    e.x = x;
+                    e.y = y;
+                });
+            }
+        }
+    }
+
+    let moved: HashSet<String> = duplicated_ids.iter().cloned().collect();
+    sync_moved_indices(&mut elements_with_duplicates, &moved, env)?;
+
+    // swap hit element with the duplicated one
+    if let Some(hit) = &pointer_down.hit_element {
+        pointer_down.hit_element = orig_id_to_duplicate_id
+            .get(&hit.id)
+            .and_then(|id| elements_with_duplicates.iter().find(|e| &e.id == id))
+            .cloned();
+    }
+    // swap hit elements with the duplicated ones
+    pointer_down.all_hit_elements = pointer_down
+        .all_hit_elements
+        .iter()
+        .filter_map(|id| orig_id_to_duplicate_id.get(id).cloned())
+        .collect();
+    // update drag origin to the position at which we started the
+    // duplication so that the drag offset is correct
+    pointer_down.origin = pointer;
+
+    // switch selected elements to the duplicated ones
+    {
+        let duplicates: Vec<&Element> = elements_with_duplicates
+            .iter()
+            .filter(|e| moved.contains(&e.id))
+            .collect();
+        let non_deleted: Vec<Element> = elements_with_duplicates
+            .iter()
+            .filter(|e| !e.is_deleted)
+            .cloned()
+            .collect();
+        *state = get_selection_state_for_elements(&duplicates, &non_deleted, state, false);
+    }
+
+    *elements = elements_with_duplicates;
+    replace_all_elements(elements, env)?;
+    // `scene.replaceAllElements` (App.duplicate.ts, in
+    // `duplicateDraggedSelection`) updates the scene: `Scene.triggerUpdate`'s draw
+    trigger_update(env);
+
+    originals.extend(elements.iter().filter(|e| moved.contains(&e.id)).cloned());
+
+    for id in &selected {
+        let rebind = ElementsMap::non_deleted(elements).get(id).is_some_and(|e| {
+            is_bindable_element(e, true)
+                && e.bound_elements
+                    .iter()
+                    .flatten()
+                    .any(|b| b.kind == BoundElementType::Arrow)
+        });
+        if rebind {
+            // `scene.mutateElement` in `updateBoundArrow` updates the scene
+            update_bound_elements_in_scene(elements, id, None, true, m, env);
+        }
+    }
+    Ok(())
 }

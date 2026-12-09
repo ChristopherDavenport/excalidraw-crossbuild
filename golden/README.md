@@ -335,7 +335,7 @@ bind to, or `null`.
 
 | Op | Fields | Upstream call |
 |---|---|---|
-| `appPointerDown`, `appPointerMove`, `appPointerUp` | `x`, `y`, `shift?`, `ctrl?`, `alt?`, `pointerType?`, `pointerId?`, `pressure?` | `downAt` / `moveTo` / `upAt` on the `Pointer` of that type and id (`"mouse"` and 1 by default), with those modifiers. A move with that pointer not down is a hover (`handleCanvasPointerMove`). A move that would drag the selection is an error in Rust (dragging isn't ported). |
+| `appPointerDown`, `appPointerMove`, `appPointerUp` | `x`, `y`, `shift?`, `ctrl?`, `alt?`, `pointerType?`, `pointerId?`, `pressure?` | `downAt` / `moveTo` / `upAt` on the `Pointer` of that type and id (`"mouse"` and 1 by default), with those modifiers. A move with that pointer not down is a hover (`handleCanvasPointerMove`). A move that drags the selection drags it, as the FFI does (with Alt, `duplicateDraggedSelection`); its random draws (`scene.mutateElement`'s `triggerUpdate`) match only in `recordDrawing` cases, which have the store. |
 | `appClick` | as above | Down then up at (x, y). |
 | `appDoubleClick` | as above | `doubleClickAt(x, y)` (only the `dblclick` event). Use it where it enters a group: elsewhere upstream starts text editing. |
 | `appSelect`, `appAdd`, `appRemove`, `appClear` | `ids`, `deep?`, `includeLocked?` | `h.app.selection.select(ids, {deep, includeLocked})`, `add(ids, {includeLocked})`, `remove(ids)`, `clear()`. |
