@@ -13,10 +13,13 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "prepack": "node ../../scripts/package-licenses.mjs"
   },
   "dependencies": {
     "lit": "^3.3.3"
@@ -26,6 +29,6 @@
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
-    "excalidraw-mobile": "workspace:*"
+    "excalidraw-mobile": "workspace:^"
   }
 }

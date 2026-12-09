@@ -1,2 +1,6 @@
 src/generated/
 dist/
+# copied by prepack (scripts/package-licenses.mjs)
+/LICENSE
+/THIRD_PARTY_NOTICES.md
+/licenses/

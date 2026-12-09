@@ -44,6 +44,43 @@ is 4.9 MB, 2.0 MB gzipped, most of it the bundled fonts.
 ubrn supports UniFFI 0.31, so the whole project uses 0.31 (see
 `docs/handoff.md`).
 
+## Packaging
+
+The two packages are ready to pack, not yet published (see `docs/handoff.md`,
+item 5, for the open questions).
+
+- `pnpm pack` runs `prepack` (`scripts/package-licenses.mjs`), which copies
+  in the project's `LICENSE` and `THIRD_PARTY_NOTICES.md`. Into
+  `excalidraw-mobile`, which embeds the fonts in its `.wasm`, it also copies
+  the font licences (`licenses/OFL-1.1.txt`, `licenses/MIT-ComicShanns.txt`)
+  and their copyright notices (`licenses/FONTS.md`, from
+  `crates/excalidraw-fonts/README.md`). The copies are gitignored.
+- `files` holds `dist` and those files. pnpm turns the Lit package's
+  `workspace:^` peer dependency into `^<version>`.
+- `scripts/check-packages.sh` packs both and uses them as a user would,
+  outside the workspace (`build/npm-check/`):
+  - **plain Node.js:** `npm install` the tarball, then open, edit, export,
+    save and reopen (`package-check/node/check.mjs`);
+  - **a fresh Vite + TypeScript app:** install both tarballs, type-check
+    against their `.d.ts` with `skipLibCheck` off, and `vite build`. Vite
+    emits the `.wasm` as an asset from `init()`'s
+    `new URL("./excalidraw_ffi.wasm", import.meta.url)` with no
+    configuration. Then, in Chromium, Firefox and WebKit, load
+    `<excalidraw-editor>` and draw a rectangle (`package-check/vite/`).
+
+  It needs the packages built and the npm registry for their dependencies.
+- **Web Worker (`@ubjs/worker`), not for the first release:**
+  - it drives the player over a `MessagePort`, from bindings generated with
+    `--async`, so every call returns a Promise: a second API, unlike the
+    synchronous one Kotlin and Swift share;
+  - a callback such as a `TextMeasurer` would cross threads;
+  - on the main thread, a drag step costs a few ms (see Performance), and
+    only `open` and the first full display list of a large scene take tens
+    of ms.
+
+  Worth an opt-in `excalidraw-mobile/worker` entry point if apps need
+  documents of tens of thousands of elements.
+
 ## Incremental drawing
 
 `doc.displayListSession(dark)` returns a `DisplayListSession`, whose

@@ -18,14 +18,18 @@
     "./excalidraw_ffi.wasm": "./dist/excalidraw_ffi.wasm"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses"
   ],
   "scripts": {
     "generate": "ubrn build wasm2 --config ubrn.config.yaml --release",
     "bundle": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --external:@ubjs/* --outfile=dist/index.js",
     "build": "pnpm generate && pnpm build:ts",
     "build:ts": "pnpm bundle && tsc -p tsconfig.json && node scripts/copy-wasm.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "node ../../scripts/package-licenses.mjs --fonts"
   },
   "dependencies": {
     "@ubjs/core": "0.31.0-8",
