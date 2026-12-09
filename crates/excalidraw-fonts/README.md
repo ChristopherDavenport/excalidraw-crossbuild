@@ -196,12 +196,33 @@ format change is, except a WOFF/WOFF2 wrapping of unchanged data (2.2, 2.2.1).
 | Liberation Sans | "Liberation"; Arimo, Tinos, Cousine | the release's TTF, byte for byte | fine: not modified |
 | Others | none | | fine |
 
-So two fonts need a decision before release: ship the unmodified release
-files (the whole TTF; Lilita One from google/fonts, Cascadia Code from
-Microsoft's release), rename the subsets in their `name` tables (and in the
-names the API and renderers present, e.g. `Family::name()`), or get the
-holders' permission. Upstream ships the same subsets under the same names.
-Font ids in scenes (`fontFamily` 7 and 3) are unaffected either way.
+**For now (2026-12-09) the two are shipped renamed:** build.rs (`RENAMED`)
+rewrites the `name` table of the built TrueType files, so the fonts present
+themselves as **Excalidraw Mobile Heading** (the Lilita One subsets) and
+**Excalidraw Mobile Code** (the Cascadia Code subset), with
+`ExcalidrawMobileHeading-Regular` / `ExcalidrawMobileCode-Regular` as
+PostScript names. The copyright and licence records, and the glyphs, are
+unchanged; `tests/reserved_names.rs` checks it. Everything we ship is built
+from those files: the Rust crate's `FontFace::data`, the `.so`/`.wasm`
+libraries and the npm package.
+
+What keeps the old names, on purpose: the CSS family names (`Family::css_name`:
+"Lilita One", "Cascadia") are upstream's identifiers for `fontFamily` 7 and 3
+in the scene format. Scenes, SVG exports (`font-family`), display lists and
+the renderers' font registration refer to the fonts by them, exactly as
+upstream and excalidraw.com do; they are references to the family, not the
+name our modified file presents.
+
+**Follow up before release (open):**
+- decide for good: keep these renames, choose other names, ship the
+  unmodified originals (the full Lilita One from google/fonts and Cascadia
+  Code from Microsoft's release; larger, and then no rename is needed), or
+  get the holders' permission;
+- whether the CSS identifiers above are acceptable to the holders (OFL FAQ
+  2.x on webfonts; upstream does the same);
+- the source files in `fonts/` (upstream's WOFF2 subsets) still carry the
+  reserved names: publishing this crate's source distributes them as they
+  are, as upstream's repository does.
 
 ## Verification against browsers
 
