@@ -72,3 +72,17 @@ layouts seen in real files that the samples above lack:
   element's link under Text Elements and the old text element-link prefix.
 - `synthetic-single-line.excalidraw.md`: the drawing JSON on one line after
   `# Drawing`, without a code fence.
+
+## CRLF variants (derived)
+
+Copies of files above with each LF turned into CRLF (`sed 's/$/\r/'`), and
+otherwise unchanged; same license and provenance as the file they derive
+from. `.gitattributes` here keeps Git from converting line endings.
+
+- `crlf-synthetic-commented-out.excalidraw.md` from
+  `synthetic-commented-out.excalidraw.md` (compressed; every section).
+- `crlf-Uncompressed.excalidraw.md` from `Uncompressed.excalidraw.md` (CC0;
+  a `json` block).
+- `crlf-learningos-pipe-fds.md` from `learningos-pipe-fds.md` (MIT;
+  compressed). The source does not end in a newline, so this file ends in a
+  lone CR.

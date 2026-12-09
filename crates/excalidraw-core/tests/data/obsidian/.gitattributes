@@ -1,0 +1,3 @@
+# Test drawings must keep their bytes, line endings included (the crlf-*
+# files test CRLF handling).
+* -text

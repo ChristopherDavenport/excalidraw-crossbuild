@@ -586,3 +586,278 @@ fn new_document_from_scene() {
     assert_eq!(back.elements.len(), scene.elements.len());
     assert_eq!(re.to_markdown(&scene_of(&re), true), out);
 }
+
+// -----------------------------------------------------------------------------
+// CRLF line endings. `crlf-*` are LF samples with each LF turned into CRLF
+// (see SOURCES.md); they are also in `samples()`, so the round-trip and edit
+// tests above run on them too.
+
+const CRLF_PAIRS: [(&str, &str); 3] = [
+    (
+        "crlf-synthetic-commented-out.excalidraw.md",
+        "synthetic-commented-out.excalidraw.md",
+    ),
+    (
+        "crlf-Uncompressed.excalidraw.md",
+        "Uncompressed.excalidraw.md",
+    ),
+    ("crlf-learningos-pipe-fds.md", "learningos-pipe-fds.md"),
+];
+
+fn to_crlf(s: &str) -> String {
+    s.replace('\n', "\r\n")
+}
+
+/// Every LF of `s` is part of a CRLF.
+fn all_crlf(s: &str) -> bool {
+    s.match_indices('\n')
+        .all(|(i, _)| i > 0 && s.as_bytes()[i - 1] == b'\r')
+}
+
+fn texts_of(doc: &ObsidianDocument) -> Vec<(String, String)> {
+    doc.text_elements()
+        .iter()
+        .map(|t| (t.id.clone(), t.raw.clone()))
+        .collect()
+}
+
+#[test]
+fn crlf_files_read_like_lf_files() {
+    for (crlf_name, lf_name) in CRLF_PAIRS {
+        let crlf_text = read(crlf_name);
+        let lf_text = read(lf_name);
+        assert!(
+            crlf_text.contains("\r\n") && all_crlf(&crlf_text),
+            "{crlf_name}"
+        );
+        let crlf = parse_excalidraw_md(&crlf_text).unwrap_or_else(|e| panic!("{crlf_name}: {e}"));
+        let lf = parse_excalidraw_md(&lf_text).unwrap();
+        assert!(crlf.uses_crlf(), "{crlf_name}");
+        assert!(!lf.uses_crlf(), "{lf_name}");
+        assert_eq!(crlf.encoding(), lf.encoding(), "{crlf_name}");
+        assert_eq!(crlf.scene_json(), lf.scene_json(), "{crlf_name}");
+        assert_eq!(crlf.scene_value(), lf.scene_value(), "{crlf_name}");
+        assert_eq!(texts_of(&crlf), texts_of(&lf), "{crlf_name}");
+        assert_eq!(crlf.element_links(), lf.element_links(), "{crlf_name}");
+        assert_eq!(crlf.embedded_files(), lf.embedded_files(), "{crlf_name}");
+        assert_eq!(crlf.plugin_mode(), lf.plugin_mode(), "{crlf_name}");
+        assert!(crlf.plugin_mode().is_some(), "{crlf_name}");
+        // The header and frontmatter are the file's bytes.
+        assert_eq!(crlf.header(), to_crlf(lf.header()), "{crlf_name}");
+        assert_eq!(
+            crlf.frontmatter().map(str::to_owned),
+            lf.frontmatter().map(to_crlf),
+            "{crlf_name}"
+        );
+        assert_eq!(crlf.source(), crlf_text);
+        // Detection and loading.
+        assert_eq!(
+            detect_format(crlf_text.as_bytes()),
+            Some(SourceFormat::ObsidianMarkdown)
+        );
+        assert_eq!(
+            detect_and_extract(crlf_text.as_bytes()).unwrap(),
+            lf.scene_json()
+        );
+        let mut env = DeterministicEnv::new(1);
+        let a = restored(&crlf, &mut env);
+        let mut env = DeterministicEnv::new(1);
+        let b = restored(&lf, &mut env);
+        assert_eq!(a.elements, b.elements, "{crlf_name}");
+    }
+}
+
+#[test]
+fn crlf_files_round_trip_byte_for_byte() {
+    for (name, _) in CRLF_PAIRS {
+        let text = read(name);
+        round_trip(name, &text);
+        let doc = parse_excalidraw_md(&text).unwrap();
+        let mut env = DeterministicEnv::new(1);
+        let out = doc.to_markdown(&restored(&doc, &mut env), doc.is_compressed());
+        assert!(all_crlf(&out), "{name}");
+    }
+}
+
+#[test]
+fn editing_a_crlf_file_keeps_crlf() {
+    for (crlf_name, lf_name) in CRLF_PAIRS {
+        let crlf_text = read(crlf_name);
+        let crlf = parse_excalidraw_md(&crlf_text).unwrap();
+        let lf = parse_excalidraw_md(&read(lf_name)).unwrap();
+        let edit = |doc: &ObsidianDocument, compress: bool| {
+            let mut env = DeterministicEnv::new(1);
+            let mut scene = scene_of(doc);
+            let id = scene
+                .elements
+                .iter()
+                .find(|e| !e.is_deleted && matches!(e.data, ElementData::Text(_)))
+                .map(|e| e.id.clone());
+            match id {
+                Some(id) => set_text(&mut scene, &id, "Edited\n[[Link]]", &mut env),
+                None => {
+                    let id = scene.elements[0].id.clone();
+                    let el = scene.get_mut(&id).unwrap();
+                    mutate_element(el, &mut env, |e| e.link = Some("[[Target]]".into()));
+                }
+            }
+            doc.to_markdown(&scene, compress)
+        };
+        for compress in [true, false] {
+            let out = edit(&crlf, compress);
+            let lf_out = edit(&lf, compress);
+            assert_ne!(out, crlf_text, "{crlf_name}");
+            assert!(all_crlf(&out), "{crlf_name}");
+            // The same file as the LF one, with CRLF (and the lone CR that
+            // ends `crlf-learningos-pipe-fds.md` kept).
+            let mut expected = to_crlf(&lf_out);
+            if crlf_text.ends_with('\r') {
+                expected.push('\r');
+            }
+            assert!(out == expected, "{crlf_name} compress={compress}");
+            let re = parse_excalidraw_md(&out).unwrap();
+            assert!(re.uses_crlf());
+            assert_eq!(re.is_compressed(), compress);
+            let re_lf = parse_excalidraw_md(&lf_out).unwrap();
+            assert_eq!(re.scene_value(), re_lf.scene_value(), "{crlf_name}");
+            assert_eq!(texts_of(&re), texts_of(&re_lf), "{crlf_name}");
+            // Saving again without changes reproduces it.
+            assert!(
+                re.to_markdown(&scene_of(&re), compress) == out,
+                "{crlf_name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn crlf_unchanged_sections_keep_their_bytes() {
+    // Moving a shape changes only the drawing block.
+    let text = read("crlf-synthetic-commented-out.excalidraw.md");
+    let doc = parse_excalidraw_md(&text).unwrap();
+    let mut env = DeterministicEnv::new(1);
+    let mut scene = scene_of(&doc);
+    let el = scene.get_mut("rectBBB1").unwrap();
+    mutate_element(el, &mut env, |e| e.x += 10.0);
+    let out = doc.to_markdown(&scene, true);
+    let drawing = text.find("## Drawing\r\n").unwrap();
+    assert_eq!(&out[..drawing], &text[..drawing]);
+    assert!(out[drawing..].starts_with("## Drawing\r\n```compressed-json\r\n"));
+    assert!(out.ends_with("\r\n```\r\n%%"));
+    assert!(all_crlf(&out));
+    // The compressed block is in lines separated by blank CRLF lines.
+    let block_text = block_crlf(&out);
+    assert!(block_text
+        .split("\r\n\r\n")
+        .all(|l| l.len() <= 256 && !l.contains(['\r', '\n'])));
+    let re = parse_excalidraw_md(&out).unwrap();
+    assert_eq!(
+        element(&re, "rectBBB1")["x"],
+        element(&doc, "rectBBB1")["x"].as_f64().unwrap() + 10.0
+    );
+}
+
+/// The content of the compressed drawing block of a CRLF file.
+fn block_crlf(text: &str) -> &str {
+    let fence = "```compressed-json\r\n";
+    let start = text.find(fence).unwrap() + fence.len();
+    let end = start + text[start..].find("```").unwrap();
+    text[start..end].trim_end()
+}
+
+#[test]
+fn compressed_block_ignores_carriage_returns() {
+    // CRs anywhere in the base64, as well as CRLF line ends.
+    let lf = read("learningos-pipe-fds.md");
+    let doc = parse_excalidraw_md(&lf).unwrap();
+    let start = lf.find("```compressed-json\n").unwrap() + "```compressed-json\n".len();
+    let mut text = lf.clone();
+    text.insert(start + 10, '\r');
+    text.insert(start + 3, '\r');
+    let re = parse_excalidraw_md(&text).unwrap();
+    assert_eq!(re.scene_json(), doc.scene_json());
+    assert!(!re.uses_crlf());
+    round_trip("stray CRs", &text);
+}
+
+#[test]
+fn mixed_line_endings() {
+    let lf = read("synthetic-commented-out.excalidraw.md");
+    let frontmatter_end = lf.find("---\n#").unwrap() + 4;
+    let edit = |doc: &ObsidianDocument| {
+        let mut env = DeterministicEnv::new(1);
+        let mut scene = scene_of(doc);
+        set_text(&mut scene, "txtAAAA2", "Three\nlines", &mut env);
+        doc.to_markdown(&scene, false)
+    };
+
+    // A few CRLF lines (the frontmatter) in an LF file: written with LF, the
+    // frontmatter keeps its CRLFs.
+    let mixed = format!(
+        "{}{}",
+        to_crlf(&lf[..frontmatter_end]),
+        &lf[frontmatter_end..]
+    );
+    let doc = parse_excalidraw_md(&mixed).unwrap();
+    assert!(!doc.uses_crlf());
+    assert_eq!(doc.plugin_mode(), Some("parsed"));
+    round_trip("mixed, mostly LF", &mixed);
+    let out = edit(&doc);
+    let head = to_crlf(&lf[..frontmatter_end]);
+    assert!(out.starts_with(&head));
+    assert!(!out[head.len()..].contains('\r'));
+    assert!(out.contains("Three\nlines ^txtAAAA2\n\n"));
+
+    // A few LF lines (the frontmatter) in a CRLF file: written with CRLF.
+    let mixed = format!(
+        "{}{}",
+        &lf[..frontmatter_end],
+        to_crlf(&lf[frontmatter_end..])
+    );
+    let doc = parse_excalidraw_md(&mixed).unwrap();
+    assert!(doc.uses_crlf());
+    round_trip("mixed, mostly CRLF", &mixed);
+    let out = edit(&doc);
+    assert!(out.starts_with(&lf[..frontmatter_end]));
+    assert!(all_crlf(&out[frontmatter_end..]));
+    assert!(out.contains("Three\r\nlines ^txtAAAA2\r\n\r\n"));
+
+    // As many of each: the first line decides.
+    let tie = "---\r\nexcalidraw-plugin: raw\n---\r\n\n## Drawing\r\n```json\n\
+        {\"type\":\"excalidraw\",\"elements\":[],\"appState\":{},\"files\":{}}\r\n```\n";
+    let doc = parse_excalidraw_md(tie).unwrap();
+    assert!(doc.uses_crlf());
+    assert_eq!(doc.plugin_mode(), Some("raw"));
+    round_trip("tie", tie);
+    let tie = tie
+        .replacen("---\r\n", "---\n", 1)
+        .replacen("raw\n", "raw\r\n", 1);
+    let doc = parse_excalidraw_md(&tie).unwrap();
+    assert!(!doc.uses_crlf());
+    round_trip("tie, LF first", &tie);
+
+    // A new document is LF.
+    assert!(!ObsidianDocument::new().uses_crlf());
+}
+
+#[test]
+fn lone_carriage_returns_are_content() {
+    // A CR not followed by LF is kept in text entries; a CR ending the file
+    // ends the last line.
+    let lf = read("synthetic-commented-out.excalidraw.md");
+    let text = lf.replacen("Hello [[World", "Hel\rlo [[World", 1) + "\r";
+    let doc = parse_excalidraw_md(&text).unwrap();
+    assert!(!doc.uses_crlf());
+    assert_eq!(texts_of(&doc)[0].1, "Hel\rlo [[World|Earth]]");
+    round_trip("lone CR", &text);
+
+    // The closing fence may end the file with a CR.
+    let crlf = read("crlf-Uncompressed.excalidraw.md");
+    let text = crlf.strip_suffix("\n%%\r\n").unwrap();
+    assert!(text.ends_with("```\r"));
+    let doc = parse_excalidraw_md(text).unwrap();
+    assert!(doc.uses_crlf());
+    let lf = parse_excalidraw_md(&read("Uncompressed.excalidraw.md")).unwrap();
+    assert_eq!(doc.scene_json(), lf.scene_json());
+    round_trip("fence then CR", text);
+}

@@ -76,9 +76,29 @@
 //! when the scene JSON equals the parsed one and `compress` matches; so a file
 //! is reproduced byte for byte when nothing changed. Otherwise the changed
 //! part is written in the plugin's current format.
+//!
+//! # Line endings
+//!
+//! Files with CRLF line endings (from Windows editors or Git's `autocrlf`)
+//! are read like LF files: [`parse_excalidraw_md`] parses the text with each
+//! CRLF, and a lone CR at the very end of the file, read as LF, and keeps the
+//! original bytes for writing back. A CR not followed by LF elsewhere is
+//! content and is kept. Parsed entries ([`ObsidianDocument::text_elements`],
+//! links, embedded files) and [`ObsidianDocument::scene_json`] therefore use
+//! LF; [`ObsidianDocument::source`], [`ObsidianDocument::header`] and
+//! [`ObsidianDocument::frontmatter`] are the file's bytes.
+//!
+//! [`ObsidianDocument::to_markdown`] copies unchanged parts byte for byte,
+//! whatever their line endings, and writes regenerated parts (the data
+//! section, the drawing block) with the file's line ending: CRLF when more
+//! lines of the file end in CRLF than in LF alone, LF when fewer, and on a
+//! tie that of the first line. A new document ([`ObsidianDocument::new`])
+//! uses LF. In a `compressed-json` block every whitespace character,
+//! CR included, is ignored when decoding.
 
 pub mod lz_string;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
@@ -155,7 +175,11 @@ pub struct EmbeddedFile {
 /// parts back unchanged.
 #[derive(Clone, Debug)]
 pub struct ObsidianDocument {
+    /// The file as given (without a byte order mark). The offsets below are
+    /// into this text.
     source: String,
+    /// Regenerated parts are written with CRLF line endings.
+    crlf: bool,
     /// Start of the data section (`# Excalidraw Data`, `## Text Elements`,
     /// or the `%%` before them); everything before it is kept verbatim.
     data_start: usize,
@@ -202,18 +226,90 @@ const DUMMY_ID: &str = "_dummy!_";
 /// `# Drawing` / `## Drawing` heading followed by a `json` or
 /// `compressed-json` block.
 pub fn is_excalidraw_markdown(text: &str) -> bool {
-    find_drawing(text).is_some()
+    find_drawing(&Normalized::new(text).text).is_some()
 }
 
-/// The scene JSON of an `.excalidraw.md` file.
+/// The scene JSON of an `.excalidraw.md` file (with LF line endings).
 pub fn extract_scene_json(text: &str) -> Result<String, ObsidianError> {
-    let found = find_drawing(text).ok_or(ObsidianError::NoDrawing)?;
+    let normalized = Normalized::new(text);
+    let found = find_drawing(&normalized.text).ok_or(ObsidianError::NoDrawing)?;
     decode_drawing(&found)
 }
 
-/// Parse an `.excalidraw.md` file.
+/// A file's text with LF line endings, and where CRs were removed.
+struct Normalized<'a> {
+    /// The text with each CRLF, and a CR ending the text, replaced by LF.
+    text: Cow<'a, str>,
+    /// Offsets in `text` of the LFs that were CRLF, ascending.
+    crlf_at: Vec<usize>,
+}
+
+impl<'a> Normalized<'a> {
+    fn new(source: &'a str) -> Self {
+        if !source.contains('\r') {
+            return Normalized {
+                text: Cow::Borrowed(source),
+                crlf_at: Vec::new(),
+            };
+        }
+        let mut text = String::with_capacity(source.len());
+        let mut crlf_at = Vec::new();
+        let mut rest = source;
+        while let Some(i) = rest.find("\r\n") {
+            text.push_str(&rest[..i]);
+            crlf_at.push(text.len());
+            text.push('\n');
+            rest = &rest[i + 2..];
+        }
+        text.push_str(rest);
+        // A lone CR ending the file (same length, so offsets are unchanged).
+        if text.ends_with('\r') {
+            text.pop();
+            text.push('\n');
+        }
+        Normalized {
+            text: Cow::Owned(text),
+            crlf_at,
+        }
+    }
+
+    /// The offset in the source of offset `i` of the normalized text. An
+    /// offset at an LF that was CRLF maps to the CR, so slices keep their
+    /// line endings whole.
+    fn source_offset(&self, i: usize) -> usize {
+        i + self.crlf_at.partition_point(|&q| q < i)
+    }
+
+    /// Whether to write CRLF: more lines end in CRLF than in LF alone, or as
+    /// many and the first line does.
+    fn prefers_crlf(&self) -> bool {
+        let crlf = self.crlf_at.len();
+        if crlf == 0 {
+            return false;
+        }
+        let lf = self.text.matches('\n').count() - crlf;
+        crlf > lf || (crlf == lf && self.text.find('\n') == Some(self.crlf_at[0]))
+    }
+}
+
+/// Append `s` to `out` with each LF not preceded by CR turned into CRLF.
+fn push_crlf(out: &mut String, s: &str) {
+    let mut prev = '\0';
+    for c in s.chars() {
+        if c == '\n' && prev != '\r' {
+            out.push('\r');
+        }
+        out.push(c);
+        prev = c;
+    }
+}
+
+/// Parse an `.excalidraw.md` file. LF and CRLF line endings are accepted (see
+/// the module docs, "Line endings").
 pub fn parse_excalidraw_md(text: &str) -> Result<ObsidianDocument, ObsidianError> {
-    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let source = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let normalized = Normalized::new(source);
+    let text: &str = &normalized.text;
     let found = find_drawing(text).ok_or(ObsidianError::NoDrawing)?;
     let scene_json = decode_drawing(&found)?;
     let scene: Value = serde_json::from_str(&scene_json)?;
@@ -228,10 +324,11 @@ pub fn parse_excalidraw_md(text: &str) -> Result<ObsidianDocument, ObsidianError
         drawing_end += 2;
     }
     Ok(ObsidianDocument {
-        source: text.to_owned(),
-        data_start,
-        drawing_start: found.start,
-        drawing_end,
+        source: source.to_owned(),
+        crlf: normalized.prefers_crlf(),
+        data_start: normalized.source_offset(data_start),
+        drawing_start: normalized.source_offset(found.start),
+        drawing_end: normalized.source_offset(drawing_end),
         drawing_closes_comment,
         encoding: found.encoding,
         scene_json,
@@ -731,7 +828,14 @@ impl ObsidianDocument {
         &self.source
     }
 
-    /// The scene JSON as stored (decompressed if it was compressed).
+    /// Whether regenerated parts are written with CRLF line endings (see the
+    /// module docs, "Line endings").
+    pub fn uses_crlf(&self) -> bool {
+        self.crlf
+    }
+
+    /// The scene JSON as stored (decompressed if it was compressed), with LF
+    /// line endings.
     pub fn scene_json(&self) -> &str {
         &self.scene_json
     }
@@ -753,9 +857,13 @@ impl ObsidianDocument {
         self.encoding == DrawingEncoding::CompressedJson
     }
 
-    /// The YAML frontmatter between the `---` lines, if any.
+    /// The YAML frontmatter between the `---` lines, if any, with the file's
+    /// line endings.
     pub fn frontmatter(&self) -> Option<&str> {
-        let rest = self.header().strip_prefix("---\n")?;
+        let header = self.header();
+        let rest = header
+            .strip_prefix("---\n")
+            .or_else(|| header.strip_prefix("---\r\n"))?;
         let mut pos = 0;
         for line in rest.split_inclusive('\n') {
             if line.trim_end() == "---" {
@@ -774,7 +882,8 @@ impl ObsidianDocument {
         })
     }
 
-    /// The markdown before the data section: frontmatter and notes.
+    /// The markdown before the data section: frontmatter and notes, as in the
+    /// file.
     pub fn header(&self) -> &str {
         &self.source[..self.data_start]
     }
@@ -839,28 +948,31 @@ impl ObsidianDocument {
         if data_unchanged {
             out.push_str(&self.source[self.data_start..self.drawing_start]);
         } else {
-            self.write_data_section(&mut out, &entries, &links);
+            let mut section = String::new();
+            self.write_data_section(&mut section, &entries, &links);
+            self.push_generated(&mut out, &section);
         }
 
         let compress_unchanged = compress == self.is_compressed();
         if compress_unchanged && scene == self.scene {
             out.push_str(&self.source[self.drawing_start..self.drawing_end]);
         } else {
-            out.push_str("## Drawing\n");
+            let mut drawing = String::from("## Drawing\n");
             let json = scene_to_json_string(&scene);
             if compress {
-                out.push_str("```compressed-json\n");
-                out.push_str(&compress_drawing(&json));
-                out.push('\n');
+                drawing.push_str("```compressed-json\n");
+                drawing.push_str(&compress_drawing(&json));
+                drawing.push('\n');
             } else {
-                out.push_str("```json\n");
-                out.push_str(&json);
-                out.push('\n');
+                drawing.push_str("```json\n");
+                drawing.push_str(&json);
+                drawing.push('\n');
             }
-            out.push_str("```\n");
+            drawing.push_str("```\n");
             if self.drawing_closes_comment {
-                out.push_str("%%");
+                drawing.push_str("%%");
             }
+            self.push_generated(&mut out, &drawing);
         }
         if !data_unchanged && !self.data.has_open_fence && !self.drawing_closes_comment {
             // The regenerated data section opened a comment.
@@ -1063,6 +1175,15 @@ impl ObsidianDocument {
         (texts, other_links)
     }
 
+    /// Append a regenerated part, written with LF, in the file's line ending.
+    fn push_generated(&self, out: &mut String, s: &str) {
+        if self.crlf {
+            push_crlf(out, s);
+        } else {
+            out.push_str(s);
+        }
+    }
+
     fn data_unchanged(&self, texts: &[TextElementEntry], links: &[ElementLink]) -> bool {
         let types = element_types(&self.scene);
         let parsed_texts: Vec<&TextElementEntry> = self
@@ -1212,6 +1333,39 @@ mod tests {
         );
         assert_eq!(f[3].source, EmbeddedFileSource::Latex("a\nb".into()));
         assert_eq!(f[4].source, EmbeddedFileSource::Other("something".into()));
+    }
+
+    #[test]
+    fn line_endings_are_normalized() {
+        let n = Normalized::new("a\r\nb\rc\nd\r\n\r");
+        assert_eq!(n.text, "a\nb\rc\nd\n\n");
+        assert_eq!(n.crlf_at, vec![1, 7]);
+        // Offsets at a former CRLF map to its CR.
+        let source = "a\r\nb\rc\nd\r\n\r";
+        let pairs = [
+            (0, 0),
+            (1, 1),
+            (2, 3),
+            (3, 4),
+            (5, 6),
+            (6, 7),
+            (7, 8),
+            (8, 10),
+            (9, 11),
+        ];
+        for (i, want) in pairs {
+            assert_eq!(n.source_offset(i), want, "{i}");
+            assert_eq!(Normalized::new(&source[want..]).text, &n.text[i..], "{i}");
+        }
+        assert!(n.prefers_crlf());
+        assert!(!Normalized::new("a\nb\r\nc\n").prefers_crlf());
+        assert!(Normalized::new("a\r\nb\nc").prefers_crlf());
+        assert!(!Normalized::new("a\nb\r\nc").prefers_crlf());
+        assert!(matches!(Normalized::new("a\nb").text, Cow::Borrowed(_)));
+
+        let mut out = String::new();
+        push_crlf(&mut out, "a\nb\r\nc\n");
+        assert_eq!(out, "a\r\nb\r\nc\r\n");
     }
 
     #[test]

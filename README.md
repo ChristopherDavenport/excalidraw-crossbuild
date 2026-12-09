@@ -43,9 +43,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
   - CJK (Xiaolai) is an optional feature (`cjk`, 13 MB);
   - emoji and scripts the fonts don't cover use an estimate unless the app supplies a measurer;
   - Safari on macOS/iOS was not measured directly, only Playwright's WebKit on Linux.
-- **Obsidian:**
-  - CRLF files;
-  - adding new embedded images to the vault.
+- **Obsidian:** adding new embedded images to the vault.
 - **Selection tool:** cropping, links, the lasso, Alt-drag duplication, and grid and object snapping. Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
   - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
