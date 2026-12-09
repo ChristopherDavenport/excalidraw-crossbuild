@@ -24,7 +24,9 @@
 //!    returns whether the gesture is an undo step (`store.scheduleCapture()`).
 //!
 //! A double click comes after its two clicks:
-//! [`handle_double_click_on_group`]. Select all is [`action_select_all`].
+//! [`handle_canvas_double_click`] (after `line_editor::double_click`), or
+//! its group part alone, [`handle_double_click_on_group`]. Select all is
+//! [`action_select_all`].
 //!
 //! # State ordering
 //!
@@ -48,13 +50,18 @@
 //! they change the selection; its pointer handling, which changes points,
 //! is `actions::line_editor`'s, which calls these.
 //!
-//! DEVIATION: links, image cropping, embeds, text editing and the lasso
-//! are not modeled; each place upstream handles them says so.
+//! DEVIATION: links, image cropping, embeds and the lasso are not modeled,
+//! nor is the text editor (a double click only says what it opens on);
+//! each place upstream handles them says so.
 
 use std::collections::BTreeSet;
 
 use super::app_selection::{
     self, is_a_selected_element, is_hitting_common_bounding_box_of_selected_elements, SelectOptions,
+};
+use super::app_text::{
+    get_text_bindable_container_at_position, start_text_editing, TextEditingContext,
+    TextEditingTarget,
 };
 use super::groups::{
     get_elements_in_group, get_selected_group_id_for_element, get_selected_group_ids,
@@ -67,6 +74,7 @@ use super::selection::{
 use super::ElementsState;
 use crate::env::Env;
 use crate::geometry::bounds::Bounds;
+use crate::geometry::collision::hit_element_itself;
 use crate::geometry::collision::{hit_element_bounding_box_only, HitTestArgs};
 use crate::geometry::drag_elements::DRAGGING_THRESHOLD;
 use crate::geometry::frame::{
@@ -76,10 +84,13 @@ use crate::geometry::frame::{
 use crate::geometry::linear_element_editor::{handle_box_selection, LinearElementEditor};
 use crate::geometry::math::{point_distance, Point};
 use crate::geometry::type_checks::{
-    is_arrow_element, is_elbow_arrow, is_image_element, is_line_element, is_linear_element,
+    has_bound_text_element, is_arrow_element, is_elbow_arrow, is_iframe_like_element,
+    is_image_element, is_line_element, is_linear_element, is_text_bindable_container,
     is_text_element, ElementsMap,
 };
-use crate::model::Element;
+use crate::model::{Element, ElementData};
+use crate::rough::shape::is_transparent;
+use crate::text::element::get_container_center;
 
 /// The modifier keys of a pointer event (`event.shiftKey`,
 /// `event[KEYS.CTRL_OR_CMD]`, `event.altKey`).
@@ -1002,6 +1013,195 @@ pub fn handle_double_click_on_group(
         elements,
     );
     true
+}
+
+/// `App.isIframeLikeInteractive(element)`: an AI-generated iframe isn't
+/// interactive while its generation is still in progress
+/// (`customData.generationData.status === "pending"`).
+///
+/// DEVIATION: the app's own generations (`magicGenerations`) are not
+/// modeled, only the element's `customData`.
+pub fn is_iframe_like_interactive(element: &Element) -> bool {
+    if matches!(element.data, ElementData::Iframe) {
+        let status = element
+            .custom_data
+            .as_option()
+            .and_then(|d| d.get("generationData"))
+            .and_then(|d| d.get("status"));
+        return status.and_then(|s| s.as_str()) != Some("pending");
+    }
+    true
+}
+
+/// What a double click does besides the line editor
+/// ([`handle_canvas_double_click`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CanvasDoubleClick {
+    /// Nothing.
+    None,
+    /// Entered this group (`editingGroupId`), selecting the element
+    /// clicked alone: an undo step.
+    EnteredGroup(String),
+    /// Activated this iframe or embeddable (`activeEmbeddable`).
+    Embeddable(String),
+    /// Opens the text editor (`startTextEditing`).
+    EditText(TextEditingTarget),
+}
+
+/// `App.handleCanvasDoubleClick(event)` with the selection tool, after its
+/// line editor part (`actions::line_editor::double_click`, which the caller
+/// runs first and stops at when it handled the double click): a double
+/// click at `point`
+///
+/// - with Alt does nothing (alt-clicks cycle the selection);
+/// - on a lone selected image would crop it: DEVIATION, cropping is not
+///   modeled, so nothing happens;
+/// - on an element of a selected group enters the group
+///   ([`handle_double_click_on_group`]'s part);
+/// - on an iframe or embeddable activates it (if interactive,
+///   [`is_iframe_like_interactive`]), and does nothing else;
+/// - else, unless the line editor is editing, edits text
+///   ([`start_text_editing`]): in a single selected text container, or
+///   the one at the point (`getTextBindableContainerAtPosition`), unless
+///   Ctrl/Cmd is held; the point moves to the container's center when it
+///   has a label, is filled or its outline is hit.
+///
+/// The caller checks the rest of upstream's guards: a line being placed
+/// point by point (`multiElement`) and any tool but the selection tool
+/// mean nothing happens, and so does a text being edited
+/// (`editingTextElement`).
+///
+/// DEVIATION: view mode (`viewModeEnabled`) is not modeled.
+pub fn handle_canvas_double_click(
+    elements: &[Element],
+    state: &mut ElementsState,
+    point: Point,
+    modifiers: SelectionModifiers,
+    ctx: &TextEditingContext<'_>,
+) -> CanvasDoubleClick {
+    // alt-clicks cycle the selection, so their double-click does nothing
+    if modifiers.alt {
+        return CanvasDoubleClick::None;
+    }
+    let selected_elements = get_selected_elements(
+        elements,
+        &state.selected_element_ids,
+        SelectedElementsOpts::default(),
+    );
+    let [scene_x, scene_y] = point;
+
+    if let [lone] = selected_elements[..] {
+        let lone = &elements[lone];
+        let editing_it = state
+            .selected_linear_element
+            .as_ref()
+            .is_some_and(|l| l.is_editing && l.element_id == lone.id);
+        if is_line_element(lone) && editing_it {
+            // the line editor's (`line_editor::double_click` handles it)
+            return CanvasDoubleClick::None;
+        }
+        if is_image_element(lone) {
+            // DEVIATION: upstream uncrops a side or starts cropping
+            // (`maybeUncropSides`, `startImageCropping`), not modeled.
+            return CanvasDoubleClick::None;
+        }
+    }
+
+    let hit_ctx = hit_test_context(ctx.hit_test, state);
+    if !get_selected_group_ids(state).is_empty() {
+        let hit_element = get_element_at_position(
+            elements,
+            scene_x,
+            scene_y,
+            ElementAtPositionOptions::default(),
+            &hit_ctx,
+        );
+        if let Some(hit) = hit_element {
+            let hit = &elements[hit];
+            if let Some(selected_group_id) =
+                get_selected_group_id_for_element(hit, &state.selected_group_ids)
+            {
+                let selected_group_id = selected_group_id.to_owned();
+                *state = select_groups_for_selected_elements(
+                    &ElementsState {
+                        selected_element_ids: [hit.id.clone()].into_iter().collect(),
+                        selected_group_ids: Default::default(),
+                        editing_group_id: Some(selected_group_id.clone()),
+                        // (`...prevState`)
+                        selected_linear_element: state.selected_linear_element.clone(),
+                    },
+                    elements,
+                );
+                return CanvasDoubleClick::EnteredGroup(selected_group_id);
+            }
+        }
+    }
+
+    // (`viewModeEnabled` is not modeled)
+    let hit_element = get_element_at_position(
+        elements,
+        scene_x,
+        scene_y,
+        ElementAtPositionOptions::default(),
+        &hit_ctx,
+    )
+    .map(|i| &elements[i]);
+    if let Some(hit) = hit_element.filter(|e| is_iframe_like_element(e)) {
+        if is_iframe_like_interactive(hit) {
+            return CanvasDoubleClick::Embeddable(hit.id.clone());
+        }
+        return CanvasDoubleClick::None;
+    }
+
+    // shouldn't edit/create text when inside line editor (often false positive)
+    if state
+        .selected_linear_element
+        .as_ref()
+        .is_some_and(|l| l.is_editing)
+    {
+        return CanvasDoubleClick::None;
+    }
+
+    let container = if modifiers.ctrl_or_cmd {
+        // skip binding to container on dblclick when holding ctrl
+        None
+    } else if let [lone] = selected_elements[..] {
+        // a single selected element is what the double-click is about —
+        // typing into it — wherever the click lands
+        Some(lone).filter(|&i| is_text_bindable_container(&elements[i], false))
+    } else {
+        get_text_bindable_container_at_position(elements, scene_x, scene_y, ctx.hit_test)
+    };
+
+    let (mut scene_x, mut scene_y) = (scene_x, scene_y);
+    if let Some(container) = container.map(|i| &elements[i]) {
+        let elements_map = ElementsMap::non_deleted(elements);
+        if has_bound_text_element(container)
+            || !is_transparent(&container.background_color)
+            || hit_element_itself(HitTestArgs {
+                point: [scene_x, scene_y],
+                element: container,
+                elements_map,
+                threshold: get_element_hit_threshold(container, ctx.hit_test.zoom),
+                frame_name_bound: None,
+                override_should_test_inside: false,
+            })
+        {
+            (scene_x, scene_y) = get_container_center(container, elements);
+        }
+    }
+
+    // (`insertAtParentCenter: !event.altKey`, and Alt returned above)
+    let insert_at_parent_center = true;
+    CanvasDoubleClick::EditText(start_text_editing(
+        elements,
+        state,
+        scene_x,
+        scene_y,
+        insert_at_parent_center,
+        container,
+        ctx,
+    ))
 }
 
 /// `actionSelectAll.perform`: the state selecting every element but bound

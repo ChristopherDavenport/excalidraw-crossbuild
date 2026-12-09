@@ -134,7 +134,7 @@ class BitmapCacheTest {
     }
 
     private fun cacheable(list: DisplayList) =
-        list.items.count { i -> i.opacity > 0 && i.primitives.none { it is DrawPrimitive.Image } && i.primitives.isNotEmpty() }
+        list.items.count { i -> i.opacity > 0 && i.primitives.none { it is DrawPrimitive.Image || it is DrawPrimitive.FrameName } && i.primitives.isNotEmpty() }
 
     @Test
     fun bitmapsMatchDirectDrawing() {

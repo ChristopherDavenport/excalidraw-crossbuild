@@ -54,6 +54,7 @@ fn line(pts: &str) -> (ExcalidrawDocument, String) {
         .create_element(
             "line".into(),
             format!(r#"{{"x":100,"y":100,"points":{pts}}}"#),
+            None,
         )
         .unwrap();
     click(&doc, 900.0, 900.0);

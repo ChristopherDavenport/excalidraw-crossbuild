@@ -23,8 +23,8 @@ use crate::geometry::bounds::{get_element_absolute_coords, get_element_bounds, B
 use crate::geometry::frame::{get_containing_frame, is_frame_clippable};
 use crate::geometry::linear_element_editor::get_bound_text_element_position;
 use crate::geometry::type_checks::{
-    get_bound_text_element, get_container_element, is_arrow_element, is_iframe_like_element,
-    ElementIndex, ElementsMap,
+    get_bound_text_element, get_container_element, is_arrow_element, is_frame_like_element,
+    is_iframe_like_element, ElementIndex, ElementsMap,
 };
 use crate::geometry::utils::{get_corner_radius, is_path_a_loop};
 use crate::geometry::viewport::bounds_in_viewport;
@@ -148,6 +148,39 @@ pub enum Primitive {
         /// Round the destination's corners.
         corner_radius: f64,
     },
+    /// A frame's name label, which upstream puts over the canvas as a DOM
+    /// element (`App.renderFrameNames`). It keeps a constant size on screen,
+    /// so unlike every other primitive only its anchor and width are in
+    /// local (scene) units; its font size and offsets are in screen units
+    /// (CSS px, Android dp: the units upstream's `zoom` maps scene units to).
+    /// See [`frame_name_item`] for how to draw it.
+    FrameName {
+        /// `getFrameLikeTitle(frame)`, white space collapsed as the label's
+        /// `white-space: nowrap` does. May be empty.
+        text: String,
+        /// The anchor: the frame's top-left corner (local units).
+        x: f64,
+        y: f64,
+        /// The frame's width (local units): the label is cut to `max_width ×
+        /// zoom` screen units, with an ellipsis (`maxWidth`, `text-overflow:
+        /// ellipsis`, `overflow: hidden`).
+        max_width: f64,
+        /// CSS `font-family` list (Assistant, upstream's UI font).
+        font_family: String,
+        /// Screen units.
+        font_size: f64,
+        /// The label box's height in screen units (`font_size ×
+        /// nameLineHeight`).
+        line_height: f64,
+        /// Screen units between the box's bottom edge and the anchor, the
+        /// box being above it (`nameOffsetY`).
+        offset_y: f64,
+        /// Screen units from the box's top edge down to the text's
+        /// alphabetic baseline, as CSS lays out one line of Assistant.
+        baseline: f64,
+        /// CSS color (not dark-mode filtered: upstream's label isn't).
+        color: String,
+    },
 }
 
 /// `translate(x y) rotate(angle cx cy)`: local coordinates are rotated by
@@ -210,6 +243,12 @@ pub struct DisplayListConfig {
     /// text goes with its container. `None` draws every element, as an
     /// export does.
     pub viewport: Option<[f64; 4]>,
+    /// Add each drawn frame's name label (a [`Primitive::FrameName`] item)
+    /// after all elements, as the editor shows them over its canvas, when
+    /// `frame_rendering` has `enabled` and `name`. An export leaves them out:
+    /// it draws the names as text elements instead
+    /// (`addFrameLabelsAsTextElements`, [`super::export`]).
+    pub frame_names: bool,
 }
 
 impl Default for DisplayListConfig {
@@ -223,6 +262,7 @@ impl Default for DisplayListConfig {
             now_ms: 0.0,
             utc_offset_minutes: 0.0,
             viewport: None,
+            frame_names: true,
         }
     }
 }
@@ -381,6 +421,101 @@ fn text_primitives(element: &Element, dark: bool) -> Vec<Primitive> {
             rtl,
         })
         .collect()
+}
+
+/// The metrics of the bundled `Assistant-Regular` (its `head` and `hhea`
+/// tables), which a browser lays the frame-name label out with. Upstream's
+/// `FONT_METADATA` for Assistant gives 2048 units per em, which its canvas
+/// text uses; the DOM label uses the font file.
+mod assistant_hhea {
+    pub const UNITS_PER_EM: f64 = 1000.0;
+    pub const ASCENDER: f64 = 1021.0;
+    pub const DESCENDER: f64 = -287.0;
+}
+
+/// CSS `white-space: nowrap`: runs of white space become one space, and
+/// white space at the start and end of the line goes.
+fn collapse_white_space(text: &str) -> String {
+    text.split([' ', '\t', '\n', '\r', '\u{c}'])
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The name label of `frame`: what `App.renderFrameNames`
+/// (`packages/excalidraw/components/App.tsx`) renders as a `<div>` over the
+/// canvas, as a display item.
+///
+/// The `<div>`'s style, which [`Primitive::FrameName`] carries:
+/// - `left`: the frame's `x` on screen; `bottom`: `nameOffsetY` screen px
+///   above the frame's `y` on screen. The frame's `angle` is ignored.
+/// - `fontSize: nameFontSize`, `lineHeight: nameLineHeight`, `color`:
+///   `nameColorDarkTheme` / `nameColorLightTheme`, the font: the editor's UI
+///   font (`--ui-font`: Assistant first).
+/// - `maxWidth: frame.width × zoom`, `white-space: nowrap`, `overflow:
+///   hidden`, `text-overflow: ellipsis`.
+/// - `opacity: renderState.opacity` (`resolveElementRenderState`): the
+///   frame's own opacity.
+///
+/// To draw it, with `zoom` the view's screen units per scene unit: put the
+/// anchor `(x, y)` through the item's transform and the view, then work in
+/// screen units from there (scale by `1 / zoom` in local units). The box
+/// spans `[0, max_width × zoom]` across and `[-offset_y - line_height,
+/// -offset_y]` down; clip to it. Draw `text` at
+/// `(0, -offset_y - line_height + baseline)`, left-aligned, in `font_family`
+/// at `font_size`; if it is
+/// wider than the box, draw the longest prefix (whole graphemes) that fits
+/// with "…" appended, or only "…" (clipped) when none does. The text has to
+/// be measured at the current zoom, so the renderer does it with its
+/// platform's text measurement.
+///
+/// DEVIATION: the label's font falls back to the canvas fallbacks of
+/// Assistant ([`get_font_family_string`]), not to the UI font's
+/// `system-ui` list. The editor's frame-name input (`editingFrame`) and a
+/// focused search match (no `maxWidth`) have no counterpart here: an app
+/// edits names its own way.
+fn frame_name_item(frame: &Element, opacity: f64, dark: bool) -> DisplayItem {
+    use crate::model::{font_family::ASSISTANT, FontFamily};
+    let family = FontFamily::Id(ASSISTANT);
+    let font_size = frame_style::NAME_FONT_SIZE;
+    let line_height = font_size * frame_style::NAME_LINE_HEIGHT;
+    // CSS's half-leading model, which `getVerticalOffset` also follows
+    let em = font_size / assistant_hhea::UNITS_PER_EM;
+    let half_leading =
+        (line_height - em * assistant_hhea::ASCENDER + em * assistant_hhea::DESCENDER) / 2.0;
+    let baseline = em * assistant_hhea::ASCENDER + half_leading;
+    let text = super::export::get_frame_like_title(frame);
+    DisplayItem {
+        element_id: frame.id.clone(),
+        opacity,
+        transform: ItemTransform {
+            x: frame.x,
+            y: frame.y,
+            angle: 0.0,
+            cx: 0.0,
+            cy: 0.0,
+        },
+        frame_clip: None,
+        clip_out: None,
+        link: None,
+        primitives: Arc::from([Primitive::FrameName {
+            text: collapse_white_space(&text),
+            x: 0.0,
+            y: 0.0,
+            max_width: frame.width,
+            font_family: get_font_family_string(&family),
+            font_size,
+            line_height,
+            offset_y: frame_style::NAME_OFFSET_Y,
+            baseline,
+            color: if dark {
+                frame_style::NAME_COLOR_DARK_THEME
+            } else {
+                frame_style::NAME_COLOR_LIGHT_THEME
+            }
+            .to_owned(),
+        }]),
+    }
 }
 
 /// The config fields a fragment's primitives depend on, plus the custom font
@@ -916,6 +1051,21 @@ fn build(
                 b.element(element, map, true);
             }
         }
+        // `App.renderFrameNames`: every non-deleted frame-like element in
+        // view, in scene order, over all elements
+        let fr = config.frame_rendering;
+        if config.frame_names && fr.enabled && fr.name {
+            for frame in elements.iter().filter(|e| is_frame_like_element(e)) {
+                if frame.is_deleted || !b.in_viewport(frame, map) {
+                    continue;
+                }
+                // `resolveElementRenderState`'s opacity, as for the frame's
+                // own item
+                let containing = get_containing_frame(frame, map);
+                let opacity = (containing.map_or(100.0, |f| f.opacity) * frame.opacity) / 10000.0;
+                b.items.push(frame_name_item(frame, opacity, config.dark));
+            }
+        }
         b.items
     };
     if let Some(c) = cache {
@@ -1285,5 +1435,128 @@ mod tests {
         let list = cached(&elements, &small, &mut cache);
         assert_eq!(list, uncached(&elements, &small));
         assert!(drawn_ids(&list).contains(&"e"));
+    }
+
+    /// A named frame holding a rectangle, an unnamed frame, and a deleted
+    /// frame.
+    fn frame_scene(name: &str) -> Vec<Element> {
+        vec![
+            shape(
+                json!({"id": "f", "type": "frame", "x": 10, "y": 20, "width": 200, "height": 100,
+                "name": name, "opacity": 50, "boundElements": null}),
+            ),
+            shape(
+                json!({"id": "r", "type": "rectangle", "x": 20, "y": 30, "width": 50, "height": 40,
+                "frameId": "f", "boundElements": null}),
+            ),
+            shape(
+                json!({"id": "g", "type": "frame", "x": 500, "y": 0, "width": 80, "height": 80,
+                "name": null, "boundElements": null}),
+            ),
+            shape(
+                json!({"id": "d", "type": "frame", "x": 0, "y": 500, "width": 80, "height": 80,
+                "name": "gone", "isDeleted": true, "boundElements": null}),
+            ),
+        ]
+    }
+
+    fn frame_names(list: &DisplayList) -> Vec<(&str, &Primitive)> {
+        list.items
+            .iter()
+            .filter(|i| matches!(&i.primitives[..], [Primitive::FrameName { .. }]))
+            .map(|i| (i.element_id.as_str(), &i.primitives[0]))
+            .collect()
+    }
+
+    #[test]
+    fn frames_get_name_labels_after_all_elements() {
+        let _registry = registry_lock();
+        let elements = frame_scene("  My \n  frame ");
+        for dark in [false, true] {
+            let config = DisplayListConfig {
+                dark,
+                ..DisplayListConfig::default()
+            };
+            let list = uncached(&elements, &config);
+            assert_eq!(drawn_ids(&list), ["f", "r", "g", "f", "g"]);
+            let mut cache = DisplayListCache::new();
+            assert_eq!(cached(&elements, &config, &mut cache), list);
+            let item = &list.items[3];
+            assert_eq!(item.opacity, 0.5);
+            assert_eq!((item.transform.x, item.transform.y), (10.0, 20.0));
+            assert_eq!(item.transform.angle, 0.0);
+            assert_eq!(item.frame_clip, None);
+            let names = frame_names(&list);
+            let Primitive::FrameName {
+                text,
+                x,
+                y,
+                max_width,
+                font_family,
+                font_size,
+                line_height,
+                offset_y,
+                baseline,
+                color,
+            } = names[0].1
+            else {
+                unreachable!()
+            };
+            assert_eq!(text, "My frame");
+            assert_eq!((*x, *y, *max_width), (0.0, 0.0, 200.0));
+            assert!(font_family.starts_with("Assistant"), "{font_family}");
+            assert_eq!((*font_size, *line_height, *offset_y), (14.0, 17.5, 3.0));
+            // ascent 14 × 1.021 plus the half-leading (17.5 - 14 × 1.308) / 2
+            assert!((baseline - 13.888).abs() < 1e-9, "{baseline}");
+            assert_eq!(color, if dark { "#7a7a7a" } else { "#999999" });
+            assert!(
+                matches!(names[1].1, Primitive::FrameName { text, max_width, .. }
+                    if text == "Frame" && *max_width == 80.0)
+            );
+        }
+    }
+
+    #[test]
+    fn frame_names_follow_frame_rendering_and_the_viewport() {
+        let _registry = registry_lock();
+        let elements = frame_scene("A");
+        let off = |enabled, name| DisplayListConfig {
+            frame_rendering: FrameRendering {
+                enabled,
+                name,
+                ..FrameRendering::default()
+            },
+            ..DisplayListConfig::default()
+        };
+        for config in [
+            off(true, false),
+            off(false, true),
+            DisplayListConfig {
+                frame_names: false,
+                ..DisplayListConfig::default()
+            },
+        ] {
+            assert!(frame_names(&uncached(&elements, &config)).is_empty());
+        }
+        // a frame out of view has no label
+        let small = DisplayListConfig {
+            viewport: Some([0.0, 0.0, 300.0, 300.0]),
+            ..DisplayListConfig::default()
+        };
+        let list = uncached(&elements, &small);
+        assert_eq!(drawn_ids(&list), ["f", "r", "f"]);
+        let mut cache = DisplayListCache::new();
+        assert_eq!(cached(&elements, &small, &mut cache), list);
+    }
+
+    #[test]
+    fn a_long_frame_name_is_kept_whole() {
+        let _registry = registry_lock();
+        let long = "a very long frame name that is much wider than its frame ".repeat(5);
+        let list = uncached(&frame_scene(&long), &DisplayListConfig::default());
+        assert!(
+            matches!(frame_names(&list)[0].1, Primitive::FrameName { text, .. }
+                if *text == collapse_white_space(&long) && text.len() > 200)
+        );
     }
 }

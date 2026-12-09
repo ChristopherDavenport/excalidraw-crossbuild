@@ -55,6 +55,20 @@ class ExcalidrawCanvasRenderer(
         hinting = Paint.HINTING_OFF
     }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+    }
+
+    /**
+     * Canvas pixels per screen unit (CSS px, dp): `displayMetrics.density`
+     * for a view's canvas. [DrawPrimitive.FrameName] labels keep a constant
+     * size in screen units, whatever the zoom.
+     */
+    var screenDensity: Float = 1f
+
+    // Canvas pixels per scene unit of the view of the current draw call:
+    // what a frame name's screen units are drawn against.
+    private var viewScale = 1f
     private val path = Path()
     private val clipPath = Path()
     private val rectF = RectF()
@@ -65,21 +79,37 @@ class ExcalidrawCanvasRenderer(
      * Paints [list], drawing every primitive; [drawBackground] fills the
      * whole canvas clip with its background color first. For a list redrawn
      * frame after frame, [drawCached] is faster.
+     *
+     * [view] is the view transform already applied to [canvas] (scene to
+     * canvas pixels); frame-name labels take their size on screen from it.
+     * When null, the canvas's own matrix is used, which a hardware canvas
+     * may not report reliably.
      */
-    fun draw(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true) {
+    fun draw(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true, view: Matrix? = null) {
+        setViewScale(canvas, view)
         if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
-        for (item in list.items) drawItem(canvas, item)
+        for (item in list.items) drawItemWith(canvas, item, null)
     }
 
     /** Paints [item] as [draw] does. */
-    fun drawItem(canvas: Canvas, item: DisplayItem) = drawItem(canvas, item, null)
+    fun drawItem(canvas: Canvas, item: DisplayItem, view: Matrix? = null) {
+        setViewScale(canvas, view)
+        drawItemWith(canvas, item, null)
+    }
+
+    /** Sets [viewScale] from [view], or from [canvas]'s matrix without one. */
+    private fun setViewScale(canvas: Canvas, view: Matrix?) {
+        @Suppress("DEPRECATION")
+        val s = ItemBitmapCache.scaleOf(view ?: canvas.matrix, viewValues)
+        viewScale = if (s > 0f && s.isFinite()) s else 1f
+    }
 
     /**
      * Paints [item]: its frame clip, transform, clip-out and opacity layer
      * around its primitives, or around [picture] (the primitives recorded by
      * [record]) when given.
      */
-    private fun drawItem(canvas: Canvas, item: DisplayItem, picture: Picture?) {
+    private fun drawItemWith(canvas: Canvas, item: DisplayItem, picture: Picture?) {
         if (item.opacity <= 0.0) return
         val count = canvas.save()
         try {
@@ -109,6 +139,7 @@ class ExcalidrawCanvasRenderer(
                 is DrawPrimitive.Path -> drawPath(canvas, p)
                 is DrawPrimitive.Text -> drawText(canvas, p)
                 is DrawPrimitive.Image -> drawImage(canvas, p)
+                is DrawPrimitive.FrameName -> drawFrameName(canvas, p)
             }
         }
     }
@@ -155,12 +186,16 @@ class ExcalidrawCanvasRenderer(
      *   have none yet (still loading) or swap it; a picture would keep what
      *   it saw when recorded. Images are one bitmap draw each, so a picture
      *   would save little anyway.
+     * - **Frame names:** items with a [DrawPrimitive.FrameName] are never
+     *   recorded either: the label keeps its size on screen, so it depends
+     *   on the zoom, which a picture would freeze.
      * - **Bounds:** after each call the cache holds only the items of [list]:
      *   those that left it (deleted, changed, or culled from the viewport)
      *   are dropped. Draw one list per renderer; alternating lists would
      *   record each again. [clearCache] drops everything.
      */
-    fun drawCached(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true) {
+    fun drawCached(canvas: Canvas, list: DisplayList, drawBackground: Boolean = true, view: Matrix? = null) {
+        setViewScale(canvas, view)
         if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
         val next = spare
         for (item in list.items) {
@@ -168,13 +203,15 @@ class ExcalidrawCanvasRenderer(
             val known = cache[primitives]
             if (known == null) {
                 // first sight: draw directly, record next time
-                if (item.opacity > 0.0) next[primitives] = CacheEntry(primitives.none { it is DrawPrimitive.Image })
-                drawItem(canvas, item, null)
+                if (item.opacity > 0.0) next[primitives] = CacheEntry(
+                    primitives.none { it is DrawPrimitive.Image || it is DrawPrimitive.FrameName },
+                )
+                drawItemWith(canvas, item, null)
                 continue
             }
             next[primitives] = known
             if (known.cacheable && known.picture == null && item.opacity > 0.0) known.picture = record(primitives)
-            drawItem(canvas, item, known.picture)
+            drawItemWith(canvas, item, known.picture)
         }
         cache.clear()
         spare = cache
@@ -241,6 +278,9 @@ class ExcalidrawCanvasRenderer(
      *   by up to half a pixel. Other angles are drawn filtered.
      * - **Opacity** applies to the bitmap as a whole, as [draw]'s layer does.
      * - **Images:** items with an image are always drawn directly.
+     * - **Frame names:** items with a [DrawPrimitive.FrameName] are always
+     *   drawn directly: the label keeps its size on screen, and a bitmap
+     *   (drawn scaled while [zooming]) would scale it.
      * - **Memory:** bitmaps up to 512 px share 2048 px atlas pages; at most
      *   [maxBitmapPixels] in all. After each call only the items of [list]
      *   keep theirs. Draw one list per renderer.
@@ -257,6 +297,7 @@ class ExcalidrawCanvasRenderer(
     ) {
         if (drawBackground) canvas.drawColor(CssColor.parse(list.backgroundColor, 0xFFFFFFFF.toInt()))
         val scale = ItemBitmapCache.scaleOf(view, viewValues)
+        viewScale = if (scale > 0f && scale.isFinite()) scale else 1f
         val bitmaps = bitmapCache
         if (scale > 0f && scale.isFinite()) {
             // every new bitmap first, so that no page is written after a draw
@@ -267,7 +308,7 @@ class ExcalidrawCanvasRenderer(
         }
         for (item in list.items) {
             val e = if (scale > 0f && scale.isFinite()) bitmaps.usable(item, scale, zooming) else null
-            if (e == null) drawItem(canvas, item, null) else blit(canvas, item, e, view, scale, zooming)
+            if (e == null) drawItemWith(canvas, item, null) else blit(canvas, item, e, view, scale, zooming)
         }
         bitmaps.retain(list.items)
     }
@@ -359,6 +400,8 @@ class ExcalidrawCanvasRenderer(
                     boundsRect.set(p.x.toFloat(), p.y.toFloat(), (p.x + p.width).toFloat(), (p.y + p.height).toFloat())
                     add(boundsRect)
                 }
+                // never in a bitmap (ItemBitmapCache.cacheable)
+                is DrawPrimitive.FrameName -> continue
             }
         }
         if (!any || !(r.left + r.top + r.right + r.bottom).isFinite()) return null
@@ -453,6 +496,53 @@ class ExcalidrawCanvasRenderer(
             canvas.drawText(r.text, cursor, p.y.toFloat(), textPaint)
             if (!p.rtl) cursor += widths[i]
         }
+    }
+
+    /**
+     * A frame's name label, in screen units at the anchor: see
+     * [DrawPrimitive.FrameName] (crates/excalidraw-ffi/src/render.rs).
+     * Upstream draws it as a `<div>` over the canvas
+     * (`App.renderFrameNames`), so it isn't rotated and keeps its size
+     * whatever the zoom.
+     */
+    private fun drawFrameName(canvas: Canvas, p: DrawPrimitive.FrameName) {
+        // zoom: screen units per scene unit; the item has no scale of its own
+        val zoom = viewScale / screenDensity
+        if (!(zoom > 0f) || !zoom.isFinite()) return
+        val boxWidth = (p.maxWidth * zoom).toFloat()
+        val lineHeight = p.lineHeight.toFloat()
+        val top = (-p.offsetY - p.lineHeight).toFloat()
+        if (!(boxWidth > 0f) || !(lineHeight > 0f)) return
+        val count = canvas.save()
+        try {
+            canvas.translate(p.x.toFloat(), p.y.toFloat())
+            // local units to screen units
+            canvas.scale(1f / zoom, 1f / zoom)
+            canvas.clipRect(0f, top, boxWidth, top + lineHeight)
+            if (p.text.isEmpty()) return
+            labelPaint.color = CssColor.parse(p.color)
+            labelPaint.textSize = p.fontSize.toFloat()
+            val shown = fitFrameName(p.text, boxWidth) { labelWidth(it, p.fontFamily) }
+            var cursor = 0f
+            val y = top + p.baseline.toFloat()
+            for (run in fonts.runs(shown, p.fontFamily)) {
+                labelPaint.typeface = run.typeface
+                canvas.drawText(run.text, cursor, y, labelPaint)
+                cursor += advance(labelPaint, run.text)
+            }
+        } finally {
+            canvas.restoreToCount(count)
+        }
+    }
+
+    /** [text]'s advance in [labelPaint] at its current size, run by run. */
+    private fun labelWidth(text: String, fontFamily: String): Float {
+        var total = 0f
+        for (run in fonts.runs(text, fontFamily)) {
+            labelPaint.typeface = run.typeface
+            total += advance(labelPaint, run.text)
+        }
+        return total
     }
 
     private fun drawImage(canvas: Canvas, p: DrawPrimitive.Image) {
@@ -565,6 +655,11 @@ class ExcalidrawCanvasRenderer(
                     }
                     is DrawPrimitive.Image ->
                         b.set(p.x.toFloat(), p.y.toFloat(), (p.x + p.width).toFloat(), (p.y + p.height).toFloat())
+                    // the label box at zoom 1 (its height is in screen units)
+                    is DrawPrimitive.FrameName -> b.set(
+                        p.x.toFloat(), (p.y - p.offsetY - p.lineHeight).toFloat(),
+                        (p.x + p.maxWidth).toFloat(), (p.y - p.offsetY).toFloat(),
+                    )
                 }
                 if (first) into.set(b) else into.set(
                     minOf(into.left, b.left), minOf(into.top, b.top), maxOf(into.right, b.right), maxOf(into.bottom, b.bottom),

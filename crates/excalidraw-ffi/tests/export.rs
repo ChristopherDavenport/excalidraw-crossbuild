@@ -28,6 +28,7 @@ fn rectangle_doc() -> ExcalidrawDocument {
     doc.create_element(
         "rectangle".into(),
         r#"{"x": 100, "y": 50, "width": 200, "height": 100, "roughness": 0}"#.into(),
+        None,
     )
     .unwrap();
     doc

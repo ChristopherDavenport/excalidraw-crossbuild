@@ -80,6 +80,7 @@ fn background_is_its_own_undo_step_and_name_joins_the_next() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":10,"height":10}"#.into(),
+            None,
         )
         .unwrap();
     assert!(doc.undo());
@@ -134,6 +135,7 @@ fn files_add_read_and_save() {
     doc.create_element(
         "image".into(),
         format!(r#"{{"x":0,"y":0,"width":10,"height":10,"fileId":"{id}"}}"#),
+        None,
     )
     .unwrap();
     let file_keys: Vec<String> = saved(&doc)["files"]
@@ -146,4 +148,81 @@ fn files_add_read_and_save() {
     let reopened =
         ExcalidrawDocument::open(doc.to_json(false).into_bytes(), Some(Arc::new(Mono))).unwrap();
     assert_eq!(reopened.file_bytes(id).unwrap(), png);
+}
+
+/// The leading bytes of a PNG of the given size: enough for its header.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut b = vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13];
+    b.extend_from_slice(b"IHDR");
+    b.extend_from_slice(&width.to_be_bytes());
+    b.extend_from_slice(&height.to_be_bytes());
+    b.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    b
+}
+
+#[test]
+fn insert_images_sizes_centers_selects_and_is_one_undo_step() {
+    use excalidraw_ffi::ImageInsert;
+    let doc = new_doc();
+    doc.set_current_item(r##"{"currentItemBackgroundColor":"#ffc9c9"}"##.into())
+        .unwrap();
+    doc.set_zoom(2.0);
+    doc.set_viewport_size(1200.0, 800.0);
+    let bytes = png_header(1000, 500);
+    let ids = doc
+        .insert_images(
+            vec![ImageInsert {
+                mime_type: "image/png".into(),
+                bytes: bytes.clone(),
+                id: None,
+            }],
+            100.0,
+            50.0,
+        )
+        .unwrap();
+    assert_eq!(ids.len(), 1);
+    let el: Value = serde_json::from_str(&doc.element_json(ids[0].clone()).unwrap()).unwrap();
+    // at most half the viewport (400px) on screen: 200 scene units tall at
+    // zoom 2, keeping the aspect ratio, centered on the point
+    assert_eq!(el["type"], "image");
+    assert_eq!(
+        [&el["x"], &el["y"], &el["width"], &el["height"]],
+        [&json!(-100), &json!(-50), &json!(400), &json!(200)]
+    );
+    assert_eq!(el["backgroundColor"], "#ffc9c9");
+    let file_id = excalidraw_core::files::generate_id_from_file(&bytes);
+    assert_eq!(el["fileId"], file_id.as_str());
+    assert_eq!(doc.file_ids(), vec![file_id.clone()]);
+    assert_eq!(doc.file_bytes(file_id.clone()).unwrap(), bytes);
+    assert_eq!(doc.selection().element_ids, ids);
+
+    // one undo step removes the image (its file stays, as upstream)
+    assert!(doc.undo());
+    assert!(!doc.can_undo());
+    assert_eq!(saved(&doc)["elements"], json!([]));
+    assert!(doc.selection().element_ids.is_empty());
+    assert_eq!(doc.file_ids(), vec![file_id]);
+
+    // an undecodable file fails the call and changes nothing
+    let err = doc.insert_images(
+        vec![
+            ImageInsert {
+                mime_type: "image/png".into(),
+                bytes: png_header(10, 10),
+                id: None,
+            },
+            ImageInsert {
+                mime_type: "image/png".into(),
+                bytes: b"\x89PNG broken".to_vec(),
+                id: Some("bad".into()),
+            },
+        ],
+        0.0,
+        0.0,
+    );
+    assert!(err.is_err());
+    assert_eq!(doc.element_ids(), ids);
+    assert_eq!(saved(&doc)["elements"], json!([]));
+    assert_eq!(doc.file_ids().len(), 1);
+    assert!(!doc.can_undo());
 }

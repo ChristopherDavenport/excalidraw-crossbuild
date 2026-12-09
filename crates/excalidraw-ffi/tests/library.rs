@@ -25,6 +25,7 @@ fn rect(doc: &ExcalidrawDocument, x: f64, y: f64) -> String {
     doc.create_element(
         "rectangle".into(),
         format!(r#"{{"x":{x},"y":{y},"width":100,"height":50}}"#),
+        None,
     )
     .unwrap()
 }
@@ -123,6 +124,7 @@ fn refuses_images_and_an_empty_selection() {
         .create_element(
             "image".into(),
             r#"{"x":0,"y":0,"width":10,"height":10,"fileId":"f"}"#.into(),
+            None,
         )
         .unwrap();
     let a = rect(&doc, 0.0, 0.0);
@@ -184,6 +186,7 @@ fn inserting_keeps_bindings_within_an_item() {
         .create_element(
             "arrow".into(),
             r#"{"x":110,"y":25,"points":[[0,0],[100,0]],"width":100,"height":0}"#.into(),
+            None,
         )
         .unwrap();
     assert!(doc.bind_arrow(

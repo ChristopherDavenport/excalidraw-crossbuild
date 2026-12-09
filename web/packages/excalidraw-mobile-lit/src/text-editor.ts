@@ -2,14 +2,15 @@
  * The text editor of `<excalidraw-editor>`: a `<textarea>` over the canvas
  * where a text element (or a shape's label) is typed, as upstream's
  * `textWysiwyg` (packages/excalidraw/wysiwyg/textWysiwyg.tsx) and App.tsx's
- * `startTextEditing` / `handleCanvasDoubleClick` do it.
+ * `startTextEditing` do it. What a double click edits is decided by the
+ * core (`doubleTap`, upstream's `handleCanvasDoubleClick`).
  *
  * DEVIATION: upstream updates the element on every input (and grows a
  * container live while typing). Here the text is applied once, at commit,
  * because the document's `setText` commits an undo step per call; while
  * typing, only the textarea grows.
  */
-import type { ExcalidrawDocumentLike } from "excalidraw-mobile";
+import { UndoCapture, type ExcalidrawDocumentLike } from "excalidraw-mobile";
 
 /** upstream's `BOUND_TEXT_PADDING` (constants.ts). */
 export const BOUND_TEXT_PADDING = 5;
@@ -71,6 +72,8 @@ export interface TextEditorHost {
   /** Fires `change` on the editor. */
   changed(): void;
   refresh(): void;
+  /** Gives the editor the keyboard focus (upstream's `focusContainer`). */
+  focus(): void;
 }
 
 /** Element JSON fields the editor reads. */
@@ -125,9 +128,6 @@ interface Session {
   createOpts: Record<string, unknown>;
 }
 
-/** Containers a double click can type a label into (`isTextBindableContainer`, minus arrows). */
-const LABEL_CONTAINERS = new Set(["rectangle", "diamond", "ellipse"]);
-
 function parse(json: string | undefined): ElementJson | undefined {
   if (!json) return undefined;
   try {
@@ -172,54 +172,6 @@ export class TextEditorController {
   /** The textarea, while open. */
   get textarea(): HTMLTextAreaElement | undefined {
     return this.session?.textarea;
-  }
-
-  /**
-   * upstream's `handleCanvasDoubleClick` after its line-editor and group
-   * cases: edits the text at scene point (x, y), the label of the shape
-   * there (`getTextBindableContainerAtPosition`), or a new text there.
-   */
-  editAt(x: number, y: number): void {
-    const doc = this.host.doc;
-    if (!doc) return;
-    const hit = this.host.guard(() => doc.elementAt(x, y));
-    const el = parse(hit !== undefined ? this.host.guard(() => doc.elementJson(hit)) : undefined);
-    if (el?.type === "text") {
-      this.editText(el.id);
-      return;
-    }
-    const container =
-      el && LABEL_CONTAINERS.has(el.type) ? el : this.containerAt(doc, x, y);
-    if (container) {
-      this.editLabel(container.id);
-      return;
-    }
-    this.startNewText(x, y);
-  }
-
-  /**
-   * upstream's `getTextBindableContainerAtPosition`: the topmost shape whose
-   * (unrotated) bounds hold the point, so a click inside an unfilled shape
-   * finds it.
-   */
-  private containerAt(doc: ExcalidrawDocumentLike, x: number, y: number): ElementJson | undefined {
-    let all: ElementJson[] = [];
-    try {
-      const parsed = JSON.parse(this.host.guard(() => doc.elementsJson(false)) ?? "[]");
-      all = Array.isArray(parsed) ? parsed : (parsed?.elements ?? []);
-    } catch {
-      return undefined;
-    }
-    for (let i = all.length - 1; i >= 0; i--) {
-      const e = all[i];
-      if (e.isDeleted || !LABEL_CONTAINERS.has(e.type)) continue;
-      const x1 = Math.min(e.x, e.x + e.width);
-      const x2 = Math.max(e.x, e.x + e.width);
-      const y1 = Math.min(e.y, e.y + e.height);
-      const y2 = Math.max(e.y, e.y + e.height);
-      if (x > x1 && x < x2 && y > y1 && y < y2) return e;
-    }
-    return undefined;
   }
 
   /** Edits an existing text element (a label edits in its container). */
@@ -500,37 +452,48 @@ export class TextEditorController {
     textarea.removeEventListener("keydown", this.onKeyDown);
     const value = textarea.value;
     const before = this.host.guard(() => doc.elementsJson(true));
-    let selectId: string | undefined;
+    // As upstream's `onSubmit`, the selection is set before the edit that
+    // makes the undo step (`select` joins the next step), so the text and
+    // the selection undo together.
+    const select = (id: string | undefined): void => {
+      if (id !== undefined) this.host.guard(() => doc.select([id], false));
+    };
     if (s.textId !== undefined) {
       const textId = s.textId;
-      const deleted = this.host.guard(() => doc.setText(textId, value));
-      if (deleted === false) selectId = s.container?.id ?? textId;
+      // a label's container stays selected even when its text is emptied
+      select(s.container?.id ?? (value.trim() !== "" ? textId : undefined));
+      this.host.guard(() => doc.setText(textId, value));
     } else if (value.trim() !== "") {
       // (A new text left blank is never created, as upstream deletes it.)
       if (s.container) {
         const container = s.container;
+        // Created, then bound like the bind-text action: the creation and
+        // the selection join the binding's undo step, as upstream's one
+        // step for a new label.
         const id = this.host.guard(() =>
-          doc.createElement("text", JSON.stringify({ ...s.createOpts, text: value })),
+          doc.createElement(
+            "text",
+            JSON.stringify({ ...s.createOpts, text: value }),
+            UndoCapture.Eventually,
+          ),
         );
         if (id !== undefined) {
-          // DEVIATION: upstream creates the label already bound (one undo
-          // step); here it is created, then bound like the bind-text action.
+          select(container.id);
           this.host.guard(() => doc.bindText(container.id, id));
-          selectId = container.id;
         }
       } else {
-        const id = this.host.guard(() =>
-          doc.createElement("text", JSON.stringify({ ...s.createOpts, text: value })),
+        // (`createElement` selects the new text.)
+        this.host.guard(() =>
+          doc.createElement("text", JSON.stringify({ ...s.createOpts, text: value }), undefined),
         );
-        if (id !== undefined) selectId = id;
       }
     }
-    if (selectId !== undefined) {
-      const id = selectId;
-      this.host.guard(() => doc.select([id], false));
-    }
     this.host.setHidden(new Set());
+    // The textarea had the focus: give it back to the editor, so its keys
+    // (undo, delete) work at once, as upstream's `focusContainer`.
+    const hadFocus = textarea.matches(":focus");
     textarea.remove();
+    if (hadFocus) this.host.focus();
     if (doc === this.host.doc && this.host.guard(() => doc.elementsJson(true)) !== before) {
       this.host.changed();
     }

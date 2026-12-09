@@ -240,6 +240,42 @@ pub enum DrawPrimitive {
         /// Round the destination rectangle's corners by this radius.
         corner_radius: f64,
     },
+    /// A frame's name label (upstream draws it over the canvas as a DOM
+    /// element). It keeps a constant size on screen: only the anchor `(x,
+    /// y)` (the frame's top-left corner) and `max_width` (the frame's
+    /// width) are local units; `font_size`, `line_height`, `offset_y` and
+    /// `baseline` are screen units (CSS px, Android dp).
+    ///
+    /// To draw it, with `zoom` the view's screen units per scene unit: map
+    /// the anchor through the item's transform and the view, then work in
+    /// screen units from there. The label box spans `[0, max_width × zoom]`
+    /// across and `[-offset_y - line_height, -offset_y]` down from the
+    /// anchor; clip to it. Draw `text` left-aligned with its baseline at
+    /// `-offset_y - line_height + baseline`, in `font_family` at
+    /// `font_size`, in `color`. If it is wider than the box, draw the
+    /// longest prefix (whole graphemes) that fits with "…" appended, or
+    /// only "…" (clipped) when none does. The item's `element_id` is the
+    /// frame's id: it follows the frame's own item in the list.
+    FrameName {
+        /// The frame's title, white space collapsed. May be empty.
+        text: String,
+        x: f64,
+        y: f64,
+        /// Local units.
+        max_width: f64,
+        /// CSS `font-family` list.
+        font_family: String,
+        /// Screen units.
+        font_size: f64,
+        /// The label box's height, screen units.
+        line_height: f64,
+        /// Screen units between the box's bottom edge and the anchor.
+        offset_y: f64,
+        /// Screen units from the box's top edge to the alphabetic baseline.
+        baseline: f64,
+        /// CSS color (not dark-mode filtered).
+        color: String,
+    },
 }
 
 /// Core items share their primitives with the display-list cache, so they
@@ -315,6 +351,29 @@ impl From<core::Primitive> for DrawPrimitive {
                 scale_x,
                 scale_y,
                 corner_radius,
+            },
+            core::Primitive::FrameName {
+                text,
+                x,
+                y,
+                max_width,
+                font_family,
+                font_size,
+                line_height,
+                offset_y,
+                baseline,
+                color,
+            } => DrawPrimitive::FrameName {
+                text,
+                x,
+                y,
+                max_width,
+                font_family,
+                font_size,
+                line_height,
+                offset_y,
+                baseline,
+                color,
             },
         }
     }

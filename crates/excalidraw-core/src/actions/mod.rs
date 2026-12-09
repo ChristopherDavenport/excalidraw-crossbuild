@@ -5,7 +5,9 @@
 //! |---|---|
 //! | [`new_element`] | `packages/element/src/newElement.ts` (element constructors) |
 //! | [`insert`] | `Scene.insertElementsAtIndex` (`element/src/Scene.ts`), `App.insertNewElements`, paste (`App.addElementsFromPasteOrLibrary`, `AppDuplicate.duplicateAtSceneCoords`) |
+//! | [`insert_images`] | inserting image files: `App.insertImages`, `initializeImage`, `newImagePlaceholder`, `getImageNaturalDimensions` (`excalidraw/components/App.tsx`) |
 //! | [`selection`] | `packages/element/src/selection.ts` (`getSelectedElements`, `getElementsWithinSelection`, ...), `selectGroupsForSelectedElements` (`excalidraw/components/App.selection.ts`) |
+//! | [`app_text`] | what a text edit is about: the queries of `AppText` and the target resolution of `startTextEditing` (`excalidraw/components/App.text.ts`) |
 //! | [`app_selection`] | the rest of `excalidraw/components/App.selection.ts` (`getSelectionStateForElements` and friends, `AppSelection`) |
 //! | [`selection_tool`] | the selection tool's selection: `AppSelectionTool` (`excalidraw/components/App.selectionTool.ts`) and the parts of `App.tsx` it relies on, `actionSelectAll` |
 //! | [`drawing_tool`] | drawing with the editor's tools: `handleCanvasPointerDown` and the pointer move and up handlers of `App.tsx` for the shape, frame, sticky-note, freedraw, line and arrow tools, `dragNewElement` (`element/src/dragElements.ts`), the drawing parts of `LinearElementEditor`, `actionFinalize` |
@@ -35,6 +37,7 @@
 //! the action computes one cheaply, the next selection.
 
 pub mod app_selection;
+pub mod app_text;
 pub mod delete;
 pub mod drawing_tool;
 pub mod duplicate;
@@ -43,6 +46,7 @@ pub mod group;
 pub mod groups;
 pub mod history;
 pub mod insert;
+pub mod insert_images;
 pub mod line_editor;
 pub mod new_element;
 pub mod selection;

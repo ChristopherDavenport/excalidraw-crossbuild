@@ -25,6 +25,12 @@
  * Bitmap cache: an interactive view also passes an `ItemBitmapCache`
  * (`DrawOptions.bitmaps`), which keeps a bitmap per item at the current
  * zoom, as upstream's static canvas does; see the class.
+ *
+ * Frame names (`DrawPrimitive.FrameName`, upstream's `renderFrameNames`
+ * `<div>`s) keep a constant size in CSS px whatever the zoom: pass
+ * `DrawOptions.pixelRatio` when the context's transform includes the
+ * device pixel ratio. Their items are always drawn directly, never from a
+ * bitmap.
  */
 import {
   bundledFonts,
@@ -63,10 +69,26 @@ export interface DrawOptions {
    * waits 300 ms after the last zoom step) and redraw.
    */
   zooming?: boolean;
+  /**
+   * Canvas pixels per CSS px already in the context's transform (the
+   * device pixel ratio a view scaled its canvas by; default 1). Frame-name
+   * labels are sized in CSS px, so they need the zoom without it.
+   */
+  pixelRatio?: number;
 }
 
 /** Paints `list`. */
 export function drawDisplayList(ctx: Ctx, list: DisplayList, options: DrawOptions = {}): void {
+  const ratio = labelPixelRatio;
+  labelPixelRatio = validRatio(options.pixelRatio);
+  try {
+    drawList(ctx, list, options);
+  } finally {
+    labelPixelRatio = ratio;
+  }
+}
+
+function drawList(ctx: Ctx, list: DisplayList, options: DrawOptions): void {
   if (options.background ?? true) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -96,9 +118,14 @@ export function drawDisplayList(ctx: Ctx, list: DisplayList, options: DrawOption
   bitmaps.retain(list.items);
 }
 
-/** Paints one item. */
-export function drawItem(ctx: Ctx, item: DisplayItem, images?: ImageSource): void {
+/**
+ * Paints one item. `pixelRatio` is `DrawOptions.pixelRatio`; when left
+ * out, `drawDisplayList`'s (or 1).
+ */
+export function drawItem(ctx: Ctx, item: DisplayItem, images?: ImageSource, pixelRatio?: number): void {
   if (item.opacity <= 0) return;
+  const ratio = labelPixelRatio;
+  if (pixelRatio !== undefined) labelPixelRatio = validRatio(pixelRatio);
   ctx.save();
   try {
     enterItem(ctx, item);
@@ -107,7 +134,15 @@ export function drawItem(ctx: Ctx, item: DisplayItem, images?: ImageSource): voi
     drawPrimitives(ctx, item, Math.min(1, item.opacity), images);
   } finally {
     ctx.restore();
+    labelPixelRatio = ratio;
   }
+}
+
+/** Canvas pixels per CSS px for frame-name labels, during a draw call. */
+let labelPixelRatio = 1;
+
+function validRatio(r: number | undefined): number {
+  return r !== undefined && r > 0 && Number.isFinite(r) ? r : 1;
 }
 
 /** Clips to the item's frame, applies its transform and cuts out `clipOut`. */
@@ -238,7 +273,9 @@ interface BitmapEntry {
  * - unrotated (or right-angle) items are drawn on whole device pixels, and
  *   at their own resolution with smoothing off, as upstream's
  *   `canSnapElement`, except while zooming;
- * - items with images are always drawn directly (their pixels load later);
+ * - items with images are always drawn directly (their pixels load later),
+ *   and so are frame names, which keep their size on screen whatever the
+ *   zoom (a bitmap drawn scaled while `zooming` would scale them);
  * - the cache keeps only the items of the last list drawn, and at most
  *   `maxTotalPixels` of bitmaps; beyond it, items are drawn directly.
  *
@@ -585,11 +622,16 @@ function emptyEntry(scale: number): BitmapEntry {
   };
 }
 
-/** Whether an item may be drawn from a bitmap: no images, finite placement. */
+/**
+ * Whether an item may be drawn from a bitmap: no images, no frame names
+ * (constant screen size), finite placement.
+ */
 function cacheable(item: DisplayItem): boolean {
   const t = item.transform;
   if (!Number.isFinite(t.x + t.y + t.angle + t.cx + t.cy)) return false;
-  for (const p of item.primitives) if (p.tag === DrawPrimitive_Tags.Image) return false;
+  for (const p of item.primitives) {
+    if (p.tag === DrawPrimitive_Tags.Image || p.tag === DrawPrimitive_Tags.FrameName) return false;
+  }
   return true;
 }
 
@@ -676,6 +718,8 @@ function localBounds(
         add(p.inner.x, p.inner.y);
         add(p.inner.x + p.inner.width, p.inner.y + p.inner.height);
         break;
+      case DrawPrimitive_Tags.FrameName:
+        break; // never in a bitmap (`cacheable`)
     }
   }
   if (!(minX <= maxX && minY <= maxY)) return undefined;
@@ -691,7 +735,7 @@ interface CachedPaths {
 
 /**
  * Per item, the paths of its primitives by index (`undefined` until a path
- * primitive is first drawn; never set for text and images).
+ * primitive is first drawn; never set for text, images and frame names).
  */
 const pathCache = new WeakMap<DisplayItem, Array<CachedPaths | undefined>>();
 
@@ -790,7 +834,81 @@ function drawPrimitive(
       ctx.restore();
       return;
     }
+    case DrawPrimitive_Tags.FrameName:
+      drawFrameName(ctx, p.inner, alpha);
+      return;
   }
+}
+
+type FrameNameInner = Extract<DrawPrimitive, { tag: DrawPrimitive_Tags.FrameName }>["inner"];
+
+/**
+ * A frame's name label: upstream's `<div>` over the canvas
+ * (`App.renderFrameNames`), so it isn't scaled by the zoom. See
+ * `DrawPrimitive::FrameName` in crates/excalidraw-ffi/src/render.rs: the
+ * anchor goes through the item's transform and the view; from there on
+ * units are CSS px.
+ */
+function drawFrameName(ctx: Ctx, f: FrameNameInner, alpha: number): void {
+  // canvas pixels per local unit; the item has no scale of its own
+  const m = ctx.getTransform();
+  const zoom = Math.hypot(m.a, m.b) / labelPixelRatio;
+  if (!(zoom > 0) || !Number.isFinite(zoom)) return;
+  const boxWidth = f.maxWidth * zoom;
+  const top = -f.offsetY - f.lineHeight;
+  if (!(boxWidth > 0) || !(f.lineHeight > 0) || !f.text) return;
+  ctx.save();
+  try {
+    // CSS px, unrotated, at the anchor
+    const r = labelPixelRatio;
+    ctx.setTransform(r, 0, 0, r, m.a * f.x + m.c * f.y + m.e, m.b * f.x + m.d * f.y + m.f);
+    ctx.beginPath();
+    ctx.rect(0, top, boxWidth, f.lineHeight);
+    ctx.clip();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "#000000";
+    ctx.fillStyle = f.color;
+    ctx.font = `${f.fontSize}px ${f.fontFamily}`;
+    ctx.direction = "ltr";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(fitFrameName(ctx, f.text, boxWidth), 0, top + f.baseline);
+  } finally {
+    ctx.restore();
+  }
+}
+
+const ELLIPSIS = "\u2026";
+
+let graphemeSegmenter: Intl.Segmenter | null | undefined;
+
+/** `text`'s graphemes (code points where `Intl.Segmenter` is missing). */
+function graphemes(text: string): string[] {
+  if (graphemeSegmenter === undefined) {
+    graphemeSegmenter =
+      typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  }
+  if (!graphemeSegmenter) return Array.from(text);
+  return Array.from(graphemeSegmenter.segment(text), (s) => s.segment);
+}
+
+/**
+ * `text-overflow: ellipsis` in `width` CSS px with the context's font:
+ * `text` when it fits, else the longest prefix of whole graphemes that fits
+ * with "…" appended, else "…" alone (the caller clips it).
+ */
+function fitFrameName(ctx: Ctx, text: string, width: number): string {
+  if (ctx.measureText(text).width <= width) return text;
+  const parts = graphemes(text);
+  // widths grow with the prefix: binary search for the longest that fits
+  let lo = 0;
+  let hi = parts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(parts.slice(0, mid).join("") + ELLIPSIS).width <= width) lo = mid;
+    else hi = mid - 1;
+  }
+  return parts.slice(0, lo).join("") + ELLIPSIS;
 }
 
 /** The frame's rounded rectangle, rotated about its center (scene coordinates). */

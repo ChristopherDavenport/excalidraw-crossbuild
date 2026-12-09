@@ -308,11 +308,14 @@ internal class ItemBitmapCache(
         /** Transparent pixels between bitmaps on a page, so filtering doesn't bleed. */
         const val GUTTER = 2
 
-        /** Items with images are drawn directly (their bitmaps load later). */
+        /**
+         * Items with images are drawn directly (their bitmaps load later), and
+         * so are frame names (constant size on screen: a bitmap would scale them).
+         */
         fun cacheable(item: DisplayItem): Boolean {
             val t = item.transform
             if (item.opacity <= 0.0 || !(t.x + t.y + t.angle + t.cx + t.cy).isFinite()) return false
-            return item.primitives.none { it is DrawPrimitive.Image }
+            return item.primitives.none { it is DrawPrimitive.Image || it is DrawPrimitive.FrameName }
         }
 
         /** Upstream's `isRightAngleRads`: |sin 2θ| < PRECISION (1e-4). */

@@ -42,7 +42,10 @@ pub struct DisplayListDelta {
     /// The key of every item of the list, in paint order. A key is the
     /// item's element id, except for an embeddable's or iframe's
     /// placeholder label, whose element id is new on every build: its key is
-    /// `<embeddable id>#label`. (A key already taken earlier in the list,
+    /// `<embeddable id>#label`, and for a frame's name label (a
+    /// [`DrawPrimitive::FrameName`](crate::render::DrawPrimitive) item, whose
+    /// element id is the frame's): its key is `<frame id>#name`. (A key
+    /// already taken earlier in the list,
     /// which only odd element ids can cause, gets `#` appended until it is
     /// unique.)
     pub order: Vec<String>,
@@ -120,7 +123,11 @@ impl DisplayListSession {
                     if iframe_likes.contains(&item.element_id) {
                         label_of = Some(item.element_id.clone());
                     }
-                    item.element_id.clone()
+                    if is_frame_name(&item) {
+                        item.element_id.clone() + "#name"
+                    } else {
+                        item.element_id.clone()
+                    }
                 }
             };
             while now.contains_key(&key) {
@@ -157,6 +164,15 @@ impl DisplayListSession {
     pub fn dark(&self) -> bool {
         self.dark
     }
+}
+
+/// Whether `item` is a frame's name label, which shares the frame's element
+/// id.
+fn is_frame_name(item: &core::DisplayItem) -> bool {
+    matches!(
+        item.primitives.first(),
+        Some(core::Primitive::FrameName { .. })
+    )
 }
 
 /// Whether the consumer's copy of `old` is `new`. Unchanged elements from the
@@ -343,5 +359,52 @@ mod tests {
             without_label_ids(client.apply(&moved), &labels),
             without_label_ids(doc.display_list(false, None), &labels)
         );
+    }
+
+    fn frame_name_of(list: &DisplayList, key_index: usize) -> &str {
+        match &list.items[key_index].primitives[..] {
+            [crate::render::DrawPrimitive::FrameName { text, .. }] => text,
+            other => panic!("not a frame name: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_frame_name_is_keyed_apart_from_its_frame() {
+        let doc = open(json!([
+            {"id": "fr", "type": "frame", "x": 0, "y": 0, "width": 200, "height": 100,
+             "name": "One"},
+            rect("fr#name", 300.0)
+        ]));
+        let session = Arc::clone(&doc).display_list_session(false);
+        let mut client = Client::default();
+
+        let first = session.update(None);
+        assert_eq!(
+            first.order,
+            ["fr", "fr#name", "fr#name#"],
+            "names come after all elements; a taken key gets `#`"
+        );
+        let applied = client.apply(&first);
+        assert_eq!(applied, doc.display_list(false, None));
+        assert_eq!(frame_name_of(&applied, 2), "One");
+        assert!(session.update(None).changed.is_empty());
+
+        // renaming changes the label only
+        doc.update_element("fr".into(), json!({"name": "Two"}).to_string(), None)
+            .unwrap();
+        let renamed = session.update(None);
+        assert_eq!(renamed.order, first.order);
+        assert!(keys(&renamed).contains(&"fr#name#"));
+        let applied = client.apply(&renamed);
+        assert_eq!(applied, doc.display_list(false, None));
+        assert_eq!(frame_name_of(&applied, 2), "Two");
+
+        // moving or resizing the frame moves or cuts its label
+        doc.update_element("fr".into(), json!({"x": 10, "width": 50}).to_string(), None)
+            .unwrap();
+        let moved = session.update(None);
+        assert!(keys(&moved).contains(&"fr"));
+        assert!(keys(&moved).contains(&"fr#name#"));
+        assert_eq!(client.apply(&moved), doc.display_list(false, None));
     }
 }

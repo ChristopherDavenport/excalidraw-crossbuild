@@ -959,4 +959,88 @@ final class ApiScenarios: XCTestCase {
         let reopened = try ExcalidrawDocument.open(bytes: Data(doc.toJson(includeDeleted: false).utf8), measurer: Mono())
         XCTAssertEqual(png, reopened.fileBytes(id: id))
     }
+
+    func testANewFrameAdoptsTheElementsInsideIt() throws {
+        let doc = ExcalidrawDocument.newEmpty(measurer: Mono())
+        let inside = try doc.createElement(elementType: "rectangle", optsJson: #"{"x":50,"y":50,"width":50,"height":50}"#)
+        let across = try doc.createElement(elementType: "rectangle", optsJson: #"{"x":375,"y":50,"width":50,"height":50}"#)
+        let frame = try doc.createElement(elementType: "frame", optsJson: #"{"x":0,"y":0,"width":400,"height":300}"#)
+        XCTAssertEqual(canon(frame), canon(try el(doc, inside)["frameId"]))
+        XCTAssertTrue(try el(doc, across)["frameId"] is NSNull)
+        XCTAssertEqual([frame], doc.selection().elementIds)
+        // one undo step: the frame goes and the rectangle leaves it
+        XCTAssertTrue(doc.undo())
+        XCTAssertTrue(try el(doc, inside)["frameId"] is NSNull)
+        XCTAssertEqual(true, try el(doc, frame)["isDeleted"] as? Bool)
+    }
+
+    func testCreatingThenTypingTextIsOneUndoStep() throws {
+        let doc = ExcalidrawDocument.newEmpty(measurer: Mono())
+        let rect = try doc.createElement(elementType: "rectangle", optsJson: #"{"x":0,"y":0,"width":200,"height":100}"#)
+        let label = try doc.createElement(elementType: "text", optsJson: #"{"x":0,"y":0,"text":"label"}"#, capture: .eventually)
+        XCTAssertTrue(doc.bindText(containerId: rect, textId: label))
+        XCTAssertEqual(rect, try el(doc, label)["containerId"] as? String)
+        XCTAssertTrue(doc.undo())
+        XCTAssertEqual(true, try el(doc, label)["isDeleted"] as? Bool)
+        XCTAssertEqual(false, try el(doc, rect)["isDeleted"] as? Bool)
+    }
+
+    func testDoubleTapSaysWhatToEdit() throws {
+        let doc = ExcalidrawDocument.newEmpty(measurer: Mono())
+        let none = PointerModifiers(shift: false, ctrlOrCmd: false, alt: false)
+        let filled = try doc.createElement(
+            elementType: "rectangle",
+            optsJson: ##"{"x":0,"y":0,"width":200,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}"##
+        )
+        // empty canvas: a new text at the point, moved up half a line (a
+        // lone selected shape would be the target wherever the tap lands)
+        _ = doc.select(ids: [], deep: false)
+        var target = try XCTUnwrap(doc.doubleTap(x: 500, y: 500, modifiers: none).editText)
+        XCTAssertNil(target.textId)
+        XCTAssertNil(target.containerId)
+        XCTAssertEqual(500, target.x)
+        XCTAssertLessThan(target.y, 500)
+        // a filled shape: a new label at its centre
+        _ = doc.select(ids: [], deep: false)
+        target = try XCTUnwrap(doc.doubleTap(x: 20, y: 20, modifiers: none).editText)
+        XCTAssertNil(target.textId)
+        XCTAssertEqual(filled, target.containerId)
+        XCTAssertEqual([100, 50], [target.x, target.y])
+        // its label, once it has one
+        let label = try doc.createElement(elementType: "text", optsJson: #"{"x":0,"y":0,"text":"hi"}"#)
+        XCTAssertTrue(doc.bindText(containerId: filled, textId: label))
+        _ = doc.select(ids: [], deep: false)
+        XCTAssertEqual(label, doc.doubleTap(x: 20, y: 20, modifiers: none).editText?.textId)
+        // Alt does nothing; nothing was created by any of these taps
+        let alt = PointerModifiers(shift: false, ctrlOrCmd: false, alt: true)
+        XCTAssertEqual(
+            DoubleTapOutcome(enteredGroup: nil, editText: nil, embeddable: nil),
+            doc.doubleTap(x: 20, y: 20, modifiers: alt)
+        )
+        XCTAssertEqual(2, try jsonArray(doc.elementsJson(includeDeleted: false)).count)
+    }
+
+    func testInsertImagesSizesCentersAndSelects() throws {
+        let doc = ExcalidrawDocument.newEmpty(measurer: Mono())
+        doc.setZoom(zoom: 2)
+        doc.setViewportSize(width: 1200, height: 800)
+        // a PNG header: 1000 x 500
+        let png = Data([
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+            0, 0, 3, 232, 0, 0, 1, 244, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ] as [UInt8])
+        let ids = try doc.insertImages(images: [ImageInsert(mimeType: "image/png", bytes: png)], x: 100, y: 50)
+        XCTAssertEqual(1, ids.count)
+        let image = try el(doc, ids[0])
+        // at most half the viewport (400px) on screen: 200 tall at zoom 2
+        XCTAssertEqual([-100, -50, 400, 200], ["x", "y", "width", "height"].map { image[$0] as? Double })
+        XCTAssertEqual([try XCTUnwrap(image["fileId"] as? String)], doc.fileIds())
+        XCTAssertEqual(ids, doc.selection().elementIds)
+        XCTAssertTrue(doc.undo())
+        XCTAssertFalse(doc.canUndo())
+        // a file that can't be read fails the call and changes nothing
+        let before = doc.elementsJson(includeDeleted: true)
+        XCTAssertThrowsError(try doc.insertImages(images: [ImageInsert(mimeType: "image/png", bytes: Data([1, 2, 3]))], x: 0, y: 0))
+        XCTAssertEqual(before, doc.elementsJson(includeDeleted: true))
+    }
 }

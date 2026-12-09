@@ -184,7 +184,8 @@ fn el(doc: &ExcalidrawDocument, id: &str) -> Value {
 }
 
 fn create(doc: &ExcalidrawDocument, kind: &str, opts: Value) -> String {
-    doc.create_element(kind.into(), opts.to_string()).unwrap()
+    doc.create_element(kind.into(), opts.to_string(), None)
+        .unwrap()
 }
 
 fn shape(doc: &ExcalidrawDocument, kind: &str, x: f64, y: f64, fill: &str) -> String {

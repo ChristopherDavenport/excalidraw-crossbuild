@@ -27,11 +27,13 @@ import kotlin.concurrent.thread
 import uniffi.excalidraw_ffi.ArrowBindMode
 import uniffi.excalidraw_ffi.ArrowEnd
 import uniffi.excalidraw_ffi.Bounds
+import uniffi.excalidraw_ffi.DoubleTapOutcome
 import uniffi.excalidraw_ffi.DrawPrimitive
 import uniffi.excalidraw_ffi.ExcalidrawDocument
 import uniffi.excalidraw_ffi.ExcalidrawException
 import uniffi.excalidraw_ffi.GridSettings
 import uniffi.excalidraw_ffi.HistoryListener
+import uniffi.excalidraw_ffi.ImageInsert
 import uniffi.excalidraw_ffi.PathCommand
 import uniffi.excalidraw_ffi.PointerAction
 import uniffi.excalidraw_ffi.PointerKind
@@ -883,5 +885,97 @@ abstract class ApiScenarios {
         assertEquals(setOf(id), files.keys)
         val reopened = ExcalidrawDocument.open(doc.toJson(false).toByteArray(), Mono())
         assertTrue(png.contentEquals(reopened.fileBytes(id)))
+    }
+
+    @Test
+    fun aNewFrameAdoptsTheElementsInsideIt() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val inside = doc.createElement("rectangle", """{"x":50,"y":50,"width":50,"height":50}""")
+        val across = doc.createElement("rectangle", """{"x":375,"y":50,"width":50,"height":50}""")
+        val frame = doc.createElement("frame", """{"x":0,"y":0,"width":400,"height":300}""")
+        assertEquals(JsonPrimitive(frame), el(doc, inside)["frameId"])
+        assertEquals(JsonNull, el(doc, across)["frameId"])
+        assertEquals(listOf(frame), doc.selection().elementIds)
+        // one undo step: the frame goes and the rectangle leaves it
+        assertTrue(doc.undo())
+        assertEquals(JsonNull, el(doc, inside)["frameId"])
+        assertEquals(JsonPrimitive(true), el(doc, frame)["isDeleted"])
+    }
+
+    @Test
+    fun creatingThenTypingTextIsOneUndoStep() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val rect = doc.createElement("rectangle", """{"x":0,"y":0,"width":200,"height":100}""")
+        val label = doc.createElement("text", """{"x":0,"y":0,"text":"label"}""", UndoCapture.EVENTUALLY)
+        assertTrue(doc.bindText(rect, label))
+        assertEquals(JsonPrimitive(rect), el(doc, label)["containerId"])
+        assertTrue(doc.undo())
+        assertEquals(JsonPrimitive(true), el(doc, label)["isDeleted"])
+        assertEquals(JsonPrimitive(false), el(doc, rect)["isDeleted"])
+    }
+
+    @Test
+    fun doubleTapSaysWhatToEdit() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val none = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
+        val filled = doc.createElement(
+            "rectangle",
+            """{"x":0,"y":0,"width":200,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}""",
+        )
+        // empty canvas: a new text at the point, moved up half a line (a
+        // lone selected shape would be the target wherever the tap lands)
+        doc.select(listOf(), deep = false)
+        var target = doc.doubleTap(500.0, 500.0, none).editText!!
+        assertEquals(listOf(null, null), listOf(target.textId, target.containerId))
+        assertEquals(500.0, target.x, 0.0)
+        assertTrue(target.y < 500.0)
+        // a filled shape: a new label at its centre
+        doc.select(listOf(), deep = false)
+        target = doc.doubleTap(20.0, 20.0, none).editText!!
+        assertEquals(listOf(null, filled), listOf(target.textId, target.containerId))
+        assertEquals(listOf(100.0, 50.0), listOf(target.x, target.y))
+        // its label, once it has one
+        val label = doc.createElement("text", """{"x":0,"y":0,"text":"hi"}""")
+        assertTrue(doc.bindText(filled, label))
+        doc.select(listOf(), deep = false)
+        assertEquals(label, doc.doubleTap(20.0, 20.0, none).editText?.textId)
+        // Alt does nothing; nothing was created by any of these taps
+        assertEquals(
+            DoubleTapOutcome(enteredGroup = null, editText = null, embeddable = null),
+            doc.doubleTap(20.0, 20.0, none.copy(alt = true)),
+        )
+        assertEquals(2, json(doc.elementsJson(false)).jsonArray.size)
+    }
+
+    @Test
+    fun insertImagesSizesCentersAndSelects() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        doc.setZoom(2.0)
+        doc.setViewportSize(1200.0, 800.0)
+        // a PNG header: 1000 x 500
+        val png = intArrayOf(
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+            0, 0, 3, 232, 0, 0, 1, 244, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ).map { it.toByte() }.toByteArray()
+        val ids = doc.insertImages(listOf(ImageInsert("image/png", png)), 100.0, 50.0)
+        assertEquals(1, ids.size)
+        val image = el(doc, ids[0])
+        // at most half the viewport (400px) on screen: 200 tall at zoom 2
+        assertEquals(
+            listOf(-100.0, -50.0, 400.0, 200.0),
+            listOf("x", "y", "width", "height").map { image.num(it) },
+        )
+        assertEquals(listOf(image.getValue("fileId").jsonPrimitive.content), doc.fileIds())
+        assertEquals(ids, doc.selection().elementIds)
+        assertTrue(doc.undo())
+        assertFalse(doc.canUndo())
+        // a file that can't be read fails the call and changes nothing
+        val before = doc.elementsJson(true)
+        try {
+            doc.insertImages(listOf(ImageInsert("image/png", byteArrayOf(1, 2, 3))), 0.0, 0.0)
+            fail("an unreadable image was inserted")
+        } catch (e: ExcalidrawException) {
+        }
+        assertEquals(before, doc.elementsJson(true))
     }
 }

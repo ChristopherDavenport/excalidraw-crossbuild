@@ -78,11 +78,10 @@ Input:
   shows what a press would do (resize cursors turned with the element,
   `grab` on the rotation handle, `move` over an element, a crosshair with a
   drawing tool).
-- Double click (or a touch double tap) with the selection tool, in
-  upstream's `handleCanvasDoubleClick` order: the core's `doubleTap` first
-  (line editor, entering a group); then a text under the point is edited, a
-  rectangle, diamond or ellipse gets its label edited (or a new one), and
-  anywhere else a new text starts.
+- Double click (or a touch double tap) with the selection tool: the core's
+  `doubleTap` (upstream's `handleCanvasDoubleClick`) opens a line editor or
+  enters a group, or says which text to edit (`editText`): an existing text
+  or label, a new label for a shape, or a new text at a point.
 - Wheel: pan. Ctrl/Cmd+wheel: zoom about the pointer.
 - Keys (the editor must have focus; it takes focus on pointer down):
   Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Delete/Backspace delete.
@@ -107,13 +106,14 @@ the element under it is not drawn while it is open. Escape, Ctrl/Cmd+Enter,
 a click elsewhere or losing focus end it:
 - an edited text gets `setText` (one undo step; emptied, it is deleted);
 - a new text is created only if something was typed, with the current item
-  style; a new label is created, then bound (`bindText`);
-- the text (a label's container) is selected and `change` fires.
+  style; a new label is created (`UndoCapture.Eventually`), then bound
+  (`bindText`), one undo step;
+- the text (a label's container) is selected, in the same undo step, the
+  editor gets the focus back, and `change` fires.
 
 Differences from upstream (`DEVIATION:` in the source):
 - the text is applied when editing ends, not on every keystroke, so a
   container doesn't grow while typing (each `setText` is an undo step);
-- a new label is two undo steps (create, bind) where upstream has one;
 - a label's vertical position in an ellipse or diamond is approximate.
 
 ## Drawing

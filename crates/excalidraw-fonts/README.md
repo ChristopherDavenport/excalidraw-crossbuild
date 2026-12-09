@@ -178,11 +178,30 @@ Every font is OFL-1.1 except Comic Shanns (MIT).
 
 The files are upstream's (Liberation Sans: the release's), unchanged except
 for the WOFF2-to-TrueType decoding at build time; several are subsets
-upstream (or Google Fonts) made. Whether decoding or subsetting makes an OFL
-"Modified Version", which may not keep a Reserved Font Name (Lilita One,
-Cascadia Code, Source), has not been checked against the OFL FAQ: check it
-before shipping. Liberation Sans is shipped byte-for-byte as released, so
-its Reserved Font Names (Liberation; Arimo, Tinos, Cousine) are not an issue.
+upstream (or Google Fonts) made.
+
+### Reserved Font Names (checked 2026-12-09)
+
+Under OFL-1.1 a "Modified Version" includes one made "by changing formats",
+and condition 3 says no Modified Version may use a Reserved Font Name "as
+presented to the users" without the holder's written permission. The OFL FAQ
+(1.1-update8) adds that subsetting a font is modification (2.6), and that a
+format change is, except a WOFF/WOFF2 wrapping of unchanged data (2.2, 2.2.1).
+
+| Font | Reserved name | Our file | Status |
+|---|---|---|---|
+| Lilita One | "Lilita One" (the font's notice); "Lilita" (Google Fonts' current `OFL.txt`) | two Google Fonts subsets (Latin, Latin-ext) | **modified, carries the reserved name** |
+| Cascadia Code | "Cascadia Code" | upstream's 65 KB subset (the release is several hundred KB) | **modified, carries the reserved name** |
+| Assistant | "Source" (from Source Sans Pro) | upstream's file | fine: its name is Assistant, not Source |
+| Liberation Sans | "Liberation"; Arimo, Tinos, Cousine | the release's TTF, byte for byte | fine: not modified |
+| Others | none | | fine |
+
+So two fonts need a decision before release: ship the unmodified release
+files (the whole TTF; Lilita One from google/fonts, Cascadia Code from
+Microsoft's release), rename the subsets in their `name` tables (and in the
+names the API and renderers present, e.g. `Family::name()`), or get the
+holders' permission. Upstream ships the same subsets under the same names.
+Font ids in scenes (`fontFamily` 7 and 3) are unaffected either way.
 
 ## Verification against browsers
 

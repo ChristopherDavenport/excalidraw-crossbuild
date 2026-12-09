@@ -81,6 +81,11 @@ test("double click inside a rectangle types its label", async ({ page }) => {
   const text = els.find((e) => e.type === "text")!;
   expect(text.text).toBe("label");
   expect(text.containerId).toBe(rect.id);
+
+  // The new label is one undo step, as upstream's: the rectangle stays,
+  // unlabelled.
+  await page.keyboard.press("ControlOrMeta+z");
+  expect((await live(page)).map((e) => e.type)).toEqual(["rectangle"]);
 });
 
 test("the text tool's click types a new text, then the tool is selection", async ({ page }) => {

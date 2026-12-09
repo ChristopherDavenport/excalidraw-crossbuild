@@ -51,6 +51,8 @@ sourceSets {
     test {
         kotlin.srcDir(generatedBindings)
         kotlin.srcDir("../shared-tests/src")
+        // :excalidraw's helpers without android.* (FrameNameText.kt)
+        kotlin.srcDir("../excalidraw/src/main/pure")
     }
 }
 tasks.named("compileTestKotlin") { dependsOn(generateBindings) }

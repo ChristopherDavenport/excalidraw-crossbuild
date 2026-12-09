@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-06, with drag performance stage 3 (web, then Android) and the Lit editor's gaps (item 4).
+Last updated: 2026-12-09, with the API gaps, frame names, Obsidian CRLF and the OFL reserved-name check.
 
 ## Where things stand
 
@@ -69,6 +69,13 @@ Checks after stage 3 (web) and item 4 (web only; no Rust, Kotlin or Swift change
 - **Browsers:** 11/11 in each of Chromium, Firefox and WebKit (conformance, 32/32 scenarios, editor, 4 gesture tests, 4 text-editing tests); `PERF=1` passes in all three.
 - **Conformance:** every step within tolerance, and the bitmap-cached canvas within 0.039 % of the direct one.
 
+Checks after the API gaps, frame names and Obsidian CRLF (2026-12-09):
+- **Rust:** 729 tests pass, both clippy runs are clean, golden is 197 cases and 1373 steps exact.
+- **Kotlin (JVM):** 48/48 (36 API scenarios, `JvmLibraryTest`, `FrameNameTextTest`). **Swift (Linux):** 37/37.
+- **Web:** Node.js 77 pass, 2 skipped; browsers 12 specs in each of Chromium, Firefox and WebKit (36/36 scenarios, the new `editor-frame-name` spec); `web/scripts/check-packages.sh` ok.
+- **Acceptance (`SKIP_APP=1`):** exit 0.
+- **Emulator:** 49/49 (the 4 new scenarios; `BitmapCacheTest` and `PictureCacheTest` leave frame names out of their cacheable counts); the render comparison is all within tolerance. The sample builds.
+
 Checks after drag performance stage 1:
 - **Rust:** 689 tests pass, both clippy runs are clean, and golden is 197 cases and 1373 steps exact (with the culled comparison).
 - **Kotlin:** 40/40 on the JVM; 39/39 on the emulator (with `PerfTest`). The render comparison shows only its known differences.
@@ -107,6 +114,12 @@ Checks after drag performance stage 1:
      - **Done without those answers:** the files list with the licences, and the fresh Vite app and plain Node checks (`web/scripts/check-packages.sh`, passing in all three browsers). See "Packaging" in `web/README.md`.
      - **`@ubjs/worker`, considered:** not for the first release. It needs `--async` bindings (a second, all-Promise API) and would put callbacks across threads. It could be an opt-in entry point later.
      - **Left:** the repository URL (`package.json` has `https://github.com/christopherdavenport/excalidraw-mobile`, unconfirmed), the names and the version, `publishConfig`/provenance, and the publish itself.
+- **2026-12-09: not releasing yet.** The user asked to commit the packaging work (`6a04095`) and then "run down all of" the open items, in this order:
+  1. ~~The API gaps~~ (done; see "API gaps (done)").
+  2. iOS: the renderer and sample app; the CI needs a GitHub remote, which only the user can add.
+  3. The selection tool's missing features: interactive arrow-end dragging, cropping, the lasso, Alt-drag duplication, grid and object snapping.
+  4. Smaller items: history sharing unchanged elements, library thumbnails, ~~Obsidian CRLF~~ (done), SVG font inlining.
+  5. Pre-release checks: ~~OFL reserved names~~ (checked: a decision for the user, see "Known gaps"), and Safari measurement (needs a Mac).
 - **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (the workflow is written; it runs once the repo has a GitHub remote). Not yet decided: whether stage 2 of item 2 or item 3 comes next, and when to write the iOS renderer and sample app.
 - **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
   - **UniFFI 0.31, for ubrn:** the user chose to move the project from UniFFI 0.33 to 0.31, because ubrn (uniffi-bindgen-react-native) supports only 0.31. We used nothing from 0.32 or 0.33. Upgrade when ubrn does: 0.32 is tracked in ubrn's issue #449 and PR #468, 0.33 in issue #549. Keep the web build separate, so a lagging ubrn never blocks Kotlin or Swift. If it falls too far behind, a hand-written `wasm-bindgen` wrapper for the web package is the fallback. "We can always adjust later."
@@ -459,10 +472,10 @@ Checks after drag performance stage 1:
 
 All in `web/packages/excalidraw-mobile-lit/src/`; the user-facing description is that package's README.
 - **Text editing** (`text-editor.ts`, `TextEditorController`): a `<textarea>` over the element, as upstream's `textWysiwyg`/`updateWysiwygStyle`.
-  - It opens on a double click or touch double tap (after `doc.doubleTap`, in `handleCanvasDoubleClick`'s order), with the component's own `text` tool, and on a drawn sticky note (`edit-text` is now cancelable).
+  - It opens on a double click or touch double tap where `doc.doubleTap` says (`DoubleTapOutcome.editText`), with the component's own `text` tool, and on a drawn sticky note (`edit-text` is now cancelable).
   - The view's `hiddenElementIds` skips the edited element.
   - Commit is `setText`, or `createElement("text")` (+ `bindText` for a label).
-  - `DEVIATION:`s: the text is applied at commit, not per keystroke, since each `setText` is an undo step; a new label is two undo steps.
+  - `DEVIATION:`: the text is applied at commit, not per keystroke, since each `setText` is an undo step. A new label is one step (`createElement(..., UndoCapture.Eventually)`, then `bindText`).
   - Font names and line heights for new text are a TS copy of upstream's constants (`fontFamilyCss`), not read from the core.
   - A blur within 500 ms of opening refocuses the textarea, because a touch tap's compatibility mouse events would otherwise close it at once.
   - Undo after clicking away: the first Ctrl+Z restores the selection the click cleared, the second the text (the test checks both; selection changes are in history, as upstream).
@@ -516,22 +529,32 @@ All in `web/packages/excalidraw-mobile-lit/src/`; the user-facing description is
   - It now maps the exact fractional source rectangle with a matrix, as the canvas `drawImage` does.
   - `render-images` went from 2.5 % to 0.000 %. The old KNOWN entry ("Android has no SVG decoder") had blamed the wrong element.
 
+## API gaps (done): how they fit together
+
+The gaps the Android and acceptance tests found, closed on 2026-12-09:
+- **One undo step for new text:** `create_element` takes `capture: Option<UndoCapture>` (default `Immediately`). With `Eventually` the creation joins the next edit (`setText`, `bindText`), as upstream's text editing does. The Lit editor creates a label this way.
+- **A new frame adopts its contents:** `create_element("frame"|"magicframe")` calls `add_elements_in_new_frame` (`actions/frame.rs`) after inserting, as drawing one does (`handleCanvasPointerUp`): elements wholly inside join it, in the same undo step.
+- **One-call images:** `insert_images(images: Vec<ImageInsert>, x, y)` (`ffi/src/files.rs`), upstream's `insertImages`: it adds the files, sizes each image from its decoded natural size (`core/src/image_size.rs`: PNG, JPEG, GIF, WebP, BMP, SVG) by `getImageNaturalDimensions` (at most half the viewport height on screen; `set_viewport_size` now keeps the height), lays several out with `positionElementsOnGrid` (`geometry/position_elements_on_grid.rs`), and joins the frame under the point. Core: `actions/insert_images.rs`. `DEVIATION:`s: no re-encoding of large images (`resizeImageFile`), no placeholder phase (one bad file fails the call), files read in order.
+- **Frame names in the display list:** `Primitive::FrameName` / `DrawPrimitive::FrameName` (`render/display_list.rs` `frame_name_item`), upstream's `renderFrameNames` DOM label: one item per frame after all elements, when `frameRendering.enabled && name`, not in exports (`DisplayListConfig::frame_names`). It is sized in screen units, so renderers draw it directly each frame (never from a zoomed bitmap) and cut it with an ellipsis by their own text measurement. `DisplayListSession` keys it `<frame id>#name`.
+- **Double tap decides what to edit:** `double_tap` returns `DoubleTapOutcome { entered_group, edit_text: Option<TextEditTarget { text_id, container_id, x, y }>, embeddable }`, from `handle_canvas_double_click` (`actions/selection_tool.rs`) and `start_text_editing`'s target resolution (`actions/app_text.rs`). It creates nothing; the app opens its editor. `DEVIATION:`s: a selected image gives nothing (no cropping); upstream creates the empty text at once and widens a new label's container first.
+- **`toObsidianMarkdown`** has a default argument (`compress = null`).
+- Scenarios on every platform: `aNewFrameAdoptsTheElementsInsideIt`, `creatingThenTypingTextIsOneUndoStep`, `doubleTapSaysWhatToEdit`, `insertImagesSizesCentersAndSelects`.
+
+## Obsidian CRLF (done)
+
+`obsidian.rs` reads CRLF files by normalizing to LF and mapping positions back, so unchanged bytes are copied from the original. Regenerated sections use the file's majority line ending (ties: the first line's); new files are LF. Fixtures `tests/data/obsidian/crlf-*` (derived from LF fixtures; `.gitattributes` keeps their bytes).
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
 
-- **API gaps found by the Android and acceptance tests:**
-  - adding an image takes two calls (`addFile`, then `createElement("image")`), and the app works out the image's size;
-  - `createElement("frame")` doesn't adopt the elements under it, which upstream's new-frame flow does through `add_elements_in_new_frame` in `actions/frame.rs`;
-  - frame names aren't in the display list;
-  - `toObsidianMarkdown` has no Kotlin default argument;
-  - creating a text element and then typing it is two undo steps (the web app gives one); `update_element` has a capture parameter, `create_element` doesn't yet;
-  - `doubleTap` enters groups and the line editor; deciding to edit a text or container is left to the app (upstream's `handleCanvasDoubleClick` has that logic, unported).
+- **API gaps found by the Android and acceptance tests:** all closed on 2026-12-09 (see "API gaps (done)").
+- **TypeScript defaults:** ubrn's generated `*Like` interfaces (what `ExcalidrawDocument.open`/`newEmpty` return) drop UniFFI default arguments: `createElement`'s `capture`, `updateElement`'s `capture` and `toObsidianMarkdown`'s `compress` must be passed (`undefined`) when typed against the interface; the classes have them optional. A post-generation fix or an upstream ubrn fix would remove this.
 - **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measured at item 7: a commit costs ~1 ms on 2,000 elements, so it is not a bottleneck yet.
 - **iOS:** the Swift API is tested on Linux, but the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS renderer or sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
-  - Check the OFL reserved font names (Lilita One, Cascadia Code, Source) before release: converting or subsetting a font may count as a modification, and then those names can't be used.
+  - **OFL reserved font names, checked 2026-12-09** (`crates/excalidraw-fonts/README.md`, "Reserved Font Names"): Lilita One and Cascadia Code are subsets (modified versions) that keep their reserved names. Before release the user must choose: ship the unmodified release files, rename the subsets, or get permission. Assistant (reserved "Source") and Liberation Sans are fine.
   - CJK is the optional `cjk` feature (13 MB).
 - **Upstream bug we copy on purpose:** the SVG export rotates a clipped frame with radians in `rotate()` (`export.ts` 1139-1141; ours is `render/export.rs`). The display list is correct.
 

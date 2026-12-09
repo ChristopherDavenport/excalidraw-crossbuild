@@ -119,7 +119,7 @@ class PictureCacheTest {
                 assertSamePixels("$name first cached draw", direct, render(doc) { renderer.drawCached(it, mirror.list) })
                 assertEquals("$name: nothing is recorded on first sight", 0, renderer.cachedPictures)
                 assertSamePixels("$name replayed", direct, render(doc) { renderer.drawCached(it, mirror.list) })
-                val recordable = mirror.list.items.count { i -> i.opacity > 0 && i.primitives.none { it is DrawPrimitive.Image } }
+                val recordable = mirror.list.items.count { i -> i.opacity > 0 && i.primitives.none { it is DrawPrimitive.Image || it is DrawPrimitive.FrameName } }
                 assertEquals("$name: items recorded on second sight (images never)", recordable, renderer.cachedPictures)
                 replayed += renderer.cachedPictures
 

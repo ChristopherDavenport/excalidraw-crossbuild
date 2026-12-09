@@ -509,6 +509,8 @@ export class ExcalidrawView extends LitElement {
         images: (id) => images?.get(id),
         bitmaps: this._bitmaps,
         zooming: this._zooming,
+        // frame names are sized in CSS px
+        pixelRatio: dpr,
       });
     }
     applySceneTransform();

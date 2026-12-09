@@ -31,7 +31,7 @@ const SHIFT: PointerModifiers = PointerModifiers {
 fn rect(doc: &ExcalidrawDocument, x: f64, y: f64) -> String {
     doc.create_element(
         "rectangle".into(),
-        format!(r##"{{"x":{x},"y":{y},"width":100,"height":100,"backgroundColor":"#ffc9c9","fillStyle":"solid"}}"##),
+        format!(r##"{{"x":{x},"y":{y},"width":100,"height":100,"backgroundColor":"#ffc9c9","fillStyle":"solid"}}"##), None,
     )
     .unwrap()
 }
@@ -122,7 +122,9 @@ fn groups_select_together_and_double_tap_enters_them() {
 
     tap(&doc, 500.0, 500.0, NONE);
     assert_eq!(tap(&doc, 50.0, 50.0, NONE), vec![a.clone(), b.clone()]);
-    assert_eq!(doc.double_tap(50.0, 50.0, NONE), Some(group.clone()));
+    let outcome = doc.double_tap(50.0, 50.0, NONE);
+    assert_eq!(outcome.entered_group, Some(group.clone()));
+    assert_eq!(outcome.edit_text, None);
     let sel = doc.selection();
     assert_eq!(sel.element_ids, vec![a.clone()]);
     assert_eq!(sel.editing_group_id, Some(group.clone()));
@@ -260,4 +262,108 @@ fn paste_selects_the_pasted_elements() {
     let clip = doc.copy(Some(vec![a]));
     let pasted = doc.paste(clip, 600.0, 600.0).unwrap();
     assert_eq!(doc.selection().element_ids, pasted);
+}
+
+const ALT: PointerModifiers = PointerModifiers {
+    shift: false,
+    ctrl_or_cmd: false,
+    alt: true,
+};
+const CTRL: PointerModifiers = PointerModifiers {
+    shift: false,
+    ctrl_or_cmd: true,
+    alt: false,
+};
+
+fn text(doc: &ExcalidrawDocument, x: f64, y: f64, s: &str) -> String {
+    doc.create_element(
+        "text".into(),
+        format!(r#"{{"x":{x},"y":{y},"text":"{s}"}}"#),
+        None,
+    )
+    .unwrap()
+}
+
+/// (text_id, container_id, x, y) of a double tap's text target.
+fn edit_target(
+    doc: &ExcalidrawDocument,
+    x: f64,
+    y: f64,
+    modifiers: PointerModifiers,
+) -> (Option<String>, Option<String>, f64, f64) {
+    let outcome = doc.double_tap(x, y, modifiers);
+    assert_eq!(outcome.entered_group, None);
+    assert_eq!(outcome.embeddable, None);
+    let t = outcome.edit_text.expect("opens the text editor");
+    (t.text_id, t.container_id, t.x, t.y)
+}
+
+#[test]
+fn double_tap_on_an_empty_spot_starts_a_free_text_there() {
+    let (doc, _, _) = two_squares();
+    let (text_id, container_id, x, y) = edit_target(&doc, 500.0, 500.0, NONE);
+    assert_eq!((text_id, container_id), (None, None));
+    // the first line (20px × 1.25) centers on the point
+    assert_eq!((x, y), (500.0, 487.5));
+    // nothing is created or selected until the app commits text
+    assert_eq!(doc.element_ids().len(), 2);
+}
+
+#[test]
+fn double_tap_in_a_filled_rectangle_labels_it_at_its_center() {
+    let (doc, a, _) = two_squares();
+    let (text_id, container_id, x, y) = edit_target(&doc, 10.0, 10.0, NONE);
+    assert_eq!((text_id, container_id), (None, Some(a)));
+    assert_eq!((x, y), (50.0, 50.0));
+    // Ctrl/Cmd skips the container: a free text at the point
+    let (text_id, container_id, x, _) = edit_target(&doc, 10.0, 10.0, CTRL);
+    assert_eq!((text_id, container_id, x), (None, None, 10.0));
+}
+
+#[test]
+fn double_tap_in_a_labelled_rectangle_edits_its_label() {
+    let (doc, a, _) = two_squares();
+    let label = text(&doc, 400.0, 400.0, "hi");
+    assert!(doc.bind_text(a.clone(), label.clone()));
+    doc.clear_selection();
+    let (text_id, container_id, ..) = edit_target(&doc, 10.0, 10.0, NONE);
+    assert_eq!((text_id, container_id), (Some(label), None));
+}
+
+#[test]
+fn double_tap_on_a_text_edits_it() {
+    let (doc, _, _) = two_squares();
+    let t = text(&doc, 400.0, 400.0, "hello");
+    doc.clear_selection();
+    let (text_id, container_id, ..) = edit_target(&doc, 410.0, 410.0, NONE);
+    assert_eq!((text_id, container_id), (Some(t.clone()), None));
+    // and so does one anywhere while that text is the selection
+    doc.select(vec![t.clone()], false);
+    let (text_id, ..) = edit_target(&doc, 700.0, 700.0, NONE);
+    assert_eq!(text_id, Some(t));
+}
+
+#[test]
+fn double_tap_anywhere_with_a_lone_selected_container_edits_its_label() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let r = doc
+        .create_element(
+            "rectangle".into(),
+            r#"{"x":0,"y":0,"width":100,"height":100}"#.into(),
+            None,
+        )
+        .unwrap();
+    let label = text(&doc, 400.0, 400.0, "hi");
+    assert!(doc.bind_text(r.clone(), label.clone()));
+    doc.select(vec![r], false);
+    let (text_id, container_id, ..) = edit_target(&doc, 700.0, 700.0, NONE);
+    assert_eq!((text_id, container_id), (Some(label), None));
+}
+
+#[test]
+fn double_tap_with_alt_does_nothing() {
+    let (doc, a, _) = two_squares();
+    doc.select(vec![a], false);
+    assert_eq!(doc.double_tap(10.0, 10.0, ALT), Default::default());
+    assert_eq!(doc.double_tap(500.0, 500.0, ALT), Default::default());
 }

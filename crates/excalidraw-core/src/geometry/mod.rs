@@ -46,6 +46,7 @@ pub mod laser_pointer;
 pub mod linear_element_editor;
 pub mod math;
 pub mod perfect_freehand;
+pub mod position_elements_on_grid;
 pub mod resize_test;
 pub mod shape;
 pub mod transform_handles;

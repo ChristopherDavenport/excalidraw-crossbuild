@@ -24,7 +24,8 @@ use excalidraw_core::actions::app_selection::get_selection_state_for_elements;
 use excalidraw_core::actions::delete::action_delete_selected;
 use excalidraw_core::actions::duplicate::action_duplicate_selection;
 use excalidraw_core::actions::frame::{
-    update_frame_membership_after_drag, update_frame_membership_after_resize,
+    add_elements_in_new_frame, update_frame_membership_after_drag,
+    update_frame_membership_after_resize,
 };
 use excalidraw_core::actions::group::{action_group, action_ungroup};
 use excalidraw_core::actions::history::{action_redo, action_undo, sync_action_result};
@@ -49,7 +50,9 @@ use excalidraw_core::geometry::drag_elements::get_selected_element_ids;
 use excalidraw_core::geometry::frame::HitTestContext;
 use excalidraw_core::geometry::linear_element_editor::LinearElementEditor;
 use excalidraw_core::geometry::transform_handles::EditorInterface;
-use excalidraw_core::geometry::type_checks::{is_iframe_like_element, ElementsMap};
+use excalidraw_core::geometry::type_checks::{
+    is_frame_like_element, is_iframe_like_element, ElementsMap,
+};
 use excalidraw_core::history::types::default_history_app_state;
 use excalidraw_core::history::{CaptureUpdateAction, History, Store};
 use excalidraw_core::json::stringify;
@@ -95,7 +98,7 @@ pub use app_state::GridSettings;
 pub use display_list_session::{DisplayListDelta, DisplayListSession, KeyedDisplayItem};
 pub use drawing::{ActiveTool, PointerUp, Tool};
 pub use export::CanvasExport;
-pub use files::BinaryFileData;
+pub use files::{BinaryFileData, ImageInsert};
 pub use library::{ExcalidrawLibrary, LibraryItemInfo};
 
 pub use render::{
@@ -103,9 +106,9 @@ pub use render::{
     FrameClip, ImageCrop, ItemTransform, PathCommand, TextAnchor,
 };
 pub use selection::{
-    Bounds, ElementBounds, FormFactor, MultiSelectionBox, PointerAction, PointerKind,
-    PointerModifiers, Selection, SelectionBorder, SelectionBorderKind, SelectionOverlay,
-    TransformHandleRect,
+    Bounds, DoubleTapOutcome, ElementBounds, FormFactor, MultiSelectionBox, PointerAction,
+    PointerKind, PointerModifiers, Selection, SelectionBorder, SelectionBorderKind,
+    SelectionOverlay, TextEditTarget, TransformHandleRect,
 };
 pub use skeleton::convert_to_excalidraw_elements;
 
@@ -468,6 +471,8 @@ struct Inner {
     item_style: excalidraw_core::actions::drawing_tool::ItemStyle,
     /// `appState.width` in CSS pixels (the tap line's length).
     viewport_width: f64,
+    /// `appState.height` in CSS pixels (inserted images' size).
+    viewport_height: f64,
     /// `editorInterface.isTouchScreen`.
     is_touch_screen: bool,
     /// `appState.penMode`, `appState.penDetected`.
@@ -524,6 +529,7 @@ impl Inner {
             drawing: None,
             item_style: Default::default(),
             viewport_width: f64::INFINITY,
+            viewport_height: f64::INFINITY,
             is_touch_screen: FormFactor::default() != FormFactor::Desktop,
             pen_mode: false,
             pen_detected: false,
@@ -1032,6 +1038,7 @@ impl ExcalidrawDocument {
     /// byte; otherwise a new file in the plugin's default layout is made.
     /// `compress` picks the plugin's `compressed-json` drawing block; `None`
     /// keeps the opened file's choice (uncompressed for a new file).
+    #[uniffi::method(default(compress = None))]
     pub fn to_obsidian_markdown(&self, compress: Option<bool>) -> String {
         let inner = self.lock();
         let fresh;
@@ -1231,15 +1238,24 @@ impl ExcalidrawDocument {
     /// `newTextElement`, `newArrowElement`, ...) from JS-style options, e.g.
     /// `create_element("rectangle", {"x":0,"y":0,"width":100,"height":50})`,
     /// and add it on top. As after drawing it with a tool, it becomes the
-    /// selection (a freedraw stroke leaves nothing selected). Returns the
-    /// new element's id.
+    /// selection (a freedraw stroke leaves nothing selected). A new frame
+    /// adopts the elements wholly inside it, as drawing one with the frame
+    /// tool does (`handleCanvasPointerUp`). Returns the new element's id.
+    ///
+    /// `capture` says when the creation becomes an undo step: by default
+    /// its own. With `Eventually` it joins the next `Immediately` edit, as
+    /// upstream's text editing does: a new text, then its `setText` or
+    /// `bindText`, is one step.
+    #[uniffi::method(default(capture = None))]
     pub fn create_element(
         &self,
         element_type: String,
         opts_json: String,
+        capture: Option<UndoCapture>,
     ) -> Result<String, ExcalidrawError> {
         let opts = parse_object(&opts_json)?;
-        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Immediately));
+        let capture = capture.unwrap_or(UndoCapture::Immediately).into();
+        let mut guard = self.edit(Capture::Now(capture));
         let Inner {
             scene,
             env,
@@ -1253,7 +1269,11 @@ impl ExcalidrawDocument {
         })?;
         let id = el.id.clone();
         let is_freedraw = element_type == "freedraw";
+        let is_frame_like = is_frame_like_element(&el);
         insert_new_elements(&mut scene.elements, vec![el], env.as_mut()).map_err(failed)?;
+        if is_frame_like {
+            add_elements_in_new_frame(&mut scene.elements, &id, env.as_mut()).map_err(failed)?;
+        }
         // pointer down with a drawing tool clears the selection
         // (`clearSelectionIfNotUsingSelection`); pointer up selects the new
         // element, unless it's a freedraw stroke

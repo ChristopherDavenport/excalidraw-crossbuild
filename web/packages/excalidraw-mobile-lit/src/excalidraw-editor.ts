@@ -181,6 +181,7 @@ export class ExcalidrawEditor extends ExcalidrawView {
     guard: (fn) => this.guard(fn),
     changed: () => this.dispatchEvent(new Event("change")),
     refresh: () => this.refresh(),
+    focus: () => this.focus(),
   }))(this);
   /** The pointer of a click with the text tool. */
   private _textPointer: number | undefined = undefined;
@@ -453,23 +454,25 @@ export class ExcalidrawEditor extends ExcalidrawView {
   };
 
   /**
-   * upstream's `handleCanvasDoubleClick`: the core opens a line editor or
-   * enters a group (`doubleTap`); otherwise the text editor opens on the
-   * text, the shape's label, or a new text at the point.
+   * upstream's `handleCanvasDoubleClick`, in the core (`doubleTap`): it
+   * opens a line editor or enters a group itself, and says which text to
+   * edit: an existing one, a new label for a shape, or a new text.
    */
   private doubleClickAt(e: MouseEvent): void {
     const doc = this.doc;
     if (!doc) return;
     const { x, y } = this.scenePoint(e);
-    const lineBefore = doc.lineEditor() !== undefined;
     const before = doc.elementsJson(true);
-    const group = this.guard(() => doc.doubleTap(x, y, modifiersOf(e)));
+    const outcome = this.guard(() => doc.doubleTap(x, y, modifiersOf(e)));
     if (doc.elementsJson(true) !== before) this.dispatchEvent(new Event("change"));
-    if (group !== undefined || (!lineBefore && doc.lineEditor() !== undefined)) {
+    const target = outcome?.editText;
+    if (target === undefined) {
       this.refresh();
       return;
     }
-    this._text.editAt(x, y);
+    if (target.textId !== undefined) this._text.editText(target.textId);
+    else if (target.containerId !== undefined) this._text.editLabel(target.containerId);
+    else this._text.startNewText(target.x, target.y);
   }
 
   private onPointerCancel = (e: PointerEvent): void => {

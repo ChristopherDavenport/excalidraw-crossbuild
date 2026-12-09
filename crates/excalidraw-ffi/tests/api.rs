@@ -85,12 +85,14 @@ fn create_group_reorder_copy_paste_delete() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+            None,
         )
         .unwrap();
     let b = doc
         .create_element(
             "ellipse".into(),
             r#"{"x":200,"y":0,"width":80,"height":80}"#.into(),
+            None,
         )
         .unwrap();
     assert_eq!(doc.element_ids(), vec![a.clone(), b.clone()]);
@@ -140,10 +142,11 @@ fn label_style_resize_and_bound_arrow() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":100,"height":60}"#.into(),
+            None,
         )
         .unwrap();
     let text = doc
-        .create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into())
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into(), None)
         .unwrap();
     assert!(doc.bind_text(rect.clone(), text.clone()));
     assert_eq!(el(&doc, &text)["containerId"], Value::from(rect.clone()));
@@ -180,6 +183,7 @@ fn label_style_resize_and_bound_arrow() {
         .create_element(
             "arrow".into(),
             r#"{"x":400,"y":200,"points":[[0,0],[-50,-100]]}"#.into(),
+            None,
         )
         .unwrap();
     assert!(doc.bind_arrow(
@@ -214,12 +218,14 @@ fn dropping_into_a_frame_and_out_again() {
         .create_element(
             "frame".into(),
             r#"{"x":0,"y":0,"width":400,"height":300}"#.into(),
+            None,
         )
         .unwrap();
     let rect = doc
         .create_element(
             "rectangle".into(),
             r#"{"x":500,"y":50,"width":50,"height":50}"#.into(),
+            None,
         )
         .unwrap();
     assert!(element(&doc, &rect)["frameId"].is_null());
@@ -241,12 +247,100 @@ fn dropping_into_a_frame_and_out_again() {
 }
 
 #[test]
+fn a_new_frame_adopts_the_elements_inside_it() {
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let rect = |x: f64| {
+        doc.create_element(
+            "rectangle".into(),
+            format!(r#"{{"x":{x},"y":50,"width":50,"height":50}}"#),
+            None,
+        )
+        .unwrap()
+    };
+    let (inside, across, outside) = (rect(50.0), rect(375.0), rect(500.0));
+    let frame = doc
+        .create_element(
+            "frame".into(),
+            r#"{"x":0,"y":0,"width":400,"height":300}"#.into(),
+            None,
+        )
+        .unwrap();
+    let frame_id = Value::String(frame.clone());
+    assert_eq!(element(&doc, &inside)["frameId"], frame_id);
+    // only elements wholly inside join (`getElementsInNewFrame`)
+    assert!(element(&doc, &across)["frameId"].is_null());
+    assert!(element(&doc, &outside)["frameId"].is_null());
+    assert_eq!(doc.selection().element_ids, vec![frame.clone()]);
+    // children come before their frame in the order
+    let ids = doc.element_ids();
+    let pos = |id: &str| ids.iter().position(|i| i == id).unwrap();
+    assert!(pos(&inside) < pos(&frame));
+    // one undo step: the frame goes and the rectangle leaves it
+    assert!(doc.undo());
+    assert!(element(&doc, &inside)["frameId"].is_null());
+    assert_eq!(element(&doc, &frame)["isDeleted"], true);
+}
+
+#[test]
+fn creating_then_typing_text_is_one_undo_step() {
+    use excalidraw_ffi::UndoCapture;
+    let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
+    let rect = doc
+        .create_element(
+            "rectangle".into(),
+            r#"{"x":0,"y":0,"width":200,"height":100}"#.into(),
+            None,
+        )
+        .unwrap();
+
+    // a free text: created empty, then typed
+    let text = doc
+        .create_element(
+            "text".into(),
+            r#"{"x":300,"y":0,"text":""}"#.into(),
+            Some(UndoCapture::Eventually),
+        )
+        .unwrap();
+    doc.set_text(text.clone(), "hello".into()).unwrap();
+    assert_eq!(element(&doc, &text)["text"], "hello");
+    assert!(doc.undo());
+    assert!(doc
+        .element_json(text.clone())
+        .is_none_or(|j| { serde_json::from_str::<Value>(&j).unwrap()["isDeleted"] == true }));
+
+    // a label: created, then bound to its container
+    let label = doc
+        .create_element(
+            "text".into(),
+            r#"{"x":0,"y":0,"text":"label"}"#.into(),
+            Some(UndoCapture::Eventually),
+        )
+        .unwrap();
+    assert!(doc.bind_text(rect.clone(), label.clone()));
+    assert_eq!(
+        element(&doc, &label)["containerId"],
+        Value::String(rect.clone())
+    );
+    assert!(doc.undo());
+    let gone = doc
+        .element_json(label.clone())
+        .is_none_or(|j| serde_json::from_str::<Value>(&j).unwrap()["isDeleted"] == true);
+    assert!(gone, "undo removes the label with its binding");
+    assert!(element(&doc, &rect)["boundElements"]
+        .as_array()
+        .is_none_or(|b| b.is_empty()));
+    // the rectangle itself is still there: its own step
+    assert!(element(&doc, &rect)["isDeleted"] == false);
+}
+
+#[test]
 fn elbow_arrow_is_routed_on_update() {
     let doc = ExcalidrawDocument::new_empty(Some(Arc::new(Mono)));
     let arrow = doc
         .create_element(
             "arrow".into(),
             r#"{"x":0,"y":0,"elbowed":true,"points":[[0,0],[100,100]]}"#.into(),
+            None,
         )
         .unwrap();
     doc.update_element(
@@ -303,7 +397,7 @@ fn obsidian_markdown_round_trip_and_edit() {
 fn bundled_fonts_measure_text_by_default() {
     let doc = ExcalidrawDocument::new_empty(None);
     let id = doc
-        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into())
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into(), None)
         .unwrap();
     doc.set_text(id.clone(), "Hello".into()).unwrap();
     let el = element(&doc, &id);
@@ -326,16 +420,22 @@ fn labelled_rect_and_rotated_ellipse() -> (ExcalidrawDocument, String, String, S
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":100,"height":60}"#.into(),
+            None,
         )
         .unwrap();
     let text = doc
-        .create_element("text".into(), r#"{"x":0,"y":0,"text":"hello"}"#.into())
+        .create_element(
+            "text".into(),
+            r#"{"x":0,"y":0,"text":"hello"}"#.into(),
+            None,
+        )
         .unwrap();
     assert!(doc.bind_text(rect.clone(), text.clone()));
     let ellipse = doc
         .create_element(
             "ellipse".into(),
             r#"{"x":200,"y":0,"width":80,"height":40}"#.into(),
+            None,
         )
         .unwrap();
     assert!(doc
@@ -560,11 +660,12 @@ fn failing_measurer_fails_the_call_and_changes_nothing() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":10,"height":10}"#.into(),
+            None,
         )
         .unwrap();
     let before = doc.to_json(false);
     let e = doc
-        .create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into())
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into(), None)
         .unwrap_err();
     assert!(is_measure_failure(&e), "{e:?}");
     // the app was asked once: the rest of the call used the fallback
@@ -576,7 +677,7 @@ fn failing_measurer_fails_the_call_and_changes_nothing() {
     assert_eq!(element(&doc, &rect)["x"], 5.0);
     assert!(doc.undo());
     m.set(false);
-    doc.create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into())
+    doc.create_element("text".into(), r#"{"x":0,"y":0,"text":"hi"}"#.into(), None)
         .unwrap();
 }
 
@@ -588,10 +689,11 @@ fn failing_measurer_rolls_back_text_edits_and_history() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":200,"height":100}"#.into(),
+            None,
         )
         .unwrap();
     let label = doc
-        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into())
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into(), None)
         .unwrap();
     assert!(doc.bind_text(rect.clone(), label.clone()));
     doc.set_text(label.clone(), "first".into()).unwrap();
@@ -667,10 +769,11 @@ fn copy_includes_labels_and_frame_children() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":200,"height":100}"#.into(),
+            None,
         )
         .unwrap();
     let label = doc
-        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into())
+        .create_element("text".into(), r#"{"x":0,"y":0,"text":""}"#.into(), None)
         .unwrap();
     assert!(doc.bind_text(rect.clone(), label.clone()));
     doc.set_text(label, "Copy me".into()).unwrap();
@@ -681,12 +784,14 @@ fn copy_includes_labels_and_frame_children() {
         .create_element(
             "frame".into(),
             r#"{"x":0,"y":300,"width":300,"height":200}"#.into(),
+            None,
         )
         .unwrap();
     let child = doc
         .create_element(
             "ellipse".into(),
             r#"{"x":50,"y":350,"width":50,"height":50}"#.into(),
+            None,
         )
         .unwrap();
     doc.move_elements(vec![child.clone()], 1.0, 0.0);
@@ -717,6 +822,7 @@ fn undo_redo_edits_and_gestures() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+            None,
         )
         .unwrap();
     assert!(doc.can_undo());
@@ -809,6 +915,7 @@ fn remote_changes_are_not_undone() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+            None,
         )
         .unwrap();
     doc.set_property(
@@ -853,6 +960,7 @@ fn increments_for_sync() {
         .create_element(
             "rectangle".into(),
             r#"{"x":0,"y":0,"width":100,"height":50}"#.into(),
+            None,
         )
         .unwrap();
     doc.move_elements(vec![a.clone()], 5.0, 0.0);

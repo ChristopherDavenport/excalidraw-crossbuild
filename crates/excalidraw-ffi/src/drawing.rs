@@ -366,11 +366,16 @@ impl ExcalidrawDocument {
     }
 
     /// The size of the canvas in CSS pixels (dp). A tap with the line or
-    /// arrow tool draws a line 70% of the width long, at most 100px.
+    /// arrow tool draws a line 70% of the width long, at most 100px; an
+    /// inserted image is at most half the height tall on screen (see
+    /// [`Self::insert_images`]).
     pub fn set_viewport_size(&self, width: f64, height: f64) {
-        let _ = height;
+        let mut inner = self.lock();
         if width.is_finite() && width >= 0.0 {
-            self.lock().viewport_width = width;
+            inner.viewport_width = width;
+        }
+        if height.is_finite() && height >= 0.0 {
+            inner.viewport_height = height;
         }
     }
 

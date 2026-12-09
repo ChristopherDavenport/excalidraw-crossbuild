@@ -37,6 +37,8 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir(File(dist, "kotlin"))
+            // plain Kotlin/JDK helpers, also compiled into :jvm-tests
+            kotlin.srcDir("src/main/pure")
             jniLibs.srcDir(File(dist, "jniLibs"))
         }
         getByName("androidTest") {

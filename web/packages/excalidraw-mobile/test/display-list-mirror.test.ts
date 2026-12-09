@@ -98,7 +98,9 @@ describe("DisplayListMirror", () => {
 
     step();
     expect(mirror.wasReset).toBe(true);
-    expect([...mirror.order].sort()).toEqual(["a", "arrow", "b", "emb", "emb#label", "frame", "inFrame", "t"]);
+    expect([...mirror.order].sort()).toEqual([
+      "a", "arrow", "b", "emb", "emb#label", "frame", "frame#name", "inFrame", "t",
+    ]);
     expect(mirror.changedKeys.size).toBe(mirror.order.length);
 
     step();
@@ -135,7 +137,9 @@ describe("DisplayListMirror", () => {
     doc.reorder(["b"], ZOrder.BringToFront);
     step();
     expect(changed(mirror)).toEqual([]);
-    expect(mirror.order.filter((k) => !k.startsWith("emb")).at(-1)).toBe("b");
+    // (frame names come after every element, as upstream's DOM labels)
+    expect(mirror.order.filter((k) => !k.startsWith("emb") && !k.endsWith("#name")).at(-1)).toBe("b");
+    expect(mirror.order.at(-1)).toBe("frame#name");
 
     // moving the frame's child moves it inside its clip
     doc.moveElements(["inFrame"], 5, 0);
@@ -238,10 +242,18 @@ describe("DisplayListMirror", () => {
     const saved = g.Path2D;
     g.Path2D = FakePath2D;
     try {
-      const ctx = new Proxy({ canvas: { width: 100, height: 100 } } as Record<string | symbol, unknown>, {
-        get: (t, k) => (k in t ? t[k] : () => undefined),
-        set: () => true,
-      }) as unknown as CanvasRenderingContext2D;
+      const ctx = new Proxy(
+        {
+          canvas: { width: 100, height: 100 },
+          // for the frame name's label
+          getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+          measureText: (text: string) => ({ width: text.length * 10 }),
+        } as Record<string | symbol, unknown>,
+        {
+          get: (t, k) => (k in t ? t[k] : () => undefined),
+          set: () => true,
+        },
+      ) as unknown as CanvasRenderingContext2D;
       const paths = (items: DisplayItem[]): number =>
         items.reduce(
           (n, item) =>

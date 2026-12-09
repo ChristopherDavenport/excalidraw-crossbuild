@@ -78,7 +78,7 @@ class SceneView(
     private val renderer = ExcalidrawCanvasRenderer(
         ExcalidrawFonts(context.cacheDir),
         SceneImages.fromDocument(doc),
-    )
+    ).apply { screenDensity = context.resources.displayMetrics.density }
     private val view = Matrix()
     private val inverse = Matrix()
     private var selected: String? = null

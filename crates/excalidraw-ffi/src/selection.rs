@@ -10,6 +10,8 @@
 //! `excalidraw_core::render::selection_overlay`.
 
 use excalidraw_core::actions::app_selection::{self, SelectOptions};
+use excalidraw_core::actions::app_text::TextEditingContext;
+use excalidraw_core::actions::drawing_tool::DrawingSession;
 use excalidraw_core::actions::frame::update_frame_membership_after_drag;
 use excalidraw_core::actions::groups::get_selected_group_ids;
 use excalidraw_core::actions::line_editor::{self, LineEditorPointerDown, LineEditorPointerMove};
@@ -17,8 +19,8 @@ use excalidraw_core::actions::selection::{
     get_selected_elements, BoxSelectionMode, SelectedElementsOpts,
 };
 use excalidraw_core::actions::selection_tool::{
-    action_select_all, handle_double_click_on_group, SelectionModifiers, SelectionPointerDown,
-    SelectionPointerMove,
+    action_select_all, handle_canvas_double_click, CanvasDoubleClick, SelectionModifiers,
+    SelectionPointerDown, SelectionPointerMove,
 };
 use excalidraw_core::geometry::bounds::{get_common_bounds_of, get_element_absolute_coords};
 use excalidraw_core::geometry::drag_elements::{
@@ -41,7 +43,7 @@ use excalidraw_core::transform::resize::get_resize_offset_xy;
 use excalidraw_core::transform::{transform_elements, TransformHandleType, TransformOptions};
 use serde_json::Value;
 
-use crate::drawing::{self, drawing_pointer, PointerUp};
+use crate::drawing::{self, drawing_pointer, PointerUp, Tool};
 use crate::line_editor::{apply_line_outcome, refresh_hover};
 use crate::{
     failed, frame_rendering, Capture, EditGuard, ExcalidrawDocument, ExcalidrawError, Gesture,
@@ -930,38 +932,137 @@ fn selection_pointer_up(
     }
 }
 
+/// What the text editor opens on after a double tap
+/// ([`DoubleTapOutcome::edit_text`]). Exactly one of three:
+///
+/// - `text_id`: edit this existing text (a free text, or a label);
+/// - `container_id` (no `text_id`): type a new label into this container
+///   (a shape, sticky note or arrow);
+/// - neither: type a new free text at (`x`, `y`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TextEditTarget {
+    /// The existing text to edit.
+    pub text_id: Option<String>,
+    /// Without `text_id`: the container the new text is the label of.
+    pub container_id: Option<String>,
+    /// Without `text_id` or `container_id`: the scene point the new text's
+    /// `x` and `y` are (as for `create_element`, before the text's
+    /// alignment offsets them; upstream's `newTextElement` position): the
+    /// tap, moved up by half a line of the current font so that the first
+    /// line centers on it, or with the grid on, the grid point above and
+    /// left of the tap; when the tap snaps to a container's center, that
+    /// center. For a label, the container's center; for an existing text,
+    /// the tap.
+    pub x: f64,
+    pub y: f64,
+}
+
+/// What a double tap did, and what the app does next. At most one is set;
+/// none when the double tap did nothing, or only something the document
+/// shows (the line editor opened, an elbow arrow's segment released).
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct DoubleTapOutcome {
+    /// The group entered (`Selection::editing_group_id`).
+    pub entered_group: Option<String>,
+    /// The app opens its text editor on this.
+    pub edit_text: Option<TextEditTarget>,
+    /// An iframe or embeddable the app activates (lets the user interact
+    /// with its content; upstream's `activeEmbeddable`).
+    pub embeddable: Option<String>,
+}
+
 #[uniffi::export]
 impl ExcalidrawDocument {
     /// A double tap at scene point (x, y), after its two taps' pointer
-    /// events: on a lone selected line (an arrow with Ctrl/Cmd), opens its
-    /// line editor (see [`Self::line_editor`]); on a fixed segment of an
-    /// elbow arrow, releases it; on an element of a selected group, enters
-    /// that group (later taps select inside it). Returns the group entered.
+    /// events, as upstream's `handleCanvasDoubleClick` with the selection
+    /// tool (with any other tool, or while a line is placed point by
+    /// point, it does nothing). In order:
     ///
-    /// Not handled here: editing text (the app opens its editor for the
-    /// tapped text or container).
-    pub fn double_tap(&self, x: f64, y: f64, modifiers: PointerModifiers) -> Option<String> {
+    /// - With Alt: nothing.
+    /// - On a lone selected line (an arrow with Ctrl/Cmd): opens its line
+    ///   editor (see [`Self::line_editor`]); on a fixed segment of a
+    ///   selected elbow arrow, releases it.
+    /// - A lone selected image: nothing (upstream crops it; cropping is
+    ///   not supported).
+    /// - On an element of a selected group: enters that group (later taps
+    ///   select inside it); `entered_group`.
+    /// - On an iframe or embeddable: `embeddable`, for the app to activate.
+    /// - Else, unless the line editor is editing, text (`edit_text`): a
+    ///   single selected text, the label of a single selected container or
+    ///   of the container tapped (whose center the tap snaps to when it is
+    ///   filled, labelled or its outline is tapped; Ctrl/Cmd skips
+    ///   containers), else the text tapped, else a new label when the tap
+    ///   is near the container's center, else a new free text there.
+    ///
+    /// Don't call it while the app's text editor is open (upstream ignores
+    /// double clicks then).
+    pub fn double_tap(&self, x: f64, y: f64, modifiers: PointerModifiers) -> DoubleTapOutcome {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
         // the pointer moves there first
         let event = drawing_pointer(x, y, PointerKind::Mouse, modifiers, 0.5);
         let hovered = guard.line_editor_hover(&event);
         apply_line_outcome(&mut guard, &hovered);
+        // alt-clicks cycle the selection, so their double-click does nothing
+        if modifiers.alt {
+            return DoubleTapOutcome::default();
+        }
+        // case: double-clicking with arrow/line tool selected would both
+        // create text and enter multiElement mode
+        let placing_points = guard
+            .drawing
+            .as_ref()
+            .is_some_and(DrawingSession::is_placing_points);
+        // double click only creates/edits text in selection mode
+        if placing_points || guard.active_tool != Tool::Selection {
+            return DoubleTapOutcome::default();
+        }
         let outcome = guard.with_line_editor(|elements, selection, _, ctx, env| {
             line_editor::double_click(elements, selection, &event, ctx, env)
         });
         apply_line_outcome(&mut guard, &outcome);
         if outcome.handled {
-            return None;
+            return DoubleTapOutcome::default();
         }
-        let ctx = guard.hit_test_context();
+        let hit_test = guard.hit_test_context();
+        let grid_size = guard.effective_grid_size();
         let Inner {
-            scene, selection, ..
+            scene,
+            selection,
+            item_style,
+            ..
         } = &mut *guard;
-        if !handle_double_click_on_group(&scene.elements, selection, [x, y], modifiers.into(), &ctx)
-        {
-            return None;
+        let ctx = TextEditingContext {
+            grid_size,
+            font_size: item_style.font_size,
+            font_family: &item_style.font_family,
+            hit_test: &hit_test,
+        };
+        let elements = &scene.elements;
+        let id_of = |i: usize| elements[i].id.clone();
+        let outcome =
+            match handle_canvas_double_click(elements, selection, [x, y], modifiers.into(), &ctx) {
+                CanvasDoubleClick::None => DoubleTapOutcome::default(),
+                CanvasDoubleClick::EnteredGroup(group) => DoubleTapOutcome {
+                    entered_group: Some(group),
+                    ..Default::default()
+                },
+                CanvasDoubleClick::Embeddable(id) => DoubleTapOutcome {
+                    embeddable: Some(id),
+                    ..Default::default()
+                },
+                CanvasDoubleClick::EditText(target) => DoubleTapOutcome {
+                    edit_text: Some(TextEditTarget {
+                        text_id: target.text.map(id_of),
+                        container_id: target.container.map(id_of),
+                        x: target.x,
+                        y: target.y,
+                    }),
+                    ..Default::default()
+                },
+            };
+        if outcome.entered_group.is_some() {
+            guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
         }
-        guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
-        guard.selection.editing_group_id.clone()
+        outcome
     }
 }

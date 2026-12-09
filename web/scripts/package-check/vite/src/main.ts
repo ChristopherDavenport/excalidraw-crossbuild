@@ -19,5 +19,5 @@ editor.addEventListener("ready", () => {
 });
 await init();
 const doc = ExcalidrawDocument.newEmpty(undefined);
-doc.createElement("ellipse", JSON.stringify({ x: 100, y: 100, width: 200, height: 120 }));
+doc.createElement("ellipse", JSON.stringify({ x: 100, y: 100, width: 200, height: 120 }), undefined);
 editor.doc = doc;

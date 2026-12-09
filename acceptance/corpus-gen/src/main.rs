@@ -103,7 +103,7 @@ impl Session {
     }
 
     fn create(&mut self, ty: &str, opts: Value) -> String {
-        let r = self.doc.create_element(ty.into(), opts.to_string());
+        let r = self.doc.create_element(ty.into(), opts.to_string(), None);
         self.ok(&format!("create_element({ty}, {opts})"), r)
             .unwrap_or_default()
     }
@@ -218,7 +218,7 @@ impl Session {
             .create_element(
                 "image".into(),
                 json!({"x": 0, "y": 0, "width": w, "height": h, "fileId": file_id, "status": "saved"})
-                    .to_string(),
+                    .to_string(), None,
             )
             .unwrap();
         let el: Value = serde_json::from_str(&scratch.element_json(id).unwrap()).unwrap();
@@ -820,7 +820,7 @@ fn clipboard() -> Session {
     // copy from one document, paste in another (as between two apps)
     let other = ExcalidrawDocument::new_empty(measurer());
     let o1 = other
-        .create_element("diamond".into(), json!({"x": 0, "y": 0, "width": 100, "height": 100, "backgroundColor": "#d0bfff", "fillStyle": "solid"}).to_string())
+        .create_element("diamond".into(), json!({"x": 0, "y": 0, "width": 100, "height": 100, "backgroundColor": "#d0bfff", "fillStyle": "solid"}).to_string(), None)
         .unwrap();
     let clip3 = other.copy(Some(vec![o1]));
     s.ok("paste from other doc", s.doc.paste(clip3, 700.0, 500.0));

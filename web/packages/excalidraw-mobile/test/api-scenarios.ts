@@ -1059,5 +1059,96 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
         assert.true(bytesEqual(png, reopened.fileBytes(id)));
       },
     },
+
+    {
+      name: "aNewFrameAdoptsTheElementsInsideIt",
+      run: () => {
+        const doc = ExcalidrawDocument.newEmpty(new Mono());
+        const inside = doc.createElement("rectangle", rect(50, 50, 50, 50));
+        const across = doc.createElement("rectangle", rect(375, 50, 50, 50));
+        const frame = doc.createElement("frame", rect(0, 0, 400, 300));
+        assert.equal(el(doc, inside).frameId, frame);
+        assert.equal(el(doc, across).frameId, null);
+        assert.deepEqual(doc.selection().elementIds, [frame]);
+        // one undo step: the frame goes and the rectangle leaves it
+        assert.true(doc.undo());
+        assert.equal(el(doc, inside).frameId, null);
+        assert.equal(el(doc, frame).isDeleted, true);
+      },
+    },
+
+    {
+      name: "creatingThenTypingTextIsOneUndoStep",
+      run: () => {
+        const doc = ExcalidrawDocument.newEmpty(new Mono());
+        const r = doc.createElement("rectangle", rect(0, 0, 200, 100));
+        const label = doc.createElement("text", '{"x":0,"y":0,"text":"label"}', UndoCapture.Eventually);
+        assert.true(doc.bindText(r, label));
+        assert.equal(el(doc, label).containerId, r);
+        assert.true(doc.undo());
+        assert.equal(el(doc, label).isDeleted, true);
+        assert.equal(el(doc, r).isDeleted, false);
+      },
+    },
+
+    {
+      name: "doubleTapSaysWhatToEdit",
+      run: () => {
+        const doc = ExcalidrawDocument.newEmpty(new Mono());
+        const filled = doc.createElement(
+          "rectangle",
+          '{"x":0,"y":0,"width":200,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}',
+        );
+        // empty canvas: a new text at the point, moved up half a line (a
+        // lone selected shape would be the target wherever the tap lands)
+        doc.select([], false);
+        let target = doc.doubleTap(500, 500, none).editText!;
+        assert.deepEqual([target.textId, target.containerId, target.x], [undefined, undefined, 500]);
+        assert.true(target.y < 500);
+        // a filled shape: a new label at its centre
+        doc.select([], false);
+        target = doc.doubleTap(20, 20, none).editText!;
+        assert.deepEqual([target.textId, target.containerId, target.x, target.y], [undefined, filled, 100, 50]);
+        // its label, once it has one
+        const label = doc.createElement("text", '{"x":0,"y":0,"text":"hi"}', undefined);
+        assert.true(doc.bindText(filled, label));
+        doc.select([], false);
+        assert.equal(doc.doubleTap(20, 20, none).editText!.textId, label);
+        // Alt does nothing; nothing was created by any of these taps
+        assert.deepEqual(doc.doubleTap(20, 20, withMods({ alt: true })), {
+          enteredGroup: undefined,
+          editText: undefined,
+          embeddable: undefined,
+        });
+        assert.equal(JSON.parse(doc.elementsJson(false)).length, 2);
+      },
+    },
+    {
+      name: "insertImagesSizesCentersAndSelects",
+      run: () => {
+        const doc = ExcalidrawDocument.newEmpty(new Mono());
+        doc.setZoom(2);
+        doc.setViewportSize(1200, 800);
+        // a PNG header: 1000 x 500
+        const png = new Uint8Array([
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+          0, 0, 3, 232, 0, 0, 1, 244, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        const ids = doc.insertImages([{ mimeType: "image/png", bytes: toBuffer(png), id: undefined }], 100, 50);
+        const image = el(doc, single(ids));
+        // at most half the viewport (400px) on screen: 200 tall at zoom 2
+        assert.deepEqual([image.x, image.y, image.width, image.height], [-100, -50, 400, 200]);
+        assert.deepEqual(doc.fileIds(), [image.fileId]);
+        assert.deepEqual(doc.selection().elementIds, ids);
+        assert.true(doc.undo());
+        assert.false(doc.canUndo());
+        // a file that can't be read fails the call and changes nothing
+        const before = doc.elementsJson(true);
+        assert.throws(() =>
+          doc.insertImages([{ mimeType: "image/png", bytes: toBuffer(new Uint8Array([1, 2, 3])), id: undefined }], 0, 0),
+        );
+        assert.equal(doc.elementsJson(true), before);
+      },
+    },
   ];
 }

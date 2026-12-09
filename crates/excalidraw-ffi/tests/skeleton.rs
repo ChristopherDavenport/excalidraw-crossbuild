@@ -97,6 +97,7 @@ fn insert_skeleton_is_one_undo_step_and_selects_the_new_elements() {
         .create_element(
             "rectangle".into(),
             r#"{"x":-500,"y":-500,"width":10,"height":10}"#.into(),
+            None,
         )
         .unwrap();
     doc.set_active_tool(Tool::Rectangle, false);
