@@ -252,3 +252,74 @@ fn merge_puts_new_items_first_and_skips_known_ones() {
     assert_eq!(local.remove_items(vec![first, "missing".into()]), 1);
     assert_eq!(local.items().len(), 1);
 }
+
+#[test]
+fn item_svg_is_the_export_of_its_elements_without_background_or_fonts() {
+    let d = doc();
+    let a = rect(&d, 10.0, 20.0);
+    let b = d
+        .create_element(
+            "ellipse".into(),
+            r#"{"x":150,"y":20,"width":60,"height":40}"#.into(),
+            None,
+        )
+        .unwrap();
+    let lib = Arc::new(ExcalidrawLibrary::new_empty());
+    let id = d
+        .add_to_library(lib.clone(), Some(vec![a.clone(), b.clone()]))
+        .unwrap();
+
+    let svg = lib
+        .item_svg(id.clone(), false, Some(Arc::new(Mono)))
+        .unwrap()
+        .unwrap();
+    assert!(svg.starts_with("<svg"));
+    assert_eq!(
+        svg.matches("<g stroke-linecap=\"round\"").count(),
+        2,
+        "{svg}"
+    );
+    assert!(!svg.contains("style-fonts"));
+
+    // the same as the document's own export with the preview's options
+    let expected = d
+        .export_svg(Some(
+            r#"{"canvasBackgroundColor":false,"skipInliningFonts":true}"#.into(),
+        ))
+        .unwrap();
+    let start = expected.find("<style class=\"style-fonts\">").unwrap();
+    let end = start + expected[start..].find("</style>").unwrap() + "</style>".len();
+    let expected = format!("{}{}", &expected[..start], &expected[end..]);
+    assert_eq!(svg, expected);
+
+    // dark exports in the dark theme
+    let dark = lib
+        .item_svg(id.clone(), true, Some(Arc::new(Mono)))
+        .unwrap()
+        .unwrap();
+    assert_ne!(dark, svg);
+
+    assert_eq!(lib.item_svg("nope".into(), false, None).unwrap(), None);
+}
+
+#[test]
+fn item_canvas_export_draws_its_elements_without_background() {
+    let d = doc();
+    let a = rect(&d, 10.0, 20.0);
+    let b = rect(&d, 200.0, 20.0);
+    let lib = Arc::new(ExcalidrawLibrary::new_empty());
+    let id = d.add_to_library(lib.clone(), Some(vec![a, b])).unwrap();
+
+    let export = lib
+        .item_canvas_export(id, false, Some(Arc::new(Mono)))
+        .unwrap()
+        .unwrap();
+    assert_eq!(export.background, None);
+    assert_eq!(export.display_list.items.len(), 2);
+    // 290 × 50 plus the default padding of 10 on each side
+    assert_eq!((export.width, export.height), (310, 70));
+    assert_eq!(
+        lib.item_canvas_export("nope".into(), false, None).unwrap(),
+        None
+    );
+}

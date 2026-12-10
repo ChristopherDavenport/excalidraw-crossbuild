@@ -204,7 +204,11 @@ themselves as **Excalidraw Mobile Heading** (the Lilita One subsets) and
 PostScript names. The copyright and licence records, and the glyphs, are
 unchanged; `tests/reserved_names.rs` checks it. Everything we ship is built
 from those files: the Rust crate's `FontFace::data`, the `.so`/`.wasm`
-libraries and the npm package.
+libraries and the npm package. SVG exports (`exportSvg` in the FFI, unless
+`skipInliningFonts`) also distribute them: each face the texts use is
+embedded whole, as these renamed TrueType files (`data:font/ttf` URLs), not
+the original WOFF2, declared under the CSS family name (`"Lilita One"`,
+`"Cascadia"`, see below).
 
 What keeps the old names, on purpose: the CSS family names (`Family::css_name`:
 "Lilita One", "Cascadia") are upstream's identifiers for `fontFamily` 7 and 3

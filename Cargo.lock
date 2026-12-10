@@ -253,6 +253,7 @@ dependencies = [
 name = "excalidraw-ffi"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "excalidraw-core",
  "excalidraw-fonts",
  "serde_json",

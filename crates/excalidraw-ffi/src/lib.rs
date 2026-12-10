@@ -65,7 +65,7 @@ use excalidraw_core::render::display_list::{
     build_display_list, build_display_list_cached, DisplayList as CoreDisplayList,
     DisplayListCache, DisplayListConfig,
 };
-use excalidraw_core::render::export::{export_to_svg, ExportConfig};
+use excalidraw_core::render::export::{export_to_svg_with_font_faces, ExportConfig};
 use excalidraw_core::render::static_svg::FrameRendering;
 use excalidraw_core::restore::{load_scene, restore_elements, RestoreOptions};
 use excalidraw_core::scene::Scene;
@@ -1864,8 +1864,11 @@ impl ExcalidrawDocument {
     }
 
     /// The scene as an SVG document, as excalidraw.com's "Export image" →
-    /// SVG does (`exportToSvg`). Fonts are referenced by family name, not
-    /// embedded.
+    /// SVG does (`exportToSvg`). The bundled fonts its texts use are
+    /// embedded as `@font-face` rules with data URLs (whole unicode-range
+    /// faces, as TrueType: upstream subsets them to the glyphs used) unless
+    /// `skipInliningFonts` is `true`, which leaves the fonts referenced by
+    /// family name only.
     ///
     /// `config_json` is an optional JSON object of upstream's export
     /// options: `theme` (`"light"`/`"dark"`), `canvasBackgroundColor` (a CSS
@@ -1874,8 +1877,8 @@ impl ExcalidrawDocument {
     /// (`"none"`/`"contain"`), `origin` (`"canvas"`/`"content"`),
     /// `position` (`"center"`/`"topLeft"`), `frames`
     /// (`{"name","outline","clip"}` booleans), `embedScene` (embed the scene
-    /// in `<metadata>` so the SVG can be opened again), `reuseImages`,
-    /// `renderEmbeddables`. Unknown keys and values of the wrong type are
+    /// in `<metadata>` so the SVG can be opened again), `skipInliningFonts`,
+    /// `reuseImages`, `renderEmbeddables`. Unknown keys and values of the wrong type are
     /// ignored; a non-object is `InvalidJson`.
     #[uniffi::method(default(config_json = None))]
     pub fn export_svg(&self, config_json: Option<String>) -> Result<String, ExcalidrawError> {
@@ -1889,13 +1892,14 @@ impl ExcalidrawDocument {
         config.source = scene.source.clone();
         let elements: Vec<Value> = scene.visible().map(Element::to_json).collect();
         self.measurer.run(|| {
-            let svg = export_to_svg(
+            let svg = export_to_svg_with_font_faces(
                 &elements,
                 &scene.app_state,
                 &scene.files,
                 &config,
                 &self.measurer,
                 env.as_mut(),
+                &export::font_face_declarations,
             );
             Ok(svg.to_svg_string())
         })

@@ -8,13 +8,19 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use excalidraw_core::env::SystemEnv;
+use excalidraw_core::env::{Env, SystemEnv};
 use excalidraw_core::history::CaptureUpdateAction;
 use excalidraw_core::library::{
     add_to_library, get_library_items_hash, insert_library_items, merge_library_items,
     parse_library_json, serialize_library_as_json, LibraryError, LibraryItem,
 };
 
+use excalidraw_core::render::export::{
+    export_to_canvas, export_to_svg, CanvasBackground, ExportConfig,
+};
+use serde_json::Value;
+
+use crate::export::CanvasExport;
 use crate::{
     action_state, failed, Capture, ExcalidrawDocument, ExcalidrawError, Inner, Measurer,
     TextMeasurer,
@@ -78,6 +84,40 @@ impl ExcalidrawLibrary {
     }
 }
 
+impl ExcalidrawLibrary {
+    /// An item's elements as JSON, `None` if there is no such item.
+    fn item_elements(&self, id: &str) -> Option<Vec<Value>> {
+        let items = self.lock();
+        let item = items.iter().find(|item| item.id() == id)?;
+        Some(item.elements.iter().map(|e| e.to_json()).collect())
+    }
+}
+
+/// The export options of `exportLibraryItemToSvg`
+/// (`hooks/useLibraryItemSvg.ts`): `canvasBackgroundColor: false`, no
+/// files, no app state (so the default padding and scale).
+fn library_preview_config(dark: bool, env: &mut SystemEnv) -> ExportConfig {
+    ExportConfig {
+        dark,
+        canvas_background_color: CanvasBackground::Transparent,
+        skip_inlining_fonts: true,
+        now_ms: env.now_ms() as f64,
+        ..ExportConfig::default()
+    }
+}
+
+/// `exportedSvg.querySelector(".style-fonts")?.remove()`.
+fn remove_style_fonts(svg: &str) -> String {
+    let Some(start) = svg.find("<style class=\"style-fonts\">") else {
+        return svg.to_owned();
+    };
+    let Some(len) = svg[start..].find("</style>") else {
+        return svg.to_owned();
+    };
+    let end = start + len + "</style>".len();
+    format!("{}{}", &svg[..start], &svg[end..])
+}
+
 #[uniffi::export]
 impl ExcalidrawLibrary {
     /// An empty library.
@@ -129,6 +169,76 @@ impl ExcalidrawLibrary {
             &serde_json::Value::Array(elements),
             0,
         ))
+    }
+
+    /// An item's preview as an SVG string, as the web app's library menu
+    /// draws it (`exportLibraryItemToSvg` in `hooks/useLibraryItemSvg.ts`):
+    /// `exportScene` of the item's elements with no files,
+    /// `skipInliningFonts` and no background (`canvasBackgroundColor:
+    /// false`), then the `<style class="style-fonts">` element removed, as
+    /// upstream does before caching it. `None` if there is no such item.
+    /// Text is measured with the bundled fonts unless `measurer` is given.
+    ///
+    /// DEVIATION: upstream always exports in the light theme and lets CSS
+    /// (`filter: var(--theme-filter)`) darken it in dark mode; `dark`
+    /// instead exports with `theme: "dark"`, for apps without CSS filters.
+    /// Pass `false` and filter yourself to match upstream exactly.
+    #[uniffi::method(default(dark = false, measurer = None))]
+    pub fn item_svg(
+        &self,
+        id: String,
+        dark: bool,
+        measurer: Option<Arc<dyn TextMeasurer>>,
+    ) -> Result<Option<String>, ExcalidrawError> {
+        let Some(elements) = self.item_elements(&id) else {
+            return Ok(None);
+        };
+        let m = Measurer::new(measurer);
+        let mut env = SystemEnv::default();
+        let config = library_preview_config(dark, &mut env);
+        let svg = m.run(|| {
+            Ok(export_to_svg(
+                &elements,
+                &serde_json::Map::new(),
+                &serde_json::Map::new(),
+                &config,
+                &m,
+                &mut env,
+            )
+            .to_svg_string())
+        })?;
+        Ok(Some(remove_style_fonts(&svg)))
+    }
+
+    /// An item's preview to draw with a native renderer: the same picture as
+    /// [`ExcalidrawLibrary::item_svg`] (same options), as a bitmap export
+    /// (`exportToCanvas`): `width` × `height` pixels, no background (`None`),
+    /// and the display list in scene coordinates, offset by `scrollX`,
+    /// `scrollY`. Scale it to the thumbnail's size. `None` if there is no
+    /// such item.
+    #[uniffi::method(default(dark = false, measurer = None))]
+    pub fn item_canvas_export(
+        &self,
+        id: String,
+        dark: bool,
+        measurer: Option<Arc<dyn TextMeasurer>>,
+    ) -> Result<Option<CanvasExport>, ExcalidrawError> {
+        let Some(elements) = self.item_elements(&id) else {
+            return Ok(None);
+        };
+        let m = Measurer::new(measurer);
+        let mut env = SystemEnv::default();
+        let config = library_preview_config(dark, &mut env);
+        let export = m.run(|| {
+            Ok(export_to_canvas(
+                &elements,
+                &serde_json::Map::new(),
+                &config,
+                &m,
+                &mut env,
+            ))
+        })?;
+        Ok(Some(export.into()))
     }
 
     /// Remove the items with these ids. Returns how many were removed.

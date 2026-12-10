@@ -101,6 +101,9 @@ pub struct ExportConfig {
     pub exporting_frame: Option<Element>,
     /// Embed the scene in `<metadata>` (`embedScene`).
     pub embed_scene: bool,
+    /// `skipInliningFonts`: leave out the `@font-face` rules of an SVG
+    /// export (see [`export_to_svg_with_font_faces`]).
+    pub skip_inlining_fonts: bool,
     pub reuse_images: bool,
     pub render_embeddables: bool,
     /// `isTestEnv()`: tag each element's node with `data-id`.
@@ -133,6 +136,7 @@ impl Default for ExportConfig {
             frames: None,
             exporting_frame: None,
             embed_scene: false,
+            skip_inlining_fonts: false,
             reuse_images: true,
             render_embeddables: false,
             test_data_ids: false,
@@ -147,8 +151,8 @@ impl ExportConfig {
     /// Reads upstream's JSON config (`theme`, `canvasBackgroundColor`,
     /// `padding`, `scale`, `x`, `y`, `width`, `height`, `maxWidthOrHeight`,
     /// `widthOrHeight`, `fit`, `origin`, `position`, `frames`, `embedScene`,
-    /// `reuseImages`, `renderEmbeddables`) onto `self`. Unknown keys and
-    /// values of the wrong type are ignored.
+    /// `skipInliningFonts`, `reuseImages`, `renderEmbeddables`) onto
+    /// `self`. Unknown keys and values of the wrong type are ignored.
     pub fn apply_json(&mut self, config: &JsonMap) {
         let num = |k: &str| config.get(k).and_then(Value::as_f64);
         let boolean = |k: &str| config.get(k).and_then(Value::as_bool);
@@ -196,6 +200,7 @@ impl ExportConfig {
             });
         }
         self.embed_scene = boolean("embedScene").unwrap_or(self.embed_scene);
+        self.skip_inlining_fonts = boolean("skipInliningFonts").unwrap_or(self.skip_inlining_fonts);
         self.reuse_images = boolean("reuseImages").unwrap_or(self.reuse_images);
         self.render_embeddables = boolean("renderEmbeddables").unwrap_or(self.render_embeddables);
     }
@@ -610,10 +615,11 @@ pub fn config_export_dimension(
 ///
 /// `elements` are restored first (see [`config_export_dimension`]).
 ///
-/// DEVIATION: fonts are never inlined (upstream's `skipInliningFonts: true`
-/// output): the `<style class="style-fonts">` element has no `@font-face`
-/// rules. Embedded scenes are compressed with zlib rather than pako, so the
-/// base64 differs while the decoded scene is the same.
+/// Fonts are not inlined (upstream's `skipInliningFonts: true` output): the
+/// `<style class="style-fonts">` element has no `@font-face` rules. See
+/// [`export_to_svg_with_font_faces`] to inline them. Embedded scenes are
+/// compressed with zlib rather than pako, so the base64 differs while the
+/// decoded scene is the same.
 pub fn export_to_svg(
     elements: &[Value],
     app_state: &JsonMap,
@@ -621,6 +627,27 @@ pub fn export_to_svg(
     config: &ExportConfig,
     m: &dyn TextMeasurer,
     env: &mut dyn Env,
+) -> SvgExport {
+    export_to_svg_with_font_faces(elements, app_state, files, config, m, env, &|_| Vec::new())
+}
+
+/// [`export_to_svg`], inlining fonts as upstream does unless
+/// `config.skipInliningFonts` (`Fonts.generateFontFaceDeclarations` in
+/// `fonts/Fonts.ts`): `font_faces` gets the exported elements and returns
+/// the `@font-face` declarations for the `<style class="style-fonts">`
+/// element, in order. It is not called when
+/// [`ExportConfig::skip_inlining_fonts`] is set.
+///
+/// The core has no font files; the caller (the FFI, from
+/// `excalidraw-fonts`) supplies the declarations.
+pub fn export_to_svg_with_font_faces(
+    elements: &[Value],
+    app_state: &JsonMap,
+    files: &JsonMap,
+    config: &ExportConfig,
+    m: &dyn TextMeasurer,
+    env: &mut dyn Env,
+    font_faces: &dyn Fn(&[Element]) -> Vec<String>,
 ) -> SvgExport {
     let ExportDimensions {
         elements,
@@ -720,10 +747,16 @@ pub fn export_to_svg(
         }
     }
 
-    // inline font faces (never: see the DEVIATION above)
+    // inline font faces
+    let font_faces = if config.skip_inlining_fonts {
+        Vec::new()
+    } else {
+        font_faces(&elements)
+    };
+    let delimiter = "\n      "; // 6 spaces
     let style = doc.create_element("style");
     doc.set_attr(style, "class", "style-fonts");
-    let style_text = doc.create_text("\n      ");
+    let style_text = doc.create_text(&format!("{delimiter}{}", font_faces.join(delimiter)));
     doc.append(style, style_text);
     doc.append(defs, style);
 

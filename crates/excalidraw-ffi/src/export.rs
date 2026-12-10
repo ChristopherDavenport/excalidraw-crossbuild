@@ -119,3 +119,90 @@ impl ExcalidrawDocument {
         })
     }
 }
+
+/// The `@font-face` declarations an SVG export inlines
+/// (`Fonts.generateFontFaceDeclarations` in `packages/excalidraw/fonts/Fonts.ts`):
+/// for each bundled family the text elements use, in order of first use,
+/// each face whose `unicode-range` covers one of the characters of that
+/// family's `originalText`s (`ExcalidrawFontFace.toCSS`). Excalifont text
+/// with CJK characters also gets the Xiaolai faces covering them, declared
+/// first. Local (Helvetica) and custom families have no bundled faces and
+/// are left out, as upstream does for local and unresolvable ones.
+///
+/// DEVIATION: upstream subsets each face to the characters used (HarfBuzz)
+/// and inlines it as WOFF2; we inline each needed face whole, as the
+/// TrueType file `excalidraw-fonts` bundles (`data:font/ttf`): bigger output,
+/// same rendering. The `unicode-range` is written from the parsed ranges
+/// (`U+100-2af`), which may differ in spelling from upstream's
+/// (`U+0100-02af`) but not in meaning.
+pub(crate) fn font_face_declarations(elements: &[Element]) -> Vec<String> {
+    use base64::Engine;
+    use excalidraw_core::model::FontFamily;
+    use excalidraw_core::text::font::{
+        get_font_family_fallbacks, get_font_metadata, CJK_HAND_DRAWN_FALLBACK_FONT,
+    };
+    use excalidraw_core::text::wrapping::contains_cjk;
+    use excalidraw_fonts::Family;
+
+    // getUniqueFamilies + getCharsPerFamily
+    let mut families: Vec<(FontFamily, Vec<char>)> = Vec::new();
+    for t in elements.iter().filter_map(Element::text) {
+        let i = match families.iter().position(|(f, _)| *f == t.font_family) {
+            Some(i) => i,
+            None => {
+                families.push((t.font_family.clone(), Vec::new()));
+                families.len() - 1
+            }
+        };
+        let chars = &mut families[i].1;
+        for c in t.original_text.chars() {
+            if !chars.contains(&c) {
+                chars.push(c);
+            }
+        }
+    }
+
+    // the CJK hand-drawn fallback, for the (one) family that has it
+    let mut ordered: Vec<(Option<Family>, &[char])> = Vec::new();
+    if let Some((_, chars)) = families
+        .iter()
+        .find(|(f, _)| get_font_family_fallbacks(f).contains(&CJK_HAND_DRAWN_FALLBACK_FONT))
+    {
+        if contains_cjk(&chars.iter().collect::<String>()) {
+            ordered.push((Some(Family::Xiaolai), chars));
+        }
+    }
+    for (family, chars) in &families {
+        // `metadata.local`: don't inline local fonts (Helvetica)
+        let bundled = match family {
+            FontFamily::Id(id) if !get_font_metadata(family).local => Family::from_id(*id),
+            _ => None,
+        };
+        ordered.push((bundled, chars));
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    for (family, chars) in ordered {
+        let Some(family) = family else { continue };
+        for face in family.faces() {
+            if !chars.iter().any(|&c| face.in_range(c)) {
+                continue;
+            }
+            let ranges = face.unicode_range_css();
+            let descriptors = if ranges.is_empty() {
+                String::new()
+            } else {
+                format!(" unicode-range: {ranges};")
+            };
+            let css = format!(
+                "@font-face {{ font-family: {}; src: url(data:font/ttf;base64,{});{descriptors} }}",
+                Value::String(face.family_name().to_owned()),
+                base64::engine::general_purpose::STANDARD.encode(face.data()),
+            );
+            if !out.contains(&css) {
+                out.push(css);
+            }
+        }
+    }
+    out
+}

@@ -6,8 +6,8 @@
 //! each session's scene as:
 //!
 //! - `<name>.excalidraw`      `to_json(false)`
-//! - `<name>.excalidraw.svg`  `export_svg({"embedScene":true})`
-//! - `<name>.dark.svg`        `export_svg({"theme":"dark","padding":24})`
+//! - `<name>.excalidraw.svg`  `export_svg({"embedScene":true,"skipInliningFonts":true})`
+//! - `<name>.dark.svg`        `export_svg({"theme":"dark","padding":24,"skipInliningFonts":true})`
 //! - `<name>.excalidraw.png`  a blank raster with the scene embedded (the FFI
 //!                            has no PNG export, see acceptance/README.md)
 //! - `<name>.excalidraw.md`   `to_obsidian_markdown(Some(true))`
@@ -352,8 +352,9 @@ fn diff_elements(before: &Value, after: &Value) -> Vec<String> {
 // output
 // ---------------------------------------------------------------------------
 
-const EMBED: &str = r#"{"embedScene":true}"#;
-const DARK: &str = r#"{"theme":"dark","padding":24}"#;
+// compared with upstream's export, which the harness runs with `skipInliningFonts`
+const EMBED: &str = r#"{"embedScene":true,"skipInliningFonts":true}"#;
+const DARK: &str = r#"{"theme":"dark","padding":24,"skipInliningFonts":true}"#;
 
 fn svg_size(svg: &str) -> (u32, u32) {
     let attr = |name: &str| -> u32 {

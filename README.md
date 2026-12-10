@@ -28,7 +28,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 | Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
 | Undo/redo, change capture for sync | `packages/history` (`store.ts`, `delta.ts`, `history.ts`), `actionHistory.tsx` | 21 golden cases (193 steps: elements, both stacks, emitted increments), 19 ported tests |
 | Selection, hit testing, tap/drag/box-select/double-tap gestures, transform handles, selection overlay | `App.selection.ts`, `App.selectionTool.ts`, `selection.ts`, `transformHandles.ts`, `resizeTest.ts`, `interactiveScene.ts` | 7 golden cases driving the real editor (184 steps), 1 golden case of handle geometry, 51 ported tests |
-| Libraries (`.excalidrawlib` v1 and v2): load, save, merge, add the selection, insert items | `data/library.ts`, `data/blob.ts`, `data/json.ts`, `restoreLibraryItems`, `actionAddToLibrary.ts`, `App.addElementsFromPasteOrLibrary` | 4 golden cases (38 steps), 11 ported tests, FFI tests |
+| Libraries (`.excalidrawlib` v1 and v2): load, save, merge, add the selection, insert items, item thumbnails (`itemSvg`, `itemCanvasExport`) | `data/library.ts`, `hooks/useLibraryItemSvg.ts`, `data/blob.ts`, `data/json.ts`, `restoreLibraryItems`, `actionAddToLibrary.ts`, `App.addElementsFromPasteOrLibrary` | 4 golden cases (38 steps), 11 ported tests, FFI tests |
 | Skeleton API (`convertToExcalidrawElements`): labels, arrows bound to existing or new shapes, frames' children | `packages/element/src/transform.ts` | 47 golden cases (62 steps) from upstream's `transform.test.ts` |
 | Obsidian `.excalidraw.md` | the plugin's file format (no plugin code; it is AGPL) | 29 real vault files round-trip byte for byte; lz-string against the JS package |
 
@@ -36,7 +36,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 
 - **Arrows:** the binding strategy behind upstream's `COMPLEX_BINDINGS` flag (off by default), and binding new text to an arrow's end with the text tool. Dragging arrow ends, binding while dragging, elbow routing, the focus-point handles and dragging a label along its arrow are supported.
 - **Rendering details:**
-  - SVG export doesn't inline font data (apps get the font files from `excalidraw-fonts`);
+  - SVG export inlines each font face the texts use whole, as TrueType (upstream subsets it to the glyphs used, as WOFF2), so a short Excalifont text adds about 80 KB; `skipInliningFonts` leaves them out;
   - embeddables are exported as links, not iframes;
   - sticky-note dates use UTC.
 - **Fonts:**
@@ -46,8 +46,8 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Obsidian:** adding new embedded images to the vault.
 - **Selection tool:** links; snapping to other elements while resizing, drawing or editing line points (drags snap to the grid and to elements); the grab cursor over an arrow's label (the API reports no cursors). Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
-  - each edit commits a snapshot of the whole scene, an O(n) copy (upstream shares unchanged objects).
-- **Libraries:** item thumbnails (draw `itemElementsJson`), installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
+  - each commit still walks the whole scene (as upstream does) and builds an id map of it, but unchanged elements are shared with the previous snapshot, not copied: ~1 ms for a one-element edit on 2,000 elements, ~0.45 ms of it the commit (`cargo bench -p excalidraw-ffi --bench history_commit`).
+- **Libraries:** installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, an overlay renderer, a ready-made `ExcalidrawEditorView` with text editing, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift (`ios/`): the API scenarios and the renderer's and editor's platform-neutral parts pass on Linux; the CoreGraphics renderer and the UIKit `ExcalidrawEditorView` are written but have never been compiled: the iOS build and the simulator run only in CI (`.github/workflows/swift.yml`), which hasn't run yet, as the repository has no remote. There is no iOS sample app yet. Nothing is published (npm, Maven, Swift packages).
 - **Web:**
   - not published to npm yet; `package.json` has a placeholder `repository`;

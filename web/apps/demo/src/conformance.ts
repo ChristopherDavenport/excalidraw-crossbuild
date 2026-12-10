@@ -292,7 +292,9 @@ export async function runCase(name: string): Promise<StepResult[]> {
     const doc = ExcalidrawDocument.open(bytes.buffer as ArrayBuffer, mono);
     try {
       const config = op.config ? JSON.stringify(op.config) : undefined;
-      const ourSvg = doc.exportSvg(config);
+      // upstream's expected SVGs are generated without inlined fonts
+      // (golden/generate.test.ts `skipInliningFonts: true`)
+      const ourSvg = doc.exportSvg(JSON.stringify({ ...(op.config ?? {}), skipInliningFonts: true }));
       const svgDiff = firstDifference(body(ourSvg), body(upstreamSvg));
       const layout = doc.exportCanvas(config);
       const images = await loadSceneImages(doc);

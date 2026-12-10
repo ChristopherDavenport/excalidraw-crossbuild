@@ -321,7 +321,10 @@ impl Store {
         let synced = elements.map(|elements| sync_invalid_indices_immutable(elements, env));
         let scheduled = current.maybe_clone(
             action,
-            synced.as_ref().map(|e| elements_map_shared(e)).as_ref(),
+            synced
+                .as_ref()
+                .map(|e| elements_map_shared(e, &current.elements))
+                .as_ref(),
             app_state,
             env,
         );
@@ -344,7 +347,12 @@ impl Store {
     ) {
         self.flush_micro_actions(history.as_deref_mut(), env);
         let action = self.get_scheduled_macro_action();
-        let elements = elements.map(elements_map);
+        // `processAction` returns before reading the elements; skip the map
+        if action == CaptureUpdateAction::Eventually && self.increments.is_none() {
+            self.scheduled_macro_actions.clear();
+            return;
+        }
+        let elements = elements.map(|e| elements_map_shared(e, &self.snapshot.elements));
         self.process_action(action, elements.as_ref(), app_state, history, env);
         self.scheduled_macro_actions.clear();
     }
@@ -481,9 +489,27 @@ impl Store {
     }
 }
 
-/// `arrayToMap(elements)` over elements that become the snapshot's copies.
-fn elements_map_shared(elements: &[Element]) -> SceneElementsMap {
-    elements_map(elements)
+/// `arrayToMap(elements)` for `snapshot.maybeClone`, sharing the elements
+/// that `snapshot` already holds unchanged (same id, version and
+/// versionNonce) instead of copying them, so a commit deep-copies only the
+/// changed elements, as upstream's snapshot does. `detectChangedElements`
+/// reads only the id and version of an element whose version isn't higher
+/// than the snapshot's, so the result is the same as with copies.
+fn elements_map_shared(elements: &[Element], snapshot: &SceneElementsMap) -> SceneElementsMap {
+    elements
+        .iter()
+        .map(|e| {
+            let element = match snapshot.get(&e.id) {
+                Some(prev)
+                    if prev.version == e.version && prev.version_nonce == e.version_nonce =>
+                {
+                    prev.clone()
+                }
+                _ => Arc::new(e.clone()),
+            };
+            (e.id.clone(), element)
+        })
+        .collect()
 }
 
 /// The observed app state of a `HistoryAppState`, for hosts.

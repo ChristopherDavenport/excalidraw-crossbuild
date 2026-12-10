@@ -125,7 +125,7 @@ Checks after drag performance stage 1:
   1. ~~The API gaps~~ (done; see "API gaps (done)").
   2. iOS: the renderer and sample app; the CI needs a GitHub remote, which only the user can add.
   3. ~~The selection tool's missing features~~ (done; see "Selection tool, item 3"): Alt-drag duplication, the lasso, the arrows' focus-point handles and label dragging, cropping, grid and object snapping for drags.
-  4. Smaller items: history sharing unchanged elements, library thumbnails, ~~Obsidian CRLF~~ (done), SVG font inlining.
+  4. ~~Smaller items~~ (done 2026-12-09): history sharing unchanged elements, library thumbnails, Obsidian CRLF, SVG font inlining; see "Smaller items (done)".
   5. Pre-release checks: OFL reserved names (renamed for now; **the final decision is open, before release**, see "Known gaps"), and Safari measurement (needs a Mac).
 - **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (the workflow is written; it runs once the repo has a GitHub remote). Not yet decided: whether stage 2 of item 2 or item 3 comes next, and when to write the iOS renderer and sample app.
 - **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
@@ -583,13 +583,20 @@ The user asked for native parity with the web Lit editor (2026-12-09).
   - Apple-only code, **never compiled yet**: `CoreGraphicsRenderer`, `AppleResources` (bundled fonts with CoreText, images with ImageIO) and `ExcalidrawEditorView` (UIKit). The macOS CI's `swift test` and the simulator's `-Package` scheme will compile it once the repo has a GitHub remote. Expect fixes then.
   - No bitmap caching yet: it redraws the culled display list each frame.
 
+## Smaller items (done): how they fit together
+
+- **History:** `Store::commit` no longer deep-copies the scene: `elements_map_shared` (`history/store.rs`) reuses the previous snapshot's `Arc<Element>` when id, version and versionNonce match. 2,000 elements, one edit: commit 1.27 → 0.45 ms, `update_element` end to end 1.72 → ~1.0 ms (`cargo bench -p excalidraw-ffi --bench history_commit`). Still O(n) cheap work per commit, as upstream.
+- **Library thumbnails:** `ExcalidrawLibrary::item_svg(id, dark)` (upstream `exportLibraryItemToSvg`, `useLibraryItemSvg.ts`) and `item_canvas_export(id, dark)` for native renderers. `DEVIATION:` `dark` exports in the dark theme; upstream darkens the preview with a CSS filter. No platform scenario yet (Rust tests only).
+- **SVG fonts:** `exportSvg` inlines the faces its texts use (`@font-face` with data URLs, upstream's default); `skipInliningFonts: true` leaves them out. Core takes the declarations from the caller (`export_to_svg_with_font_faces`); the FFI builds them from `excalidraw-fonts` (`font_face_declarations` in `ffi/src/export.rs`). `DEVIATION:` whole faces as TrueType, not glyph subsets as WOFF2: a short Excalifont text exports at ~83 KB (upstream: a few KB). Follow-up: carry the original WOFF2 into the binary (~+0.8 MB) and/or subset. The golden, conformance and acceptance comparisons export with `skipInliningFonts`, as upstream's expected files are generated.
+- **Obsidian CRLF:** see "Obsidian CRLF (done)".
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
 
 - **API gaps found by the Android and acceptance tests:** all closed on 2026-12-09 (see "API gaps (done)").
 - **TypeScript defaults (fixed):** ubrn's generated `*Like` interfaces dropped UniFFI default arguments; `web/packages/excalidraw-mobile/scripts/fix-interface-defaults.mjs`, run by `pnpm generate`, makes them optional as in the classes. Remove it once ubrn does this itself.
-- **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measured at item 7: a commit costs ~1 ms on 2,000 elements, so it is not a bottleneck yet.
+- **History performance:** a commit shares unchanged elements (same id, version and versionNonce) with the previous snapshot, as upstream does, and deep-copies only the changed ones (`elements_map_shared` in `history/store.rs`). Bench `history_commit` (2,000 elements, one strokeColor edit, medians): `update_element` 1.72 → ~1.0 ms; `Store::commit` of an unchanged scene 1.27 → 0.44 ms. What's left is O(n) key/Arc map building and id lookups.
 - **iOS:** the Swift API and the renderer's and editor's platform-neutral parts are tested on Linux; the CoreGraphics/UIKit code, the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.

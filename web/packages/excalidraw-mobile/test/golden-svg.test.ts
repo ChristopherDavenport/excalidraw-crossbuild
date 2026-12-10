@@ -36,7 +36,8 @@ describe("exportSvg matches upstream", () => {
       run(`${name} step ${i}`, () => {
         const bytes = new TextEncoder().encode(JSON.stringify(c.input));
         const doc = ExcalidrawDocument.open(bytes.buffer as ArrayBuffer, mono);
-        const got = doc.exportSvg(op.config ? JSON.stringify(op.config) : undefined);
+        // the harness exports with `skipInliningFonts: true` (generate.test.ts)
+        const got = doc.exportSvg(JSON.stringify({ ...op.config, skipInliningFonts: true }));
         expect(body(got)).toBe(body(step.svg));
       });
     });
