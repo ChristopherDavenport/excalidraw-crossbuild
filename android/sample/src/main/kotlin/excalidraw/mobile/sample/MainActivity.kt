@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Bundle
 import android.util.Log
@@ -25,6 +26,9 @@ import excalidraw.mobile.SceneImages
 import uniffi.excalidraw_ffi.Bounds
 import uniffi.excalidraw_ffi.DisplayList
 import uniffi.excalidraw_ffi.ExcalidrawDocument
+import uniffi.excalidraw_ffi.PointerKind
+import uniffi.excalidraw_ffi.PointerModifiers
+import uniffi.excalidraw_ffi.Tool
 import java.io.File
 
 class MainActivity : Activity() {
@@ -44,10 +48,18 @@ class MainActivity : Activity() {
             text = "Save"
             setOnClickListener { save() }
         }
+        val lasso = Button(this).apply {
+            text = "Lasso"
+            setOnClickListener {
+                scene.lasso = !scene.lasso
+                text = if (scene.lasso) "Move" else "Lasso"
+            }
+        }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xFFF1F3F5.toInt())
             addView(save)
+            addView(lasso)
             addView(status)
         }
         setContentView(
@@ -68,7 +80,9 @@ class MainActivity : Activity() {
 
 /**
  * Draws the document; dragging an element moves it through the API,
- * dragging elsewhere pans, and two fingers zoom.
+ * dragging elsewhere pans, and two fingers zoom. In [lasso] mode a finger
+ * draws a lasso with the document's lasso tool (`Tool.LASSO` and the
+ * pointer API), which selects what it encloses.
  */
 class SceneView(
     context: Context,
@@ -90,6 +104,28 @@ class SceneView(
         strokeWidth = 2f
         pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
     }
+
+    /** The lasso trail: upstream's selection colour, dashed, filled faintly. */
+    private val lassoStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFF6965DB.toInt()
+        strokeWidth = 1.5f
+        pathEffect = DashPathEffect(floatArrayOf(7f, 7f), 0f)
+    }
+    private val lassoFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x0D6965DB
+    }
+    private val noModifiers = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
+
+    /** Touches draw a lasso instead of moving and panning. */
+    var lasso = false
+        set(value) {
+            field = value
+            selected = null
+            doc.setActiveTool(if (value) Tool.LASSO else Tool.SELECTION, false)
+            invalidate()
+        }
 
     init {
         val density = resources.displayMetrics.density
@@ -143,6 +179,7 @@ class SceneView(
         canvas.save()
         canvas.concat(view)
         renderer.drawBitmaps(canvas, list, view, zooming)
+        if (lasso) drawLasso(canvas)
         selected?.let { id ->
             list.items.firstOrNull { it.elementId == id }?.let { item ->
                 val r = ExcalidrawCanvasRenderer.localBounds(item, RectF())
@@ -154,6 +191,46 @@ class SceneView(
             }
         }
         canvas.restore()
+    }
+
+    /** The lasso's trail while it is drawn, and the elements it selected. */
+    private fun drawLasso(canvas: Canvas) {
+        val scale = view.mapRadius(1f)
+        doc.lassoPath()?.takeIf { it.size > 1 }?.let { points ->
+            val path = Path()
+            path.moveTo(points[0].x.toFloat(), points[0].y.toFloat())
+            for (p in points.drop(1)) path.lineTo(p.x.toFloat(), p.y.toFloat())
+            canvas.drawPath(path, lassoFill)
+            lassoStroke.strokeWidth = 1.5f / scale
+            canvas.drawPath(path, lassoStroke)
+        }
+        val ids = doc.selection().elementIds.toSet()
+        selectionPaint.strokeWidth = 2f / scale
+        for (item in list.items) {
+            if (item.elementId !in ids) continue
+            val r = ExcalidrawCanvasRenderer.localBounds(item, RectF())
+            r.inset(-6f / scale, -6f / scale)
+            canvas.save()
+            canvas.concat(ExcalidrawCanvasRenderer.itemMatrix(item))
+            canvas.drawRect(r, selectionPaint)
+            canvas.restore()
+        }
+        selectionPaint.strokeWidth = 2f
+    }
+
+    /** A touch in [lasso] mode: the document's pointer API does the rest. */
+    private fun onLassoTouch(e: MotionEvent, p: FloatArray) {
+        val (x, y) = p[0].toDouble() to p[1].toDouble()
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> doc.pointerDown(x, y, PointerKind.TOUCH, noModifiers, 0.5)
+            MotionEvent.ACTION_MOVE -> doc.pointerMove(x, y, noModifiers, 0.5)
+            MotionEvent.ACTION_UP -> {
+                val n = doc.pointerUp(x, y, noModifiers).selection.elementIds.size
+                onStatus("Lasso selected $n element" + if (n == 1) "" else "s")
+            }
+            MotionEvent.ACTION_CANCEL -> doc.pointerCancel(x, y)
+        }
+        invalidate()
     }
 
     /**
@@ -203,6 +280,10 @@ class SceneView(
             return true
         }
         val p = toScene(e)
+        if (lasso) {
+            onLassoTouch(e, p)
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val hit = ExcalidrawCanvasRenderer.hitTest(list, p[0].toDouble(), p[1].toDouble())

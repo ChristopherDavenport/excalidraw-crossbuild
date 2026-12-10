@@ -8,6 +8,7 @@
 //! | [`insert_images`] | inserting image files: `App.insertImages`, `initializeImage`, `newImagePlaceholder`, `getImageNaturalDimensions` (`excalidraw/components/App.tsx`) |
 //! | [`selection`] | `packages/element/src/selection.ts` (`getSelectedElements`, `getElementsWithinSelection`, ...), `selectGroupsForSelectedElements` (`excalidraw/components/App.selection.ts`) |
 //! | [`app_text`] | what a text edit is about: the queries of `AppText` and the target resolution of `startTextEditing` (`excalidraw/components/App.text.ts`) |
+//! | [`arrow_text`] | dragging an arrow's label along it: `AppArrowText` (`excalidraw/components/App.arrowText.ts`), `LinearElementEditor.handleBoundTextDragging` |
 //! | [`app_selection`] | the rest of `excalidraw/components/App.selection.ts` (`getSelectionStateForElements` and friends, `AppSelection`) |
 //! | [`lasso`] | `packages/excalidraw/lasso/` (`getLassoSelectedElementIds`, `LassoTrail` without the drawing) |
 //! | [`selection_tool`] | the selection tool's selection: `AppSelectionTool` (`excalidraw/components/App.selectionTool.ts`) and the parts of `App.tsx` it relies on, `actionSelectAll` |
@@ -39,6 +40,7 @@
 
 pub mod app_selection;
 pub mod app_text;
+pub mod arrow_text;
 pub mod delete;
 pub mod drawing_tool;
 pub mod duplicate;

@@ -1138,10 +1138,6 @@ impl Default for LinearEditorInitialState {
 /// editor proper (`is_editing`) shows and edits every point.
 ///
 /// Upstream's object is replaced on every change; here it is a value.
-///
-/// DEVIATION: the focus point handles of bound arrows
-/// (`hoveredFocusPointBinding`, `draggedFocusPointBinding`) are not
-/// modeled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinearElementEditor {
     pub element_id: String,
@@ -1170,6 +1166,11 @@ pub struct LinearElementEditor {
     pub custom_line_angle: Option<f64>,
     /// `isEditing`: the editor proper is open.
     pub is_editing: bool,
+    /// The focus point handles of a bound arrow:
+    /// `hoveredFocusPointBinding`, `draggedFocusPointBinding`, and the
+    /// `pointerOffset` and `initialState.arrowOtherEndpointInitialBinding`
+    /// a focus point's pointer down sets.
+    pub focus: super::focus::FocusPointState,
 }
 
 impl LinearElementEditor {
@@ -1193,6 +1194,7 @@ impl LinearElementEditor {
             elbowed: is_elbow_arrow(element),
             custom_line_angle: None,
             is_editing,
+            focus: super::focus::FocusPointState::default(),
         }
     }
 

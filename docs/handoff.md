@@ -69,6 +69,13 @@ Checks after stage 3 (web) and item 4 (web only; no Rust, Kotlin or Swift change
 - **Browsers:** 11/11 in each of Chromium, Firefox and WebKit (conformance, 32/32 scenarios, editor, 4 gesture tests, 4 text-editing tests); `PERF=1` passes in all three.
 - **Conformance:** every step within tolerance, and the bitmap-cached canvas within 0.039 % of the direct one.
 
+Checks after item 3, the selection tool (2026-12-09):
+- **Rust:** 790 tests pass, both clippy runs are clean, golden is 198 cases and 1387 steps exact.
+- **Kotlin (JVM):** 49/49 (37 API scenarios). **Swift (Linux):** 38/38.
+- **Web:** Node.js 78 pass, 2 skipped; browsers 48 pass, 3 skipped (perf) across Chromium, Firefox and WebKit, with `editor-lasso` and `editor-overlays`; `check-packages.sh` ok.
+- **Acceptance (`SKIP_APP=1`):** exit 0.
+- **Emulator:** 50/50; the render comparison shows only its known difference. The sample builds, and its Lasso button, driven with `adb input motionevent`, selected the 3 elements inside a loop.
+
 Checks after the API gaps, frame names and Obsidian CRLF (2026-12-09):
 - **Rust:** 729 tests pass, both clippy runs are clean, golden is 197 cases and 1373 steps exact.
 - **Kotlin (JVM):** 48/48 (36 API scenarios, `JvmLibraryTest`, `FrameNameTextTest`). **Swift (Linux):** 37/37.
@@ -117,7 +124,7 @@ Checks after drag performance stage 1:
 - **2026-12-09: not releasing yet.** The user asked to commit the packaging work (`6a04095`) and then "run down all of" the open items, in this order:
   1. ~~The API gaps~~ (done; see "API gaps (done)").
   2. iOS: the renderer and sample app; the CI needs a GitHub remote, which only the user can add.
-  3. The selection tool's missing features: ~~Alt-drag duplication~~, ~~the lasso~~ (done; see "Selection tool, item 3"), then the arrows' focus-point handles and label dragging (arrow-end dragging itself was already ported), cropping, grid and object snapping.
+  3. ~~The selection tool's missing features~~ (done; see "Selection tool, item 3"): Alt-drag duplication, the lasso, the arrows' focus-point handles and label dragging, cropping, grid and object snapping for drags.
   4. Smaller items: history sharing unchanged elements, library thumbnails, ~~Obsidian CRLF~~ (done), SVG font inlining.
   5. Pre-release checks: OFL reserved names (renamed for now; **the final decision is open, before release**, see "Known gaps"), and Safari measurement (needs a Mac).
 - **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (the workflow is written; it runs once the repo has a GitHub remote). Not yet decided: whether stage 2 of item 2 or item 3 comes next, and when to write the iOS renderer and sample app.
@@ -544,10 +551,15 @@ The gaps the Android and acceptance tests found, closed on 2026-12-09:
 
 `obsidian.rs` reads CRLF files by normalizing to LF and mapping positions back, so unchanged bytes are copied from the original. Regenerated sections use the file's majority line ending (ties: the first line's); new files are LF. Fixtures `tests/data/obsidian/crlf-*` (derived from LF fixtures; `.gitattributes` keeps their bytes).
 
-## Selection tool, item 3 (in progress): how it fits together
+## Selection tool, item 3 (done): how it fits together
 
 - **Alt-drag duplication:** `duplicate_dragged_selection` (`actions/duplicate.rs`), upstream's `duplicateDraggedSelection`, called by the FFI's `pointer_move` on the first move with Alt (`SelectionPointerDown::has_been_duplicated`). The originals go back, the copies are dragged and selected; releasing Alt keeps them, as upstream. Its seeds are drawn after `duplicate_elements`, where upstream's overrides run. `DEVIATION:`s: list markers of copied text aren't advanced; the host's `onDuplicate` isn't modelled.
 - **The lasso:** core `actions/lasso.rs` (`get_lasso_selected_element_ids`, `LassoSession`, `select_elements_from_ids`; upstream's `lasso/utils.ts` and `LassoTrail`, with its unit tests from `lasso.test.tsx`). FFI `ffi/src/lasso.rs`: `Tool::Lasso`, `PointerAction::Lasso`, `lasso_path() -> Option<Vec<ScenePoint>>` for the app to draw; Ctrl/Cmd+Alt from the selection tool, and Alt during a box selection, switch to it (`shouldStartLassoSelection`). The Lit editor draws the trail (still, dashed; upstream's is animated) and has a lasso tool (`editor-lasso.spec.ts`). `DEVIATION:`s: on touch, a press on an element goes to the selection tool; releasing Alt keeps a lasso. Android's sample has no lasso button yet.
+- **Arrow labels:** `actions/arrow_text.rs` (upstream `App.arrowText.ts` `maybeDragLabel`, `LinearElementEditor.handleBoundTextDragging`), wired into `line_editor.rs`: pointer down on a selected arrow's label grabs it (`EditorPointerDown::hit_bound_text`, `SelectionPointerDown::hit_arrow_label`), the move slides it (`labelPosition`), pointer up skips rebinding the arrow. The grab cursor on hover is not reported (the API has no cursors).
+- **Focus points:** `geometry/focus.rs` (upstream `arrows/focus.ts`), state in `LinearElementEditor::focus`, wired into the line editor's hover, pointer down, drag and up; drawn from `SelectionOverlay::focus_points` (`FocusPointHandle`). `bind_binding_element_with` is `pub(crate)` so the drag binds at the view's zoom.
+- **Cropping:** math in `geometry/crop_element.rs` (upstream `cropElement.ts`, plus `move_crop_region` from `handleSelectionDragOnPointerMove`); FFI `ffi/src/crop.rs`: `start_image_cropping(id?)`, `finish_image_cropping()`, `cropping_element_id()`, `is_cropping()`; handle drags crop, drags inside pan the crop, a click elsewhere ends it; `double_tap` on an image starts cropping (`DoubleTapOutcome::cropping`) or uncrops the side under a handle. Natural sizes come from `image_size.rs`. Not ported: Shift-click keeping the image selected and no selection cycling while cropping; crop handles don't snap to objects.
+- **Snapping:** drags snap to the grid (Ctrl/Cmd skips it) and Shift locks an axis; resizes snap their point to the grid. Object snapping for drags: `geometry/snapping.rs` (upstream `snapping.ts`: reference points, visible gaps, `snapDraggedElements`), FFI `set_objects_snap_mode_enabled` (turns the grid off and vice versa, as upstream) and `snap_lines()` for drawing. Not ported: snapping while resizing, drawing or editing line points (`snapResizingElements`, `snapNewElement`, `getSnapLinesAtPointer`); the snap viewport is the whole scene (the FFI doesn't know the scroll).
+- **Drawing the overlays:** the Lit editor draws snap lines, focus points, crop marks and the faded uncropped image (only for images loaded with the document: inserted images aren't in the view's image cache), and handles Enter/Escape for cropping; the demo has grid and snap checkboxes (`editor-overlays.spec.ts`). The Android sample has a Lasso button (touch → `Tool.LASSO` through the pointer API) but draws none of the other overlays: it doesn't use the pointer API for selection.
 - **Golden drives selection drags now** (`drag_selection`/`drop_selection` in `tests/golden.rs`). Upstream's `scene.mutateElement` and `replaceAllElements` draw a scene nonce (`triggerUpdate`) on each change: `drag_selected_elements_in_scene(.., inform_mutation: true, ..)` and the drag pointer-up (`trigger_update` after `update_frame_membership_after_drag`, in the FFI and golden) reproduce it. Draw-exact comparison needs `"recordDrawing": true` (the runner with the store, whose deltas draw too). Case: `app-selection-alt-duplicate`.
 - Lesson, again: when nonces drift, log upstream's draws with stack traces (instrument `random.ts`, a step marker in the copied harness, a scratch `GOLDEN_DIR`), log ours the same way (a temporary `eprintln!` in `DeterministicEnv::random_integer`), and line the two up. Both are reverted after.
 

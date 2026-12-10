@@ -941,7 +941,7 @@ abstract class ApiScenarios {
         assertEquals(label, doc.doubleTap(20.0, 20.0, none).editText?.textId)
         // Alt does nothing; nothing was created by any of these taps
         assertEquals(
-            DoubleTapOutcome(enteredGroup = null, editText = null, embeddable = null),
+            DoubleTapOutcome(enteredGroup = null, editText = null, embeddable = null, cropping = null),
             doc.doubleTap(20.0, 20.0, none.copy(alt = true)),
         )
         assertEquals(2, json(doc.elementsJson(false)).jsonArray.size)
@@ -977,5 +977,39 @@ abstract class ApiScenarios {
         } catch (e: ExcalidrawException) {
         }
         assertEquals(before, doc.elementsJson(true))
+    }
+
+    @Test
+    fun objectSnappingAndImageCropping() {
+        val doc = ExcalidrawDocument.newEmpty(Mono())
+        val none = PointerModifiers(shift = false, ctrlOrCmd = false, alt = false)
+        fun square(x: Int) = doc.createElement(
+            "rectangle",
+            """{"x":$x,"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}""",
+        )
+        val a = square(0)
+        square(200)
+        doc.select(listOf(), deep = false)
+        // dragged to within the snap distance of the other square: aligned
+        doc.setObjectsSnapModeEnabled(true)
+        doc.pointerDown(50.0, 50.0, PointerKind.MOUSE, none, 0.5)
+        doc.pointerMove(100.0, 51.0, none, 0.5)
+        doc.pointerMove(145.0, 53.0, none, 0.5)
+        assertTrue("snap lines while dragging", doc.snapLines().isNotEmpty())
+        doc.pointerUp(145.0, 53.0, none)
+        assertEquals(listOf(100.0, 0.0), listOf(el(doc, a).num("x"), el(doc, a).num("y")))
+        assertTrue(doc.snapLines().isEmpty())
+
+        // cropping an image starts and finishes
+        val png = intArrayOf(
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+            0, 0, 0, 200, 0, 0, 0, 100, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ).map { it.toByte() }.toByteArray()
+        val image = doc.insertImages(listOf(ImageInsert("image/png", png)), 500.0, 500.0).single()
+        assertFalse("a rectangle can't be cropped", doc.startImageCropping(a))
+        assertTrue(doc.startImageCropping(image))
+        assertEquals(image, doc.croppingElementId())
+        doc.finishImageCropping()
+        assertNull(doc.croppingElementId())
     }
 }

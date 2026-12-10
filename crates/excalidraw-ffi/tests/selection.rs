@@ -667,3 +667,129 @@ fn ctrl_alt_on_an_element_lassoes_from_the_selection_tool() {
     assert_eq!(up.selection.element_ids, vec![b]);
     assert!(!doc.selection().element_ids.contains(&a));
 }
+
+/// Drags `id`'s square from its center (50, 50) to (50 + dx, 50 + dy).
+fn drag_square(doc: &ExcalidrawDocument, dx: f64, dy: f64, m: PointerModifiers) {
+    doc.pointer_down(50.0, 50.0, PointerKind::Mouse, m, 0.5);
+    doc.pointer_move(50.0 + dx / 2.0, 50.0 + dy / 2.0, m, 0.5)
+        .unwrap();
+    doc.pointer_move(50.0 + dx, 50.0 + dy, m, 0.5).unwrap();
+    doc.pointer_up(50.0 + dx, 50.0 + dy, m).unwrap();
+}
+
+fn xy(doc: &ExcalidrawDocument, id: &str) -> (f64, f64) {
+    let e = el(doc, id);
+    (e["x"].as_f64().unwrap(), e["y"].as_f64().unwrap())
+}
+
+#[test]
+fn drags_snap_to_the_grid_unless_ctrl_and_shift_locks_an_axis() {
+    let ctrl = PointerModifiers {
+        shift: false,
+        ctrl_or_cmd: true,
+        alt: false,
+    };
+    // without the grid: as dragged
+    let (doc, a, _) = two_squares();
+    drag_square(&doc, 33.0, 47.0, NONE);
+    assert_eq!(xy(&doc, &a), (33.0, 47.0));
+
+    // with the grid (20): the selection's corner snaps
+    // (`dragSelectedElements` with `getEffectiveGridSize()`)
+    let (doc, a, _) = two_squares();
+    doc.set_grid_mode_enabled(true);
+    drag_square(&doc, 33.0, 47.0, NONE);
+    assert_eq!(xy(&doc, &a), (40.0, 40.0));
+    // Ctrl/Cmd skips it
+    let (doc, a, _) = two_squares();
+    doc.set_grid_mode_enabled(true);
+    // (Ctrl on pointer down would add to the selection: select first)
+    tap(&doc, 50.0, 50.0, NONE);
+    doc.pointer_down(50.0, 50.0, PointerKind::Mouse, NONE, 0.5);
+    doc.pointer_move(83.0, 97.0, ctrl, 0.5).unwrap();
+    doc.pointer_up(83.0, 97.0, ctrl).unwrap();
+    assert_eq!(xy(&doc, &a), (33.0, 47.0));
+
+    // Shift locks the drag to its longer axis
+    let (doc, a, _) = two_squares();
+    drag_square(&doc, 33.0, 12.0, SHIFT);
+    assert_eq!(xy(&doc, &a), (33.0, 0.0));
+}
+
+#[test]
+fn resizing_snaps_to_the_grid() {
+    let (doc, a, _) = two_squares();
+    doc.set_grid_mode_enabled(true);
+    doc.set_form_factor(FormFactor::Phone);
+    tap(&doc, 50.0, 50.0, NONE);
+    let se = doc
+        .selection_overlay(Some(PointerKind::Touch))
+        .handles
+        .into_iter()
+        .find(|h| h.handle == "se")
+        .unwrap();
+    let (cx, cy) = (se.x + se.width / 2.0, se.y + se.height / 2.0);
+    doc.pointer_down(cx, cy, PointerKind::Touch, NONE, 0.5);
+    doc.pointer_move(cx + 47.0, cy + 13.0, NONE, 0.5).unwrap();
+    doc.pointer_up(cx + 47.0, cy + 13.0, NONE).unwrap();
+    let resized = el(&doc, &a);
+    // the corner lands on the grid: 100 + 47 -> 140, 100 + 13 -> 120
+    let w = resized["width"].as_f64().unwrap();
+    let h = resized["height"].as_f64().unwrap();
+    assert_eq!((w % 20.0, h % 20.0), (0.0, 0.0), "{w} x {h}");
+}
+
+#[test]
+fn drags_snap_to_other_elements_with_object_snapping() {
+    use excalidraw_ffi::SnapLineKind;
+    let ctrl = PointerModifiers {
+        shift: false,
+        ctrl_or_cmd: true,
+        alt: false,
+    };
+    // `a` (0..100) dragged by (95, 3): its right edge comes 5 from `b`'s
+    // left edge (200) and its top 3 below `b`'s, within the snap distance
+    // (8 at zoom 1), so both align exactly
+    let (doc, a, _) = two_squares();
+    assert!(!doc.objects_snap_mode_enabled());
+    doc.set_objects_snap_mode_enabled(true);
+    assert!(doc.objects_snap_mode_enabled());
+    tap(&doc, 50.0, 50.0, NONE);
+    doc.pointer_down(50.0, 50.0, PointerKind::Mouse, NONE, 0.5);
+    doc.pointer_move(100.0, 51.0, NONE, 0.5).unwrap();
+    doc.pointer_move(145.0, 53.0, NONE, 0.5).unwrap();
+    assert_eq!(xy(&doc, &a), (100.0, 0.0));
+    let lines = doc.snap_lines();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().any(|l| l.kind == SnapLineKind::Points));
+    // a vertical line at x = 200 through the touching edges
+    assert!(lines
+        .iter()
+        .any(|l| l.points.len() >= 2 && l.points.iter().all(|p| p.x == 200.0)));
+    doc.pointer_up(145.0, 53.0, NONE).unwrap();
+    assert!(doc.snap_lines().is_empty());
+    assert_eq!(xy(&doc, &a), (100.0, 0.0));
+
+    // Ctrl/Cmd turns it off for the move
+    let (doc, a, _) = two_squares();
+    doc.set_objects_snap_mode_enabled(true);
+    tap(&doc, 50.0, 50.0, NONE);
+    doc.pointer_down(50.0, 50.0, PointerKind::Mouse, NONE, 0.5);
+    doc.pointer_move(145.0, 53.0, ctrl, 0.5).unwrap();
+    assert!(doc.snap_lines().is_empty());
+    doc.pointer_up(145.0, 53.0, ctrl).unwrap();
+    assert_eq!(xy(&doc, &a), (95.0, 3.0));
+
+    // with the mode off: as dragged
+    let (doc, a, _) = two_squares();
+    drag_square(&doc, 95.0, 3.0, NONE);
+    assert_eq!(xy(&doc, &a), (95.0, 3.0));
+
+    // turning the grid on turns object snapping off, and back
+    let (doc, _, _) = two_squares();
+    doc.set_objects_snap_mode_enabled(true);
+    doc.set_grid_mode_enabled(true);
+    assert!(!doc.objects_snap_mode_enabled());
+    doc.set_objects_snap_mode_enabled(true);
+    assert!(!doc.grid().enabled);
+}

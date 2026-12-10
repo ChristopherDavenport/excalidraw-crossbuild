@@ -77,12 +77,12 @@ impl ExcalidrawDocument {
 
     /// Turn grid mode on or off, as `actionToggleGridMode` (Ctrl+'):
     /// captured `EVENTUALLY`. The grid is not part of the undo history.
+    /// Like the action, it turns object snapping off.
     pub fn set_grid_mode_enabled(&self, enabled: bool) {
         let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
-        guard
-            .scene
-            .app_state
-            .insert("gridModeEnabled".into(), Value::Bool(enabled));
+        let app_state = &mut guard.scene.app_state;
+        app_state.insert("gridModeEnabled".into(), Value::Bool(enabled));
+        app_state.insert("objectsSnapModeEnabled".into(), Value::Bool(false));
     }
 
     /// Set the bold-line interval, as the stats panel's "Grid step" does:
@@ -119,5 +119,33 @@ impl ExcalidrawDocument {
             .app_state
             .insert("gridSize".into(), excalidraw_core::json::number(size));
         size
+    }
+
+    /// Object snapping (`appState.objectsSnapModeEnabled`, off by default):
+    /// a dragged selection snaps to other elements (see
+    /// [`ExcalidrawDocument::pointer_move`]).
+    pub fn objects_snap_mode_enabled(&self) -> bool {
+        self.lock().objects_snap_mode_enabled_inner()
+    }
+
+    /// Turn object snapping on or off, as `actionToggleObjectsSnapMode`
+    /// (Alt+S): captured `EVENTUALLY`, not part of the undo history. Like
+    /// the action, it turns grid mode off.
+    pub fn set_objects_snap_mode_enabled(&self, enabled: bool) {
+        let mut guard = self.edit(Capture::Now(CaptureUpdateAction::Eventually));
+        let app_state = &mut guard.scene.app_state;
+        app_state.insert("objectsSnapModeEnabled".into(), Value::Bool(enabled));
+        app_state.insert("gridModeEnabled".into(), Value::Bool(false));
+    }
+}
+
+impl crate::Inner {
+    /// `appState.objectsSnapModeEnabled`.
+    pub(crate) fn objects_snap_mode_enabled_inner(&self) -> bool {
+        self.scene
+            .app_state
+            .get("objectsSnapModeEnabled")
+            .and_then(Value::as_bool)
+            == Some(true)
     }
 }

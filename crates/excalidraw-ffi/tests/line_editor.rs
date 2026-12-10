@@ -199,3 +199,241 @@ fn enter_does_not_open_an_editor_without_a_lone_line() {
     assert!(!doc.enter_line_editor());
     assert!(!doc.exit_line_editor());
 }
+
+// Ported from `linearElementEditor.test.tsx` ("dragging the label along the
+// arrow"), through the selection tool's pointer handling.
+
+/// An arrow from (100, 100) to (300, 100) labeled "label" at its middle,
+/// with `extra` elements (JSON objects) before or after it.
+fn labeled_arrow(before: &str, after: &str) -> ExcalidrawDocument {
+    let json = format!(
+        r#"{{"type":"excalidraw","version":2,"elements":[{before}
+        {{"id":"arrow","type":"arrow","x":100,"y":100,"width":200,"height":0,
+          "points":[[0,0],[200,0]],"boundElements":[{{"type":"text","id":"label"}}]}},
+        {{"id":"label","type":"text","x":175,"y":87.5,"width":50,"height":25,
+          "text":"label","originalText":"label","containerId":"arrow",
+          "labelPosition":0.5}}{after}]}}"#
+    );
+    let doc = ExcalidrawDocument::open(json.into_bytes(), Some(Arc::new(Mono))).unwrap();
+    doc.clear_history();
+    doc
+}
+
+fn label_position(doc: &ExcalidrawDocument) -> Option<f64> {
+    el(doc, "label")["labelPosition"].as_f64()
+}
+
+/// Selects the arrow (a click near its start), then drags from `from` to
+/// `to`.
+fn drag_label(doc: &ExcalidrawDocument, from: [f64; 2], to: [f64; 2]) {
+    assert_eq!(click(doc, 110.0, 100.0), vec!["arrow".to_string()]);
+    assert_eq!(doc.line_editor().unwrap().element_id, "arrow");
+    doc.pointer_down(from[0], from[1], PointerKind::Mouse, NONE, 0.5);
+    doc.pointer_move((from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0, NONE, 0.5)
+        .unwrap();
+    doc.pointer_move(to[0], to[1], NONE, 0.5).unwrap();
+    doc.pointer_up(to[0], to[1], NONE).unwrap();
+}
+
+#[test]
+fn dragging_an_arrows_label_moves_it_along_the_arrow_as_one_undo_step() {
+    let doc = labeled_arrow("", "");
+    let before = el(&doc, "arrow");
+    assert_eq!(label_position(&doc), Some(0.5));
+
+    // inside the label, off the midpoint knob and the arrow's path
+    drag_label(&doc, [215.0, 110.0], [255.0, 110.0]);
+
+    let pos = label_position(&doc).unwrap();
+    assert!((pos - 0.7).abs() < 1e-9, "labelPosition {pos}");
+    let label = el(&doc, "label");
+    assert!((label["x"].as_f64().unwrap() - 215.0).abs() < 1e-9);
+    assert!((label["y"].as_f64().unwrap() - 87.5).abs() < 1e-9);
+    // the arrow itself didn't change, and stays selected
+    assert_eq!(el(&doc, "arrow"), before);
+    assert_eq!(doc.line_editor().unwrap().element_id, "arrow");
+    assert!(doc
+        .line_editor()
+        .unwrap()
+        .selected_points_indices
+        .is_empty());
+
+    assert!(doc.undo());
+    assert_eq!(label_position(&doc), Some(0.5));
+    // the step before is the click that selected the arrow
+    assert!(doc.redo());
+    assert!((label_position(&doc).unwrap() - 0.7).abs() < 1e-9);
+}
+
+#[test]
+fn dragging_a_bound_arrows_label_keeps_its_bindings() {
+    let doc = labeled_arrow(
+        "",
+        r#",{"id":"box","type":"rectangle","x":300,"y":50,"width":100,"height":100,
+           "boundElements":[{"type":"arrow","id":"arrow"}]}"#,
+    );
+    // bind the arrow's end to the box
+    let json = doc.to_json(false);
+    let mut scene: Value = serde_json::from_str(&json).unwrap();
+    for e in scene["elements"].as_array_mut().unwrap() {
+        if e["id"] == "arrow" {
+            e["endBinding"] = serde_json::json!({
+                "elementId": "box", "fixedPoint": [0.0, 0.5], "mode": "orbit"
+            });
+        }
+    }
+    let doc =
+        ExcalidrawDocument::open(scene.to_string().into_bytes(), Some(Arc::new(Mono))).unwrap();
+    doc.clear_history();
+    let before = el(&doc, "arrow");
+    assert!(!before["endBinding"].is_null());
+
+    drag_label(&doc, [215.0, 110.0], [175.0, 110.0]);
+
+    let pos = label_position(&doc).unwrap();
+    assert!(pos < 0.5, "labelPosition {pos}");
+    let after = el(&doc, "arrow");
+    assert_eq!(after["points"], before["points"]);
+    assert_eq!(after["startBinding"], before["startBinding"]);
+    assert_eq!(after["endBinding"], before["endBinding"]);
+    assert_eq!(after["version"], before["version"]);
+}
+
+#[test]
+fn a_label_covered_by_an_element_above_the_arrow_is_not_grabbed() {
+    // covers the label and the midpoint knob, not the arrow's start
+    let doc = labeled_arrow(
+        "",
+        r##",{"id":"cover","type":"rectangle","x":160,"y":80,"width":80,"height":50,
+           "backgroundColor":"#ff0000","fillStyle":"solid"}"##,
+    );
+    drag_label(&doc, [215.0, 110.0], [255.0, 110.0]);
+    assert_eq!(label_position(&doc), Some(0.5));
+}
+
+#[test]
+fn a_label_covered_by_an_element_below_the_arrow_is_grabbed() {
+    let doc = labeled_arrow(
+        r##"{"id":"cover","type":"rectangle","x":160,"y":80,"width":80,"height":50,
+           "backgroundColor":"#ff0000","fillStyle":"solid"},"##,
+        "",
+    );
+    drag_label(&doc, [215.0, 110.0], [255.0, 110.0]);
+    let pos = label_position(&doc).unwrap();
+    assert!((pos - 0.7).abs() < 1e-9, "labelPosition {pos}");
+}
+
+// The focus point handles of a bound arrow (`arrows/focus.ts`, wired as
+// `App.selectionTool.ts` and `App.tsx` do).
+
+/// An arrow from box "a" (0, 0, 100, 100) to box "b" (300, 0, 100, 100),
+/// both ends bound in orbit aiming at the boxes' centers, the arrow
+/// selected, no history.
+fn arrow_between_boxes() -> ExcalidrawDocument {
+    let json = r#"{"type":"excalidraw","version":2,"elements":[
+        {"id":"a","type":"rectangle","x":0,"y":0,"width":100,"height":100,
+         "boundElements":[{"type":"arrow","id":"arrow"}]},
+        {"id":"b","type":"rectangle","x":300,"y":0,"width":100,"height":100,
+         "boundElements":[{"type":"arrow","id":"arrow"}]},
+        {"id":"arrow","type":"arrow","x":105,"y":50,"width":190,"height":0,
+         "points":[[0,0],[190,0]],
+         "startBinding":{"elementId":"a","fixedPoint":[0.5,0.5],"mode":"orbit"},
+         "endBinding":{"elementId":"b","fixedPoint":[0.5,0.5],"mode":"orbit"}}]}"#;
+    let doc = ExcalidrawDocument::open(json.as_bytes().to_vec(), Some(Arc::new(Mono))).unwrap();
+    assert_eq!(click(&doc, 150.0, 50.0), vec!["arrow".to_string()]);
+    doc.clear_history();
+    doc
+}
+
+fn drag(doc: &ExcalidrawDocument, from: [f64; 2], to: [f64; 2]) {
+    doc.pointer_down(from[0], from[1], PointerKind::Mouse, NONE, 0.5);
+    doc.pointer_move((from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0, NONE, 0.5)
+        .unwrap();
+    doc.pointer_move(to[0], to[1], NONE, 0.5).unwrap();
+    doc.pointer_up(to[0], to[1], NONE).unwrap();
+}
+
+/// Within 0.02 (`normalizeFixedPoint` nudges a fixed point of 0.5 to
+/// 0.5001, and the focus point with it).
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.02
+}
+
+fn fixed_point(arrow: &Value, binding: &str) -> [f64; 2] {
+    let p = &arrow[binding]["fixedPoint"];
+    [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]
+}
+
+#[test]
+fn a_selected_bound_arrow_shows_its_focus_points() {
+    let doc = arrow_between_boxes();
+    let focus = doc.selection_overlay(None).focus_points;
+    assert_eq!(focus.len(), 2, "{focus:?}");
+    assert!(
+        near(focus[0].x, 50.0) && near(focus[0].y, 50.0),
+        "{focus:?}"
+    );
+    assert!(
+        near(focus[1].x, 350.0) && near(focus[1].y, 50.0),
+        "{focus:?}"
+    );
+    let start = points(&doc, "arrow")[0];
+    let arrow = el(&doc, "arrow");
+    let x = arrow["x"].as_f64().unwrap();
+    assert_eq!(focus[0].arrow_x, x + start[0]);
+    assert!(focus.iter().all(|f| !f.hovered && f.radius > 0.0));
+
+    // hovering one highlights it
+    doc.pointer_move(350.0, 52.0, NONE, 0.5).unwrap();
+    let focus = doc.selection_overlay(None).focus_points;
+    assert!(!focus[0].hovered);
+    assert!(focus[1].hovered && focus[1].highlighted);
+}
+
+#[test]
+fn dragging_a_focus_point_moves_where_the_end_aims_as_one_undo_step() {
+    let doc = arrow_between_boxes();
+    let before = el(&doc, "arrow");
+    let end_before = *points(&doc, "arrow").last().unwrap();
+
+    drag(&doc, [350.0, 50.0], [350.0, 80.0]);
+
+    let after = el(&doc, "arrow");
+    let [fx, fy] = fixed_point(&after, "endBinding");
+    assert!(near(fx, 0.5) && near(fy, 0.8), "{fx} {fy}");
+    assert_eq!(after["endBinding"]["elementId"], "b");
+    assert_eq!(after["startBinding"], before["startBinding"]);
+    let end_after = *points(&doc, "arrow").last().unwrap();
+    assert_ne!(end_after, end_before);
+    // the arrow stays selected, its focus point where it was dropped
+    assert_eq!(doc.line_editor().unwrap().element_id, "arrow");
+    let focus = doc.selection_overlay(None).focus_points;
+    assert!(focus.iter().any(|f| near(f.x, 350.0) && near(f.y, 80.0)));
+
+    assert!(doc.undo());
+    assert_eq!(el(&doc, "arrow")["endBinding"], before["endBinding"]);
+    // undo re-fits the bound end to its binding's gap (the file put it
+    // 5px off the box, the orbit gap is less)
+    let end_undone = *points(&doc, "arrow").last().unwrap();
+    assert!((end_undone[0] - end_before[0]).abs() < 5.0 && end_undone[1] == end_before[1]);
+    assert!(!doc.can_undo());
+}
+
+#[test]
+fn dragging_a_focus_point_off_every_shape_unbinds_that_end() {
+    let doc = arrow_between_boxes();
+    drag(&doc, [50.0, 50.0], [150.0, 250.0]);
+
+    let after = el(&doc, "arrow");
+    assert!(after["startBinding"].is_null(), "{after}");
+    assert_eq!(after["endBinding"]["elementId"], "b");
+    let a = el(&doc, "a");
+    assert!(!a["boundElements"]
+        .as_array()
+        .is_some_and(|b| b.iter().any(|b| b["id"] == "arrow")));
+    // the start went where the focus point was dropped
+    let start = points(&doc, "arrow")[0];
+    let x = after["x"].as_f64().unwrap() + start[0];
+    let y = after["y"].as_f64().unwrap() + start[1];
+    assert!(near(x, 150.0) && near(y, 250.0), "{x} {y}");
+}

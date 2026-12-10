@@ -23,6 +23,7 @@ use excalidraw_core::actions::selection_tool::{
     action_select_all, handle_canvas_double_click, CanvasDoubleClick, SelectionModifiers,
     SelectionPointerDown, SelectionPointerMove,
 };
+use excalidraw_core::geometry::bounds::get_grid_point;
 use excalidraw_core::geometry::bounds::{get_common_bounds_of, get_element_absolute_coords};
 use excalidraw_core::geometry::drag_elements::{
     drag_selected_elements_in_scene, get_selected_element_ids, DRAGGING_THRESHOLD,
@@ -31,6 +32,10 @@ use excalidraw_core::geometry::frame::{
     get_element_at_position, get_elements_at_position, ElementAtPositionOptions, HitTestContext,
 };
 use excalidraw_core::geometry::resize_test::{get_transform_handle_at, TransformHandleAtState};
+use excalidraw_core::geometry::snapping::{
+    get_reference_snap_points, get_visible_gaps, is_snapping_enabled, snap_dragged_elements,
+    SnapCache, SnapLine, SnapLineDirection, SnappingState,
+};
 use excalidraw_core::geometry::transform_handles::{
     EditorInterface, FormFactor as CoreFormFactor, PointerType, SelectedLinearElement,
 };
@@ -38,7 +43,8 @@ use excalidraw_core::geometry::type_checks::{is_image_element, ElementsMap};
 use excalidraw_core::history::CaptureUpdateAction;
 use excalidraw_core::model::{Element, ElementData};
 use excalidraw_core::render::selection_overlay::{
-    get_selection_overlay, SelectionBorderKind as CoreBorderKind, SelectionOverlayConfig,
+    get_focus_point_handles, get_selection_overlay, SelectionBorderKind as CoreBorderKind,
+    SelectionOverlayConfig,
 };
 use excalidraw_core::scene::trigger_update;
 use excalidraw_core::transform::resize::get_resize_offset_xy;
@@ -46,7 +52,7 @@ use excalidraw_core::transform::{transform_elements, TransformHandleType, Transf
 use serde_json::Value;
 
 use crate::drawing::{self, drawing_pointer, PointerUp, Tool};
-use crate::lasso;
+use crate::lasso::{self, ScenePoint};
 use crate::line_editor::{apply_line_outcome, refresh_hover};
 use crate::{
     failed, frame_rendering, Capture, EditGuard, ExcalidrawDocument, ExcalidrawError, Gesture,
@@ -234,6 +240,31 @@ pub struct SelectionOverlay {
     pub multi_selection_box: Option<MultiSelectionBox>,
     pub handles: Vec<TransformHandleRect>,
     pub handles_angle: f64,
+    /// The focus point handles of the selected bound arrow's ends, start
+    /// first.
+    pub focus_points: Vec<FocusPointHandle>,
+}
+
+/// A focus point handle of a bound arrow's end (upstream's
+/// `renderFocusPointIndicator`), in scene coordinates. The web editor
+/// draws a line from the arrow's end (`arrow_x`, `arrow_y`) to the focus
+/// point (`x`, `y`), `1 / zoom` wide and dashed `[4 / zoom, 4 / zoom]`,
+/// then a circle of `radius` (already divided by the zoom) at the focus
+/// point stroked `1 / zoom` wide, both in `rgba(134, 131, 226, 0.6)`; the
+/// circle is filled `rgba(134, 131, 226, 0.9)` when `hovered`,
+/// `rgba(255, 255, 255, 0.9)` otherwise. When `highlighted` (hovered, not
+/// dragged) a disc of radius `POINT_HANDLE_SIZE / zoom` in
+/// `rgba(105, 101, 219, 0.4)` goes under it. Dragging the handle (a
+/// `pointer_down` on it) moves where the arrow's end aims.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FocusPointHandle {
+    pub x: f64,
+    pub y: f64,
+    pub arrow_x: f64,
+    pub arrow_y: f64,
+    pub hovered: bool,
+    pub highlighted: bool,
+    pub radius: f64,
 }
 
 /// A gesture of the selection tool, from `pointer_down` to `pointer_up`.
@@ -255,6 +286,74 @@ pub(crate) enum PointerGesture {
         /// `pointerDownState.originalElements`.
         originals: Vec<Element>,
     },
+}
+
+/// The object snapping of a selection drag (`App.selectionTool`'s
+/// `snapDraggedElements` drive): upstream's static `SnapCache`,
+/// `appState.snapLines` and `appState.selectedElementsAreBeingDragged`.
+#[derive(Debug, Default)]
+pub(crate) struct DragSnap {
+    cache: SnapCache,
+    lines: Vec<SnapLine>,
+    being_dragged: bool,
+}
+
+/// The kind of a [`SnapLineRecord`] (`SnapLine["type"]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SnapLineKind {
+    /// `PointSnapLine`: points on one vertical or horizontal line.
+    Points,
+    /// `GapSnapLine`: one gap between elements, equal to another.
+    Gap,
+    /// `PointerSnapLine`.
+    Pointer,
+}
+
+/// The direction of a gap or pointer snap line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SnapDirection {
+    Horizontal,
+    Vertical,
+}
+
+/// One of `appState.snapLines`, to draw over the scene in scene
+/// coordinates while a drag snaps (see
+/// [`ExcalidrawDocument::snap_lines`]).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SnapLineRecord {
+    pub kind: SnapLineKind,
+    /// `Points`: every snapped point, in order along the line; `Gap` and
+    /// `Pointer`: the line's two ends.
+    pub points: Vec<ScenePoint>,
+    /// `None` for `Points`.
+    pub direction: Option<SnapDirection>,
+}
+
+impl From<&SnapLine> for SnapLineRecord {
+    fn from(line: &SnapLine) -> Self {
+        let point = |p: &[f64; 2]| ScenePoint { x: p[0], y: p[1] };
+        let dir = |d: &SnapLineDirection| match d {
+            SnapLineDirection::Horizontal => SnapDirection::Horizontal,
+            SnapLineDirection::Vertical => SnapDirection::Vertical,
+        };
+        match line {
+            SnapLine::Points { points } => SnapLineRecord {
+                kind: SnapLineKind::Points,
+                points: points.iter().map(point).collect(),
+                direction: None,
+            },
+            SnapLine::Gap { direction, points } => SnapLineRecord {
+                kind: SnapLineKind::Gap,
+                points: points.iter().map(point).collect(),
+                direction: Some(dir(direction)),
+            },
+            SnapLine::Pointer { direction, points } => SnapLineRecord {
+                kind: SnapLineKind::Pointer,
+                points: points.iter().map(point).collect(),
+                direction: Some(dir(direction)),
+            },
+        }
+    }
 }
 
 impl Inner {
@@ -320,7 +419,7 @@ impl Inner {
                 }
             }),
             editing_text_element_id: None,
-            cropping_element_id: None,
+            cropping_element_id: self.crop.element_id.as_deref(),
         };
         get_transform_handle_at(
             &selected,
@@ -334,7 +433,9 @@ impl Inner {
         .map(|(_, handle)| handle)
     }
 
-    /// `maybeHandleResize` on a pointer move (no grid or object snapping).
+    /// `maybeHandleResize` on a pointer move: the pointer, less the
+    /// handle's offset, snaps to the grid unless Ctrl/Cmd is held (no
+    /// object snapping).
     fn move_transform(
         &mut self,
         x: f64,
@@ -363,6 +464,16 @@ impl Inner {
         }
         *started = true;
         let [ox, oy] = *offset;
+        let grid_size = if modifiers.ctrl_or_cmd {
+            None
+        } else {
+            self.effective_grid_size()
+        };
+        let [resize_x, resize_y] = get_grid_point(x - ox, y - oy, grid_size);
+        // in the crop editor, the handles crop the image
+        if crate::crop::maybe_handle_crop(self, handle, [resize_x, resize_y], modifiers, measurer) {
+            return Ok(());
+        }
         let g = self
             .gesture
             .as_ref()
@@ -386,7 +497,7 @@ impl Inner {
             handle,
             &g.ids,
             opts,
-            [x - ox, y - oy],
+            [resize_x, resize_y],
             g.center,
             measurer,
             self.env.as_mut(),
@@ -615,6 +726,23 @@ impl ExcalidrawDocument {
                 })
                 .collect(),
             handles_angle: overlay.handles_angle,
+            focus_points: get_focus_point_handles(
+                &inner.scene.elements,
+                &inner.selection,
+                inner.zoom,
+                inner.binding_preference,
+            )
+            .into_iter()
+            .map(|h| FocusPointHandle {
+                x: h.x,
+                y: h.y,
+                arrow_x: h.arrow_x,
+                arrow_y: h.arrow_y,
+                hovered: h.hovered,
+                highlighted: h.highlighted,
+                radius: h.radius,
+            })
+            .collect(),
         }
     }
 
@@ -723,6 +851,14 @@ fn selection_pointer_down(
             LineEditorPointerDown::AddedPoint => return PointerAction::EditPoints,
             LineEditorPointerDown::Gesture(down) => down,
         };
+        // a pointer down on anything but the image being cropped leaves the
+        // crop editor (`AppSelectionTool.handleSelectionOnPointerDown`)
+        if guard.crop.element_id.is_some()
+            && down.hit_element.as_ref().map(|e| &e.id) != guard.crop.element_id.as_ref()
+        {
+            crate::crop::finish_image_cropping(guard);
+        }
+        guard.crop.last_offset = [0.0, 0.0];
         let originals = guard
             .scene
             .elements
@@ -748,7 +884,16 @@ impl ExcalidrawDocument {
     /// drags the copies, leaving the originals in place; releasing Alt
     /// later keeps the copies (as upstream).
     ///
-    /// DEVIATION: nothing snaps to the grid or to other elements.
+    /// With the grid on (`appState.gridModeEnabled`), drags and resizes
+    /// snap to it unless Ctrl/Cmd is held; Shift locks a drag to one axis.
+    /// With object snapping on (`appState.objectsSnapModeEnabled`, see
+    /// [`Self::set_objects_snap_mode_enabled`]) a dragged selection snaps
+    /// to other elements' corners, centers and gaps; Ctrl/Cmd turns it off
+    /// for the move (or on, with object snapping and the grid off). The
+    /// snap lines to draw are [`Self::snap_lines`].
+    ///
+    /// DEVIATION: resizes, new elements and linear-element points don't
+    /// snap to other elements.
     #[uniffi::method(default(pressure = 0.5))]
     pub fn pointer_move(
         &self,
@@ -807,11 +952,46 @@ impl ExcalidrawDocument {
             LineEditorPointerMove::Editor => return Ok(PointerAction::EditPoints),
             LineEditorPointerMove::Selection(action) => action,
         };
+        // Ctrl/Cmd skips the grid (`event[KEYS.CTRL_OR_CMD] ? null :
+        // getEffectiveGridSize()`)
+        let grid_size = if modifiers.ctrl_or_cmd {
+            None
+        } else {
+            guard.effective_grid_size()
+        };
+        if action == SelectionPointerMove::DragSelection && guard.crop.element_id.is_some() {
+            let Some(PointerGesture::Select { down, .. }) = &guard.pointer else {
+                unreachable!("set above");
+            };
+            let hit = down.hit_element.as_ref().map(|e| e.id.clone());
+            let [ox, oy] = down.origin;
+            let mut drag_offset = [x - ox, y - oy];
+            if modifiers.shift {
+                let (distance_x, distance_y) = (drag_offset[0].abs(), drag_offset[1].abs());
+                if distance_x < distance_y {
+                    drag_offset[0] = 0.0;
+                }
+                if distance_x > distance_y {
+                    drag_offset[1] = 0.0;
+                }
+            }
+            if crate::crop::maybe_move_crop_region(&mut guard, hit.as_deref(), drag_offset) {
+                if let Some(PointerGesture::Select { down, .. }) = &mut guard.pointer {
+                    down.drag_has_occurred = true;
+                }
+                return Ok(PointerAction::Drag);
+            }
+        }
+        let grid_mode_enabled = guard.effective_grid_size().is_some();
+        let objects_snap_mode_enabled = guard.objects_snap_mode_enabled_inner();
         let Inner {
             scene,
             env,
             selection,
             pointer,
+            snap,
+            zoom,
+            active_tool,
             ..
         } = &mut *guard;
         let Some(PointerGesture::Select { down, originals }) = pointer else {
@@ -824,14 +1004,79 @@ impl ExcalidrawDocument {
                 let refs: Vec<&str> = selected_ids.iter().map(String::as_str).collect();
                 let ids = get_selected_element_ids(&scene.elements, &refs);
                 let [ox, oy] = down.origin;
+                let mut drag_offset = [x - ox, y - oy];
+                // We only drag in one direction if shift is pressed
+                // (`handleSelectionDragOnPointerMove`)
+                if modifiers.shift {
+                    let (distance_x, distance_y) = (drag_offset[0].abs(), drag_offset[1].abs());
+                    if distance_x < distance_y {
+                        drag_offset[0] = 0.0;
+                    }
+                    if distance_x > distance_y {
+                        drag_offset[1] = 0.0;
+                    }
+                }
+                let snap_offset = {
+                    let map = ElementsMap::non_deleted(&scene.elements);
+                    let selected: Vec<&Element> = ids.iter().filter_map(|id| map.get(id)).collect();
+                    let enabled = is_snapping_enabled(
+                        &SnappingState {
+                            objects_snap_mode_enabled,
+                            grid_mode_enabled,
+                            active_tool_is_lasso: *active_tool == Tool::Lasso,
+                            selected_elements_are_being_dragged: snap.being_dragged,
+                        },
+                        Some(modifiers.ctrl_or_cmd),
+                        &selected,
+                    );
+                    // Snap cache *must* be synchronously populated before
+                    // initial drag (`maybeCacheVisibleGaps`,
+                    // `maybeCacheReferenceSnapPoints`).
+                    // DEVIATION: the editor doesn't know the host's scroll,
+                    // so the whole scene is the viewport: elements off
+                    // screen are snap references too.
+                    let viewport = [
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::INFINITY,
+                        f64::INFINITY,
+                    ];
+                    if enabled && snap.cache.visible_gaps.is_none() {
+                        snap.cache.visible_gaps =
+                            Some(get_visible_gaps(&scene.elements, &selected, viewport, map));
+                    }
+                    if enabled && snap.cache.reference_snap_points.is_none() {
+                        snap.cache.reference_snap_points = Some(get_reference_snap_points(
+                            &scene.elements,
+                            &selected,
+                            viewport,
+                            map,
+                        ));
+                    }
+                    // `snapDraggedElements(originalElements, ...)`: the
+                    // selection at its pointer-down position
+                    let original_map = ElementsMap::new(originals);
+                    let original_selected: Vec<&Element> =
+                        ids.iter().filter_map(|id| original_map.get(id)).collect();
+                    let result = snap_dragged_elements(
+                        &original_selected,
+                        &mut drag_offset,
+                        &snap.cache,
+                        enabled,
+                        *zoom,
+                        map,
+                    );
+                    snap.lines = result.snap_lines;
+                    result.snap_offset
+                };
                 // the editor's scene: each moved element updates it
                 drag_selected_elements_in_scene(
                     &mut scene.elements,
                     originals,
                     &ids,
-                    [x - ox, y - oy],
-                    [0.0, 0.0],
-                    None,
+                    drag_offset,
+                    snap_offset,
+                    grid_size,
                     true,
                     &self.measurer,
                     env.as_mut(),
@@ -851,6 +1096,7 @@ impl ExcalidrawDocument {
                     )
                     .map_err(failed)?;
                 }
+                snap.being_dragged = true;
                 PointerAction::Drag
             }
             SelectionPointerMove::BoxSelection => PointerAction::BoxSelect,
@@ -884,6 +1130,30 @@ impl ExcalidrawDocument {
             }
             _ => None,
         }
+    }
+
+    /// The snap lines of the selection drag in progress
+    /// (`appState.snapLines`), in scene coordinates; empty when nothing
+    /// snaps and after the pointer goes up.
+    ///
+    /// Upstream draws them (`renderSnaps` in `renderer/renderSnaps.ts`)
+    /// over the scene in `#ff6b6b` (light theme) or `#ff9090` (dark), with
+    /// a line width of `1 / zoom`:
+    /// - `Points`: a line from the first point to the last, and a cross
+    ///   at each point (both diagonals, `2 / zoom` from the point).
+    /// - `Gap`: with `full = 8 / zoom`, a tick of `±full` across the line
+    ///   at each end, the line between them, and in the middle two short
+    ///   ticks of `±full / 2` across it, `full / 4` either side of the
+    ///   midpoint (an "equal gap" mark). `Horizontal` gaps run along x,
+    ///   their ticks along y; `Vertical` the other way.
+    /// - `Pointer`: a cross at the first point and a line to the second.
+    pub fn snap_lines(&self) -> Vec<SnapLineRecord> {
+        self.lock()
+            .snap
+            .lines
+            .iter()
+            .map(SnapLineRecord::from)
+            .collect()
     }
 
     /// The pointer went up at scene point (x, y): ends a transform, drops
@@ -943,7 +1213,30 @@ fn selection_pointer_up(
     modifiers: PointerModifiers,
 ) -> Result<Selection, ExcalidrawError> {
     {
-        match guard.pointer.take() {
+        // `snapLines: []`, `SnapCache.destroy()`,
+        // `selectedElementsAreBeingDragged: false`
+        guard.snap = DragSnap::default();
+        let pointer = guard.pointer.take();
+        // click outside the cropping region to exit (`App
+        // .handleCanvasPointerUp`), then `isCropping: false`
+        if guard.crop.element_id.is_some() {
+            let resizing = matches!(pointer, Some(PointerGesture::Transform { .. }));
+            let hit = match &pointer {
+                Some(PointerGesture::Select { down, .. }) => {
+                    down.hit_element.as_ref().map(|e| e.id.clone())
+                }
+                _ => None,
+            };
+            let leaves = match &hit {
+                None => !guard.crop.is_cropping && !resizing,
+                Some(id) => Some(id) != guard.crop.element_id.as_ref(),
+            };
+            if leaves {
+                crate::crop::finish_image_cropping(guard);
+            }
+        }
+        guard.crop.is_cropping = false;
+        match pointer {
             None => {}
             Some(PointerGesture::Transform { .. }) => {
                 guard.capture = Some(Capture::Now(CaptureUpdateAction::Immediately));
@@ -1029,6 +1322,9 @@ pub struct DoubleTapOutcome {
     /// An iframe or embeddable the app activates (lets the user interact
     /// with its content; upstream's `activeEmbeddable`).
     pub embeddable: Option<String>,
+    /// The image the crop editor opened on (see
+    /// [`ExcalidrawDocument::cropping_element_id`]).
+    pub cropping: Option<String>,
 }
 
 #[uniffi::export]
@@ -1042,8 +1338,10 @@ impl ExcalidrawDocument {
     /// - On a lone selected line (an arrow with Ctrl/Cmd): opens its line
     ///   editor (see [`Self::line_editor`]); on a fixed segment of a
     ///   selected elbow arrow, releases it.
-    /// - A lone selected image: nothing (upstream crops it; cropping is
-    ///   not supported).
+    /// - A lone selected image: in its crop editor, on a handle, uncrops
+    ///   that side (a corner's two; with Alt, the opposite side(s) too);
+    ///   else opens the crop editor on it (`cropping`). Alt does nothing
+    ///   before this, so the mirrored uncrop is unreachable, as upstream.
     /// - On an element of a selected group: enters that group (later taps
     ///   select inside it); `entered_group`.
     /// - On an iframe or embeddable: `embeddable`, for the app to activate.
@@ -1082,6 +1380,27 @@ impl ExcalidrawDocument {
         apply_line_outcome(&mut guard, &outcome);
         if outcome.handled {
             return DoubleTapOutcome::default();
+        }
+        // `maybeUncropSides`, else `startImageCropping`
+        let lone_image = match guard.selected_ids().as_slice() {
+            [one] => guard
+                .scene
+                .elements
+                .iter()
+                .find(|e| &e.id == one && !e.is_deleted && is_image_element(e))
+                .map(|e| e.id.clone()),
+            _ => None,
+        };
+        if let Some(id) = lone_image {
+            if crate::crop::maybe_uncrop_sides(&mut guard, &id, x, y, modifiers.alt, &self.measurer)
+            {
+                return DoubleTapOutcome::default();
+            }
+            crate::crop::start_image_cropping(&mut guard, id.clone());
+            return DoubleTapOutcome {
+                cropping: Some(id),
+                ..Default::default()
+            };
         }
         let hit_test = guard.hit_test_context();
         let grid_size = guard.effective_grid_size();

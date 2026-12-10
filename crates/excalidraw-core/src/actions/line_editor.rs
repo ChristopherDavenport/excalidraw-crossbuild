@@ -38,9 +38,10 @@
 //! Like upstream's scene, a mutation of an element draws a `sceneNonce`
 //! ([`trigger_update`]), and so does an action that returns elements.
 //!
-//! DEVIATION: the focus point handles of bound arrows
-//! (`handleFocusPointHover`, `handleFocusPointPointerDown`,
-//! `handleFocusPointDrag`) and dragging an arrow's label along it
+//! The focus point handles of a bound arrow (`geometry::focus`) are
+//! hovered, pressed, dragged and released through the same calls.
+//!
+//! DEVIATION: dragging an arrow's label along it
 //! (`arrowText.maybeDragLabel`) are not modeled, nor is re-wrapping an
 //! arrow's label while its points move (`handleBindTextResize`, which needs
 //! a text measurer).
@@ -49,6 +50,7 @@
 //! edited line is no longer selected (after an undo, a remote change or an
 //! API selection), is not run here; the host calls [`action_finalize`].
 
+use super::arrow_text::{get_bound_text_grab_offset, maybe_drag_label};
 use super::drawing_tool::{
     close_line_polygon, get_locked_linear_cursor_align_size, is_invisibly_small_element,
     is_valid_polygon, DrawingPointer,
@@ -70,6 +72,10 @@ use crate::geometry::bounds::get_grid_point;
 use crate::geometry::collision::get_elbow_drag_enclosing_ids;
 use crate::geometry::drag_elements::DRAGGING_THRESHOLD;
 use crate::geometry::elbow_arrow::fixed_segments_json;
+use crate::geometry::focus::{
+    handle_focus_point_drag, handle_focus_point_hover, handle_focus_point_pointer_down,
+    handle_focus_point_pointer_up, FocusPointAppState,
+};
 use crate::geometry::frame::HitTestContext;
 use crate::geometry::heading::{heading_is_horizontal, vector_to_heading};
 use crate::geometry::linear_element_editor::{
@@ -112,6 +118,15 @@ pub struct LineEditorContext<'a> {
 }
 
 impl LineEditorContext<'_> {
+    /// The `appState` the focus point functions read, Ctrl flipping
+    /// `isBindingEnabled`.
+    fn focus_app_state(&self, ctrl_or_cmd: bool) -> FocusPointAppState {
+        FocusPointAppState {
+            is_binding_enabled: self.binding_enabled != ctrl_or_cmd,
+            zoom: self.zoom,
+        }
+    }
+
     fn drag(&self, new_arrow: bool) -> PointDragContext {
         PointDragContext {
             grid_size: self.grid_size,
@@ -730,8 +745,12 @@ pub(crate) struct EditorPointerDown {
     /// Alt+click in the editor added (or committed) a point at the end: the
     /// pointer down ends there.
     pub did_add_point: bool,
-    /// The editor's element, when a point handle or a midpoint was hit.
+    /// The editor's element, when a point handle, a midpoint or the arrow's
+    /// label was hit.
     pub hit_element: Option<String>,
+    /// `hitBoundText`: the press grabbed the arrow's label
+    /// ([`get_bound_text_grab_offset`]).
+    pub hit_bound_text: bool,
     /// The editor after the pointer down.
     pub editor: Option<LinearElementEditor>,
 }
@@ -740,9 +759,8 @@ pub(crate) struct EditorPointerDown {
 /// linearElementEditor, scene)`: a press on a point handle selects it (Shift
 /// adds it to the selection), a press on a segment's midpoint readies it to
 /// be dragged out as a new point, and Alt+click in the editor adds a point
-/// at the end.
-///
-/// DEVIATION: an arrow's label isn't grabbed (`hitBoundText`).
+/// at the end; a press on an arrow's label grabs it (`hitBoundText`), to be
+/// dragged along the arrow.
 pub(crate) fn editor_pointer_down(
     elements: &mut [Element],
     editor: &LinearElementEditor,
@@ -812,11 +830,29 @@ pub(crate) fn editor_pointer_down(
     }
 
     let element = &elements[index];
-    let clicked_point_index =
+    let point_index_under_cursor =
         get_point_index_under_cursor(element, map, ctx.zoom, scene_pointer[0], scene_pointer[1]);
-    // (`isPointHandle`: the label grab isn't modeled, so a press on a point is
-    // a press on its handle)
-    if clicked_point_index >= 0 || segment_midpoint.is_some() {
+    let clicked_point_is_handle = is_point_handle(element, point_index_under_cursor);
+    let bound_text_grab_offset = get_bound_text_grab_offset(
+        elements,
+        editor,
+        scene_pointer,
+        clicked_point_is_handle,
+        segment_midpoint.is_some(),
+        ctx.hit_test,
+    );
+    let element = &elements[index];
+
+    // when the label grab wins (possible over a non-interactive elbow route
+    // point), the click must not double as a point click
+    let clicked_point_index = if bound_text_grab_offset.is_some() {
+        -1
+    } else {
+        point_index_under_cursor
+    };
+    ret.hit_bound_text = bound_text_grab_offset.is_some();
+
+    if clicked_point_index >= 0 || segment_midpoint.is_some() || bound_text_grab_offset.is_some() {
         ret.hit_element = Some(element.id.clone());
     }
 
@@ -889,7 +925,7 @@ pub(crate) fn editor_pointer_down(
     next.selected_points_indices = next_selected_points_indices;
     next.pointer_offset = match target_point {
         Some(t) => [scene_pointer[0] - t[0], scene_pointer[1] - t[1]],
-        None => [0.0, 0.0],
+        None => bound_text_grab_offset.unwrap_or([0.0, 0.0]),
     };
     ret.editor = Some(next);
     ret
@@ -981,14 +1017,13 @@ pub(crate) fn handle_pointer_move_in_edit_mode(
 
 /// `App.handleHoverSelectedLinearElement(linearElementEditor, scenePointerX,
 /// scenePointerY)`: the point handle and the segment midpoint under the
-/// pointer.
-///
-/// DEVIATION: the focus points of a bound arrow (`hoveredFocusPointBinding`)
-/// are not modeled.
+/// pointer, and the focus point handle of a bound arrow
+/// (`hoveredFocusPointBinding`).
 fn hover_selected_linear_element(
     elements: &[Element],
     editor: &mut LinearElementEditor,
     scene_pointer: Point,
+    ctrl_or_cmd: bool,
     ctx: &LineEditorContext<'_>,
 ) {
     let map = ElementsMap::non_deleted(elements);
@@ -1008,6 +1043,24 @@ fn hover_selected_linear_element(
         segment_mid_point_hovered_coords,
     ) {
         editor.segment_mid_point_hovered_coords = segment_mid_point_hovered_coords;
+    }
+
+    // Check for focus point hover
+    let hovered_focus_point_binding = element
+        .linear()
+        .filter(|l| l.start_binding.is_some() || l.end_binding.is_some())
+        .and_then(|_| {
+            handle_focus_point_hover(
+                element,
+                scene_pointer[0],
+                scene_pointer[1],
+                map,
+                ctx.focus_app_state(ctrl_or_cmd),
+            )
+        });
+    if editor.focus.hovered_focus_point_binding != hovered_focus_point_binding {
+        editor.is_dragging = false;
+        editor.focus.hovered_focus_point_binding = hovered_focus_point_binding;
     }
 }
 
@@ -1039,7 +1092,13 @@ pub fn hover(
             editor = next;
         }
     }
-    hover_selected_linear_element(elements, &mut editor, [pointer.x, pointer.y], ctx);
+    hover_selected_linear_element(
+        elements,
+        &mut editor,
+        [pointer.x, pointer.y],
+        pointer.modifiers.ctrl_or_cmd,
+        ctx,
+    );
     outcome.handled = editor != *state.selected_linear_element.as_ref().unwrap_or(&editor);
     state.selected_linear_element = Some(editor);
     outcome
@@ -1422,6 +1481,7 @@ pub fn selection_pointer_down(
 ) -> (LineEditorPointerDown, LineEditorOutcome) {
     let mut outcome = LineEditorOutcome::default();
     let mut editor_hit = None;
+    let mut hit_arrow_label = false;
     if let Some(editor) = state.selected_linear_element.clone() {
         let ret = editor_pointer_down(elements, &editor, origin, modifiers, ctx, &mut outcome, env);
         if let Some(next) = ret.editor {
@@ -1432,8 +1492,54 @@ pub fn selection_pointer_down(
             return (LineEditorPointerDown::AddedPoint, outcome);
         }
         editor_hit = ret.hit_element;
+        hit_arrow_label = ret.hit_bound_text;
+
+        // Also check at current pointer position if focus point is being
+        // hovered (in case we're clicking directly without a prior move event)
+        let map = ElementsMap::non_deleted(elements);
+        if let Some(arrow) = map.get(&editor.element_id).filter(|e| is_arrow_element(e)) {
+            let down = handle_focus_point_pointer_down(
+                arrow,
+                origin,
+                map,
+                ctx.focus_app_state(modifiers.ctrl_or_cmd),
+            );
+            // If focus point is hit, update state and prevent element selection
+            if let Some(hit) = down.hit_focus_point {
+                let mut next = editor.clone();
+                next.focus.hovered_focus_point_binding = Some(hit);
+                next.focus.dragged_focus_point_binding = Some(hit);
+                next.focus.pointer_offset = down.pointer_offset;
+                next.focus.arrow_other_endpoint_initial_binding =
+                    down.arrow_other_endpoint_initial_binding;
+                state.selected_linear_element = Some(next);
+                // `App.initialPointerDownState`, with only the editor's hit
+                let hit_element = editor_hit.as_deref().and_then(|id| map.get(id)).cloned();
+                let pointer_down = SelectionPointerDown {
+                    origin,
+                    with_cmd_or_ctrl: modifiers.ctrl_or_cmd,
+                    hit_element,
+                    all_hit_elements: Vec::new(),
+                    was_added_to_selection: false,
+                    // a lone selected arrow
+                    has_hit_common_bounding_box_of_selected_elements: false,
+                    cycle_target: None,
+                    previous_selected_element_ids: state.selected_element_ids.clone(),
+                    drag_has_occurred: false,
+                    box_selection_has_occurred: false,
+                    has_been_duplicated: false,
+                    selection_element: [origin[0], origin[1], 0.0, 0.0],
+                    hit_arrow_label,
+                };
+                create_selection_element(env);
+                return (
+                    LineEditorPointerDown::Gesture(Box::new(pointer_down)),
+                    outcome,
+                );
+            }
+        }
     }
-    let pointer_down = handle_selection_on_pointer_down_with_hit(
+    let mut pointer_down = handle_selection_on_pointer_down_with_hit(
         elements,
         state,
         origin,
@@ -1441,6 +1547,7 @@ pub fn selection_pointer_down(
         ctx.hit_test,
         editor_hit.as_deref(),
     );
+    pointer_down.hit_arrow_label = hit_arrow_label;
     create_selection_element(env);
     (
         LineEditorPointerDown::Gesture(Box::new(pointer_down)),
@@ -1493,6 +1600,45 @@ pub fn selection_pointer_move(
 
     if let Some(editor) = state.selected_linear_element.clone() {
         if drag_fixed_segment(elements, state, pointer, ctx, env) {
+            return (LineEditorPointerMove::Editor, outcome);
+        }
+
+        // Handle focus point dragging if needed
+        if editor.focus.dragged_focus_point_binding.is_some() {
+            handle_focus_point_drag(
+                elements,
+                &editor.element_id,
+                &editor.focus,
+                scene_pointer,
+                ctx.focus_app_state(pointer.modifiers.ctrl_or_cmd),
+                ctx.grid_size,
+                pointer.modifiers.alt,
+                env,
+            );
+            trigger_update(env);
+            let mut next = editor.clone();
+            next.is_dragging = false;
+            next.selected_points_indices = None;
+            next.initial_state.last_clicked_point = -1;
+            state.selected_linear_element = Some(next);
+            return (LineEditorPointerMove::Editor, outcome);
+        }
+
+        // `arrowText.maybeDragLabel`
+        let label = maybe_drag_label(
+            elements,
+            &editor,
+            pointer_down.hit_arrow_label,
+            pointer_down.origin,
+            scene_pointer,
+            ctx.zoom,
+            env,
+        );
+        if let Some(next) = label.editor {
+            pointer_down.drag_has_occurred = true;
+            state.selected_linear_element = Some(next);
+        }
+        if label.owned {
             return (LineEditorPointerMove::Editor, outcome);
         }
 
@@ -1650,7 +1796,7 @@ pub fn selection_pointer_up(
     let hit_id = pointer_down.hit_element.as_ref().map(|e| e.id.clone());
 
     if let Some(editor) = snapshot.selected_linear_element.clone() {
-        if editor.is_editing {
+        if editor.is_editing && editor.focus.dragged_focus_point_binding.is_none() {
             if !pointer_down.box_selection_has_occurred
                 && hit_id.as_ref() != Some(&editor.element_id)
             {
@@ -1670,6 +1816,7 @@ pub fn selection_pointer_up(
                     suggested_binding,
                     &editor,
                     pointer,
+                    pointer_down.hit_arrow_label,
                     ctx,
                     &mut outcome,
                     env,
@@ -1684,7 +1831,14 @@ pub fn selection_pointer_up(
                     scene_mutate_json(elements, index, &JsonMap::new(), env);
                 }
             }
-            if hit_id.as_ref() != Some(&editor.element_id) {
+            if editor.focus.dragged_focus_point_binding.is_some() {
+                handle_focus_point_pointer_up(elements, &editor.element_id, &editor.focus, env);
+                trigger_update(env);
+                if let Some(next) = state.selected_linear_element.as_mut() {
+                    next.focus.dragged_focus_point_binding = None;
+                    next.focus.arrow_other_endpoint_initial_binding = None;
+                }
+            } else if hit_id.as_ref() != Some(&editor.element_id) {
                 // no line editor handles with more than one element selected
                 if get_selected_elements(
                     elements,
@@ -1703,6 +1857,7 @@ pub fn selection_pointer_up(
                     suggested_binding,
                     &editor,
                     pointer,
+                    pointer_down.hit_arrow_label,
                     ctx,
                     &mut outcome,
                     env,
@@ -1763,6 +1918,8 @@ pub fn selection_pointer_up(
 /// editor ends up with no point selected, out of the editor.
 ///
 /// `editor` is the editor before the pointer up (`appState`'s).
+/// `hit_bound_text` (`data.hitBoundText`, the gesture dragged the arrow's
+/// label) skips the rebinding: a label drag moves no endpoint.
 #[allow(clippy::too_many_arguments)]
 fn finalize_with_pointer(
     elements: &mut [Element],
@@ -1770,6 +1927,7 @@ fn finalize_with_pointer(
     suggested_binding: &mut Option<SuggestedBinding>,
     editor: &LinearElementEditor,
     pointer: &DrawingPointer,
+    hit_bound_text: bool,
     ctx: &LineEditorContext<'_>,
     outcome: &mut LineEditorOutcome,
     env: &mut dyn Env,
@@ -1781,7 +1939,12 @@ fn finalize_with_pointer(
         handle_pointer_up(elements, editor, pointer.modifiers.shift, ctx.zoom, env);
     let id = elements[index].id.clone();
 
-    if is_arrow_element(&elements[index]) && editor.segment_mid_point_hovered_coords.is_none() {
+    if is_arrow_element(&elements[index])
+        && editor.segment_mid_point_hovered_coords.is_none()
+        // a label drag along the arrow moves no endpoint, so it must not
+        // rebind either of them
+        && !hit_bound_text
+    {
         let points = points_of(&elements[index]);
         let selected = editor
             .selected_points_indices

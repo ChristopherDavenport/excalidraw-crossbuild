@@ -1014,7 +1014,7 @@ final class ApiScenarios: XCTestCase {
         // Alt does nothing; nothing was created by any of these taps
         let alt = PointerModifiers(shift: false, ctrlOrCmd: false, alt: true)
         XCTAssertEqual(
-            DoubleTapOutcome(enteredGroup: nil, editText: nil, embeddable: nil),
+            DoubleTapOutcome(enteredGroup: nil, editText: nil, embeddable: nil, cropping: nil),
             doc.doubleTap(x: 20, y: 20, modifiers: alt)
         )
         XCTAssertEqual(2, try jsonArray(doc.elementsJson(includeDeleted: false)).count)
@@ -1042,5 +1042,42 @@ final class ApiScenarios: XCTestCase {
         let before = doc.elementsJson(includeDeleted: true)
         XCTAssertThrowsError(try doc.insertImages(images: [ImageInsert(mimeType: "image/png", bytes: Data([1, 2, 3]))], x: 0, y: 0))
         XCTAssertEqual(before, doc.elementsJson(includeDeleted: true))
+    }
+
+    func testObjectSnappingAndImageCropping() throws {
+        let doc = ExcalidrawDocument.newEmpty(measurer: Mono())
+        let none = PointerModifiers(shift: false, ctrlOrCmd: false, alt: false)
+        func square(_ x: Int) throws -> String {
+            try doc.createElement(
+                elementType: "rectangle",
+                optsJson: ##"{"x":\##(x),"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}"##
+            )
+        }
+        let a = try square(0)
+        _ = try square(200)
+        _ = doc.select(ids: [], deep: false)
+        // dragged to within the snap distance of the other square: aligned
+        doc.setObjectsSnapModeEnabled(enabled: true)
+        _ = doc.pointerDown(x: 50, y: 50, pointer: .mouse, modifiers: none, pressure: 0.5)
+        _ = try doc.pointerMove(x: 100, y: 51, modifiers: none, pressure: 0.5)
+        _ = try doc.pointerMove(x: 145, y: 53, modifiers: none, pressure: 0.5)
+        XCTAssertFalse(doc.snapLines().isEmpty, "snap lines while dragging")
+        _ = try doc.pointerUp(x: 145, y: 53, modifiers: none)
+        let moved = try el(doc, a)
+        XCTAssertEqual([100, 0], [moved["x"] as? Double, moved["y"] as? Double])
+        XCTAssertTrue(doc.snapLines().isEmpty)
+
+        // cropping an image starts and finishes
+        let png = Data([
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+            0, 0, 0, 200, 0, 0, 0, 100, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ] as [UInt8])
+        let ids = try doc.insertImages(images: [ImageInsert(mimeType: "image/png", bytes: png)], x: 500, y: 500)
+        let image = try XCTUnwrap(ids.first)
+        XCTAssertFalse(doc.startImageCropping(id: a), "a rectangle can't be cropped")
+        XCTAssertTrue(doc.startImageCropping(id: image))
+        XCTAssertEqual(image, doc.croppingElementId())
+        doc.finishImageCropping()
+        XCTAssertNil(doc.croppingElementId())
     }
 }

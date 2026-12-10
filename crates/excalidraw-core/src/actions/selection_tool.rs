@@ -136,6 +136,10 @@ pub struct SelectionPointerDown {
     pub has_been_duplicated: bool,
     /// `appState.selectionElement`'s `[x, y, width, height]`.
     pub selection_element: [f64; 4],
+    /// `hit.arrowLabel`: the press grabbed the selected arrow's label
+    /// (`LinearElementEditor.handlePointerDown`'s `hitBoundText`), so the
+    /// gesture drags it along the arrow.
+    pub hit_arrow_label: bool,
 }
 
 impl SelectionPointerDown {
@@ -347,6 +351,7 @@ pub(crate) fn handle_selection_on_pointer_down_with_hit(
             ),
         cycle_target: None,
         has_been_duplicated: false,
+        hit_arrow_label: false,
         // every path below sets `previousSelectedElementIds` to this
         previous_selected_element_ids: snapshot.selected_element_ids.clone(),
         drag_has_occurred: false,
@@ -1059,8 +1064,9 @@ pub enum CanvasDoubleClick {
 /// click at `point`
 ///
 /// - with Alt does nothing (alt-clicks cycle the selection);
-/// - on a lone selected image would crop it: DEVIATION, cropping is not
-///   modeled, so nothing happens;
+/// - on a lone selected image does nothing here: the caller, which keeps
+///   the crop editor's state, uncrops a side or starts cropping first
+///   (`maybeUncropSides`, `startImageCropping`; the FFI's `double_tap`);
 /// - on an element of a selected group enters the group
 ///   ([`handle_double_click_on_group`]'s part);
 /// - on an iframe or embeddable activates it (if interactive,
@@ -1106,8 +1112,7 @@ pub fn handle_canvas_double_click(
             return CanvasDoubleClick::None;
         }
         if is_image_element(lone) {
-            // DEVIATION: upstream uncrops a side or starts cropping
-            // (`maybeUncropSides`, `startImageCropping`), not modeled.
+            // the caller's (`maybeUncropSides`, `startImageCropping`)
             return CanvasDoubleClick::None;
         }
     }

@@ -590,3 +590,101 @@ mod tests {
             .any(|(t, _)| t.as_str() == "rotation"));
     }
 }
+
+/// A focus point handle of a bound arrow's end, in scene coordinates
+/// (`renderFocusPointIndicator` in `interactiveScene.ts`). Upstream draws a
+/// line from the arrow's end (`arrow_x`, `arrow_y`) to the focus point
+/// (`x`, `y`), `1 / zoom` wide and dashed `[4 / zoom, 4 / zoom]`, then a
+/// circle at the focus point stroked `1 / zoom` wide, both in
+/// `rgba(134, 131, 226, 0.6)`, the circle filled
+/// `rgba(134, 131, 226, 0.9)` when hovered, `rgba(255, 255, 255, 0.9)`
+/// otherwise (themed with `getThemedColor`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FocusPointHandle {
+    pub x: f64,
+    pub y: f64,
+    pub arrow_x: f64,
+    pub arrow_y: f64,
+    /// `hoveredFocusPointBinding` is this end.
+    pub hovered: bool,
+    /// Hovered and not being dragged: upstream first highlights the focus
+    /// point as a hovered point handle (`highlightPoint`, a disc of radius
+    /// [`POINT_HANDLE_SIZE`]` / zoom` in `rgba(105, 101, 219, 0.4)`).
+    pub highlighted: bool,
+    /// `FOCUS_POINT_SIZE / 1.5 / zoom`.
+    pub radius: f64,
+}
+
+/// The focus point handles of the line editor's arrow
+/// (`renderFocusPointIndicator` for `"start"` then `"end"`): for each end
+/// bound to a bindable element whose focus point is visible
+/// ([`is_focus_point_visible`]), unless that end's point is selected and
+/// being dragged. `is_binding_enabled` is `isBindingEnabled(appState)`.
+pub fn get_focus_point_handles(
+    elements: &[Element],
+    state: &ElementsState,
+    zoom: f64,
+    is_binding_enabled: bool,
+) -> Vec<FocusPointHandle> {
+    use crate::geometry::binding::{StartOrEnd, FOCUS_POINT_SIZE};
+    use crate::geometry::focus::{get_focus_point, is_focus_point_visible, FocusPointAppState};
+
+    let Some(linear) = state.selected_linear_element.as_ref() else {
+        return Vec::new();
+    };
+    let elements_map = ElementsMap::non_deleted(elements);
+    let Some(arrow) = elements_map.get(linear.element_id.as_str()) else {
+        return Vec::new();
+    };
+    if !matches!(arrow.data, ElementData::Arrow(_)) {
+        return Vec::new();
+    }
+    let app_state = FocusPointAppState {
+        is_binding_enabled,
+        zoom,
+    };
+    let last = arrow.points().map_or(0, <[Point]>::len).saturating_sub(1);
+    let mut handles = Vec::new();
+    for start_or_end in [StartOrEnd::Start, StartOrEnd::End] {
+        let Some((focus_point, bindable_element)) =
+            get_focus_point(arrow, start_or_end, elements_map)
+        else {
+            continue;
+        };
+        if !is_focus_point_visible(
+            focus_point,
+            arrow,
+            bindable_element,
+            elements_map,
+            app_state,
+            start_or_end,
+            false,
+        ) {
+            continue;
+        }
+        let point_index = match start_or_end {
+            StartOrEnd::Start => 0,
+            StartOrEnd::End => last,
+        };
+        let point_selected = linear
+            .selected_points_indices
+            .as_ref()
+            .is_some_and(|s| s.contains(&point_index));
+        if point_selected && linear.is_dragging {
+            continue;
+        }
+        let hovered = linear.focus.hovered_focus_point_binding == Some(start_or_end);
+        let [arrow_x, arrow_y] =
+            get_point_at_index_global_coordinates(arrow, point_index as isize, elements_map);
+        handles.push(FocusPointHandle {
+            x: focus_point[0],
+            y: focus_point[1],
+            arrow_x,
+            arrow_y,
+            hovered,
+            highlighted: hovered && linear.focus.dragged_focus_point_binding.is_none(),
+            radius: FOCUS_POINT_SIZE / 1.5 / zoom,
+        });
+    }
+    handles
+}

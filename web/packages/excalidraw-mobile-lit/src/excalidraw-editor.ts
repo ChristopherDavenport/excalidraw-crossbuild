@@ -18,8 +18,12 @@ import {
   FormFactor,
   PointerAction_Tags,
   PointerKind,
+  SnapDirection,
+  SnapLineKind,
   Tool,
+  type FocusPointHandle,
   type PointerModifiers,
+  type SnapLineRecord,
 } from "excalidraw-mobile";
 import { ExcalidrawView, MAX_ZOOM, MIN_ZOOM } from "./excalidraw-view.js";
 import { TextEditorController } from "./text-editor.js";
@@ -58,6 +62,19 @@ const TOOL_BY_NAME: Record<ToolName, Tool> = {
 function nameOf(tool: Tool): ToolName {
   return TOOL_NAMES.find((name) => TOOL_BY_NAME[name] === tool) ?? "selection";
 }
+
+/** The fields of an image element the crop editor's overlay reads. */
+type ImageElementJson = {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle?: number;
+  fileId?: string | null;
+  scale?: [number, number];
+  crop?: { x: number; y: number; width: number; height: number; naturalWidth: number; naturalHeight: number } | null;
+};
 
 /** The web editor's selection color (`#6965db`). */
 const ACCENT = "#6965db";
@@ -274,6 +291,9 @@ export class ExcalidrawEditor extends ExcalidrawView {
     ctx.fillStyle = "#ffffff";
     ctx.lineWidth = 1 / z;
 
+    const cropping = doc.croppingElementId();
+    if (cropping !== undefined && !doc.isCropping()) this.paintUncropped(ctx, cropping);
+
     const overlay = doc.selectionOverlay(this._pointerKind);
     for (const b of overlay.borders) {
       ctx.save();
@@ -281,7 +301,8 @@ export class ExcalidrawEditor extends ExcalidrawView {
       ctx.rotate(b.angle);
       ctx.translate(-b.cx, -b.cy);
       ctx.setLineDash(b.dashed ? [8 / z, 4 / z] : []);
-      const p = b.padding;
+      // in the crop editor, the border hugs the image (interactiveScene.ts)
+      const p = cropping !== undefined ? 0 : b.padding;
       ctx.strokeRect(b.x1 - p, b.y1 - p, b.x2 - b.x1 + 2 * p, b.y2 - b.y1 + 2 * p);
       ctx.restore();
     }
@@ -296,7 +317,8 @@ export class ExcalidrawEditor extends ExcalidrawView {
     // upstream's renderTransformHandles (interactiveScene.ts): the rotation
     // handle is a circle, the others rounded squares (`roundRect`, so not
     // rotated with the selection), filled white and stroked
-    for (const h of overlay.handles) {
+    // in the crop editor, crop marks replace the transform handles
+    for (const h of cropping !== undefined ? [] : overlay.handles) {
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       if (h.handle === "rotation") {
@@ -308,6 +330,9 @@ export class ExcalidrawEditor extends ExcalidrawView {
       ctx.stroke();
     }
 
+    if (cropping !== undefined && !doc.isCropping()) this.paintCropHandles(ctx, cropping);
+    this.paintFocusPoints(ctx, overlay.focusPoints);
+    this.paintSnapLines(ctx, doc.snapLines());
     this.paintLasso(ctx, doc.lassoPath());
 
     const lines = doc.lineEditorHandles();
@@ -359,6 +384,175 @@ export class ExcalidrawEditor extends ExcalidrawView {
     ctx.setLineDash([7 / z, 7 / z]);
     ctx.lineDashOffset = 10 / z;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * The snap lines of the drag in progress: upstream's `renderSnaps`
+   * (renderer/renderSnaps.ts), `#ff6b6b` (`#ff9090` dark), `1 / zoom` wide.
+   * Points: a line through them and a cross at each; gap: an "equal gap"
+   * mark (end ticks, the line, two middle ticks); pointer: a cross and a line.
+   */
+  private paintSnapLines(ctx: CanvasRenderingContext2D, lines: readonly SnapLineRecord[]): void {
+    if (lines.length === 0) return;
+    const z = this._zoom;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1 / z;
+    ctx.strokeStyle = this.theme === "dark" ? "#ff9090" : "#ff6b6b";
+    const line = (ax: number, ay: number, bx: number, by: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    };
+    const cross = (x: number, y: number): void => {
+      const s = 2 / z;
+      line(x - s, y - s, x + s, y + s);
+      line(x + s, y - s, x - s, y + s);
+    };
+    for (const l of lines) {
+      const pts = l.points;
+      if (pts.length === 0) continue;
+      if (l.kind === SnapLineKind.Points) {
+        if (pts.length > 1) line(pts[0].x, pts[0].y, pts[pts.length - 1].x, pts[pts.length - 1].y);
+        for (const p of pts) cross(p.x, p.y);
+      } else if (l.kind === SnapLineKind.Pointer) {
+        cross(pts[0].x, pts[0].y);
+        if (pts.length > 1) line(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+      } else if (pts.length > 1) {
+        // renderGapSnapLine
+        const [from, to] = [pts[0], pts[1]];
+        const full = 8 / z;
+        const half = full / 2;
+        const quarter = full / 4;
+        if (l.direction === SnapDirection.Horizontal) {
+          const midX = (from.x + to.x) / 2;
+          line(from.x, from.y - full, from.x, from.y + full);
+          line(midX - quarter, from.y - half, midX - quarter, from.y + half);
+          line(midX + quarter, from.y - half, midX + quarter, from.y + half);
+          line(to.x, to.y - full, to.x, to.y + full);
+          line(from.x, from.y, to.x, to.y);
+        } else {
+          const midY = (from.y + to.y) / 2;
+          line(from.x - full, from.y, from.x + full, from.y);
+          line(from.x - half, midY - quarter, from.x + half, midY - quarter);
+          line(from.x - half, midY + quarter, from.x + half, midY + quarter);
+          line(to.x - full, to.y, to.x + full, to.y);
+          line(from.x, from.y, to.x, to.y);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The focus point handles of a selected bound arrow: upstream's
+   * `renderFocusPointIndicator` (renderer/interactiveScene.ts), as the
+   * core's `FocusPointHandle` describes it.
+   */
+  private paintFocusPoints(ctx: CanvasRenderingContext2D, points: readonly FocusPointHandle[]): void {
+    if (points.length === 0) return;
+    const z = this._zoom;
+    ctx.save();
+    for (const f of points) {
+      if (f.highlighted) {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, 10 / z, 0, 2 * Math.PI); // POINT_HANDLE_SIZE
+        ctx.fillStyle = "rgba(105, 101, 219, 0.4)";
+        ctx.fill();
+      }
+      ctx.strokeStyle = "rgba(134, 131, 226, 0.6)";
+      ctx.lineWidth = 1 / z;
+      ctx.setLineDash([4 / z, 4 / z]);
+      ctx.beginPath();
+      ctx.moveTo(f.arrowX, f.arrowY);
+      ctx.lineTo(f.x, f.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.radius, 0, 2 * Math.PI);
+      ctx.fillStyle = f.hovered ? "rgba(134, 131, 226, 0.9)" : "rgba(255, 255, 255, 0.9)";
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The image element `id` as JSON, if it is one. */
+  private imageElement(id: string): ImageElementJson | undefined {
+    const json = this.doc?.elementJson(id);
+    const el = json ? (JSON.parse(json) as ImageElementJson) : undefined;
+    return el?.type === "image" ? el : undefined;
+  }
+
+  /**
+   * In the crop editor, a cropped image's whole picture at 10% opacity
+   * under the crop: upstream's `getUncroppedImageElement` drawn at
+   * `globalAlpha = 0.1` (renderElement.ts). Drawn in the element's frame
+   * (rotated about its center, flipped by `scale`), where the uncropped
+   * image's top left is the crop's offset, scaled, up and left of the
+   * element's. Nothing until the file's bitmap is loaded.
+   */
+  private paintUncropped(ctx: CanvasRenderingContext2D, id: string): void {
+    const el = this.imageElement(id);
+    const crop = el?.crop;
+    if (!el || !crop || !el.fileId || crop.width <= 0 || crop.height <= 0) return;
+    const bitmap = this._images?.get(el.fileId);
+    if (!bitmap) return;
+    const w = (el.width * crop.naturalWidth) / crop.width;
+    const h = (el.height * crop.naturalHeight) / crop.height;
+    const cx = el.x + el.width / 2;
+    const cy = el.y + el.height / 2;
+    ctx.save();
+    ctx.globalAlpha = 0.1;
+    ctx.translate(cx, cy);
+    ctx.rotate(el.angle ?? 0);
+    ctx.scale(el.scale?.[0] ?? 1, el.scale?.[1] ?? 1);
+    ctx.drawImage(
+      bitmap,
+      -el.width / 2 - (crop.x * w) / crop.naturalWidth,
+      -el.height / 2 - (crop.y * h) / crop.naturalHeight,
+      w,
+      h,
+    );
+    ctx.restore();
+  }
+
+  /**
+   * The crop editor's marks: upstream's `renderCropHandles`
+   * (interactiveScene.ts), an "L" at each corner of the image, 20 px long
+   * and 3 px wide on screen, outside the corner by half the width, in the
+   * selection color, rotated with the element.
+   */
+  private paintCropHandles(ctx: CanvasRenderingContext2D, id: string): void {
+    const el = this.imageElement(id);
+    if (!el) return;
+    const z = this._zoom;
+    const lw = 3 / z;
+    const len = 20 / z;
+    const hw = el.width / 2;
+    const hh = el.height / 2;
+    ctx.save();
+    ctx.translate(el.x + hw, el.y + hh);
+    ctx.rotate(el.angle ?? 0);
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = lw;
+    ctx.setLineDash([]);
+    for (const [sx, sy] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      const x = sx * (hw + lw / 2);
+      const y = sy * (hh + lw / 2);
+      ctx.beginPath();
+      ctx.moveTo(x, y - sy * len);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x - sx * len, y);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -666,6 +860,12 @@ export class ExcalidrawEditor extends ExcalidrawView {
       this.edit(() => this.doc?.undo());
     } else if (mod && ((key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey))) {
       this.edit(() => this.doc?.redo());
+    } else if ((e.key === "Enter" || e.key === "Escape") && this.doc.croppingElementId() !== undefined) {
+      // upstream's App.onKeyDown: Enter or Escape closes the crop editor
+      this.edit(() => this.doc?.finishImageCropping());
+    } else if (e.key === "Enter" && !mod && !e.shiftKey && !e.altKey && this.isLoneImageSelected()) {
+      // Enter on a lone selected image opens the crop editor
+      this.edit(() => this.doc?.startImageCropping(undefined));
     } else if (e.key === "Delete" || e.key === "Backspace") {
       this.edit(() => this.doc?.deleteElements(undefined));
     } else {
@@ -673,6 +873,12 @@ export class ExcalidrawEditor extends ExcalidrawView {
     }
     if (handled) e.preventDefault();
   };
+
+  /** Whether the selection is one image. */
+  private isLoneImageSelected(): boolean {
+    const ids = this.doc?.selection().elementIds ?? [];
+    return ids.length === 1 && this.imageElement(ids[0]) !== undefined;
+  }
 
   /** The document as JSON (`doc.toJson(false)`): deleted elements omitted. */
   toJson(): string {

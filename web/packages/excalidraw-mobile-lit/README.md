@@ -87,10 +87,18 @@ Input:
 - Double click (or a touch double tap) with the selection tool: the core's
   `doubleTap` (upstream's `handleCanvasDoubleClick`) opens a line editor or
   enters a group, or says which text to edit (`editText`): an existing text
-  or label, a new label for a shape, or a new text at a point.
+  or label, a new label for a shape, or a new text at a point. On a lone
+  selected image it opens the crop editor (`cropping`).
+- Crop editor (`doc.croppingElementId()`): Enter on a lone selected image
+  opens it (`startImageCropping`), Enter or Escape closes it
+  (`finishImageCropping`), as upstream's `App.onKeyDown`.
+- Object snapping and the grid are the document's
+  (`setObjectsSnapModeEnabled`, `setGridModeEnabled`); the demo page has a
+  checkbox for each.
 - Wheel: pan. Ctrl/Cmd+wheel: zoom about the pointer.
 - Keys (the editor must have focus; it takes focus on pointer down):
-  Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Delete/Backspace delete.
+  Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Delete/Backspace delete,
+  Enter/Escape for the crop editor.
 
 Methods: `toJson()` returns `doc.toJson(false)`.
 
@@ -144,6 +152,17 @@ since the last draw cross from WebAssembly and rebuild their `Path2D`s.
   `LassoTrail`: the selection color, dashed "7 7", 1 px on screen, filled at
   alpha 0.05. DEVIATION: a static polyline through the core's points, not
   upstream's marching-dash perfect-freehand outline; the fill is the loop.
+- Snap lines (`doc.snapLines()`, during a snapping drag) follow upstream's
+  `renderSnaps`: `#ff6b6b` (`#ff9090` dark), 1 px on screen; crosses at
+  snapped points, "equal gap" ticks for gaps.
+- A selected bound arrow's focus points (`selectionOverlay().focusPoints`)
+  follow upstream's `renderFocusPointIndicator`: a dashed line from the
+  arrow's end and a circle, filled when hovered, with a highlight disc.
+- In the crop editor (unless a crop handle is being dragged): no transform
+  handles, the border without padding, upstream's `renderCropHandles` "L"
+  marks at the corners, and a cropped image's whole picture at 10% opacity
+  (`getUncroppedImageElement`) from the view's image cache, so not for
+  images added after loading (see below).
 - The editor sets the document's form factor: desktop when the primary
   pointer is fine (a mouse), else upstream's `getFormFactor` breakpoints.
 

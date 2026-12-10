@@ -86,6 +86,20 @@ document.querySelector<HTMLButtonElement>("#save")!.onclick = () => {
   a.click();
 };
 
+// the grid and object snapping (upstream's "Toggle grid" and "Snap to
+// objects"), kept across scene changes by applying them to each document
+const grid = document.querySelector<HTMLInputElement>("#grid")!;
+const snap = document.querySelector<HTMLInputElement>("#snap")!;
+function applyModes(): void {
+  editor.doc?.setGridModeEnabled(grid.checked);
+  editor.doc?.setObjectsSnapModeEnabled(snap.checked);
+  editor.refresh();
+  view.refresh();
+}
+grid.onchange = applyModes;
+snap.onchange = applyModes;
+select.addEventListener("change", applyModes);
+
 // the tool returns to selection after a drawing unless locked
 editor.addEventListener("change", () => {
   view.refresh();

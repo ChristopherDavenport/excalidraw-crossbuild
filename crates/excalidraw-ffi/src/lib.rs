@@ -84,6 +84,7 @@ use serde_json::Value;
 uniffi::setup_scaffolding!();
 
 mod app_state;
+mod crop;
 mod display_list_session;
 mod drawing;
 mod export;
@@ -109,7 +110,8 @@ pub use render::{
 pub use selection::{
     Bounds, DoubleTapOutcome, ElementBounds, FormFactor, MultiSelectionBox, PointerAction,
     PointerKind, PointerModifiers, Selection, SelectionBorder, SelectionBorderKind,
-    SelectionOverlay, TextEditTarget, TransformHandleRect,
+    SelectionOverlay, SnapDirection, SnapLineKind, SnapLineRecord, TextEditTarget,
+    TransformHandleRect,
 };
 pub use skeleton::convert_to_excalidraw_elements;
 
@@ -498,6 +500,12 @@ struct Inner {
     /// a redraw regenerates only the elements that changed. See
     /// [`DisplayListCache`].
     display_list_cache: [DisplayListCache; 2],
+    /// Object snapping of a selection drag: `SnapCache` (filled on the
+    /// drag's first move, cleared on pointer up), `appState.snapLines` and
+    /// `appState.selectedElementsAreBeingDragged`.
+    snap: selection::DragSnap,
+    /// The crop editor (`croppingElementId`, `isCropping`).
+    crop: crop::CropState,
 }
 
 impl Inner {
@@ -543,6 +551,8 @@ impl Inner {
             suggested_binding: None,
             display_list_cache: Default::default(),
             last_move: None,
+            snap: Default::default(),
+            crop: Default::default(),
         };
         // loading a scene is never undoable
         inner.commit(Some(CaptureUpdateAction::Never));

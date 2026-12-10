@@ -1119,6 +1119,7 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
           enteredGroup: undefined,
           editText: undefined,
           embeddable: undefined,
+          cropping: undefined,
         });
         assert.equal(JSON.parse(doc.elementsJson(false)).length, 2);
       },
@@ -1148,6 +1149,41 @@ export function apiScenarios(io: ScenarioIo): ApiScenario[] {
           doc.insertImages([{ mimeType: "image/png", bytes: toBuffer(new Uint8Array([1, 2, 3])), id: undefined }], 0, 0),
         );
         assert.equal(doc.elementsJson(true), before);
+      },
+    },
+    {
+      name: "objectSnappingAndImageCropping",
+      run: () => {
+        const doc = ExcalidrawDocument.newEmpty(new Mono());
+        const square = (x: number) =>
+          doc.createElement(
+            "rectangle",
+            `{"x":${x},"y":0,"width":100,"height":100,"fillStyle":"solid","backgroundColor":"#ffc9c9"}`,
+          );
+        const a = square(0);
+        square(200);
+        doc.select([], false);
+        // dragged to within the snap distance of the other square: aligned
+        doc.setObjectsSnapModeEnabled(true);
+        doc.pointerDown(50, 50, PointerKind.Mouse, none, 0.5);
+        doc.pointerMove(100, 51, none, 0.5);
+        doc.pointerMove(145, 53, none, 0.5);
+        assert.true(doc.snapLines().length > 0, "snap lines while dragging");
+        doc.pointerUp(145, 53, none);
+        assert.deepEqual([el(doc, a).x, el(doc, a).y], [100, 0]);
+        assert.equal(doc.snapLines().length, 0);
+
+        // cropping an image starts and finishes
+        const png = new Uint8Array([
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+          0, 0, 0, 200, 0, 0, 0, 100, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        const image = single(doc.insertImages([{ mimeType: "image/png", bytes: toBuffer(png), id: undefined }], 500, 500));
+        assert.false(doc.startImageCropping(a), "a rectangle can't be cropped");
+        assert.true(doc.startImageCropping(image));
+        assert.equal(doc.croppingElementId(), image);
+        doc.finishImageCropping();
+        assert.equal(doc.croppingElementId(), undefined);
       },
     },
   ];

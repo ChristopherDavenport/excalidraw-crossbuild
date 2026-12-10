@@ -153,18 +153,18 @@ pub fn bind_binding_element(
 
 /// The arguments of `bindBindingElement` past the end to bind.
 #[derive(Clone, Copy, Debug)]
-struct BindOptions {
+pub(crate) struct BindOptions {
     /// `zoom.value`.
-    zoom: f64,
-    focus_point: Option<Point>,
-    should_snap_to_outline: bool,
-    is_midpoint_snapping_enabled: bool,
+    pub zoom: f64,
+    pub focus_point: Option<Point>,
+    pub should_snap_to_outline: bool,
+    pub is_midpoint_snapping_enabled: bool,
     /// The scene updates as each element changes ([`trigger_update`]).
-    inform_mutation: bool,
+    pub inform_mutation: bool,
 }
 
 /// [`bind_binding_element`] with all of upstream's arguments.
-fn bind_binding_element_with(
+pub(crate) fn bind_binding_element_with(
     elements: &mut [Element],
     arrow_id: &str,
     target_id: &str,
