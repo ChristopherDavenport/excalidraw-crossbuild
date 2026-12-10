@@ -563,6 +563,26 @@ The gaps the Android and acceptance tests found, closed on 2026-12-09:
 - **Golden drives selection drags now** (`drag_selection`/`drop_selection` in `tests/golden.rs`). Upstream's `scene.mutateElement` and `replaceAllElements` draw a scene nonce (`triggerUpdate`) on each change: `drag_selected_elements_in_scene(.., inform_mutation: true, ..)` and the drag pointer-up (`trigger_update` after `update_frame_membership_after_drag`, in the FFI and golden) reproduce it. Draw-exact comparison needs `"recordDrawing": true` (the runner with the store, whose deltas draw too). Case: `app-selection-alt-duplicate`.
 - Lesson, again: when nonces drift, log upstream's draws with stack traces (instrument `random.ts`, a step marker in the copied harness, a scratch `GOLDEN_DIR`), log ours the same way (a temporary `eprintln!` in `DeterministicEnv::random_integer`), and line the two up. Both are reverted after.
 
+## Native editors (Android done, iOS written but uncompiled): how they fit together
+
+The user asked for native parity with the web Lit editor (2026-12-09).
+- **Android library** (`android/excalidraw`):
+  - `ExcalidrawOverlayRenderer` draws the editor overlays from the document: selection, handles, rubber band, lasso, snap lines, focus points, crop marks and the faded image, line-editor points. It is a port of the Lit editor's `paintOverlay`; pure geometry is in `src/main/pure/OverlayGeometry.kt`.
+  - `ExcalidrawEditorView` (a `FrameLayout`) is a ready-made editor driving the pointer API: kinds, modifiers, pressure, two-finger pan and zoom, hover, double tap, tool sync, undo/redo/delete, `onChange`. It draws with `drawBitmaps` and the overlay renderer. Pure logic is in `EditorInput.kt`.
+  - `TextEditorController` edits text in an `EditText` over the canvas, with the Lit editor's commit and undo rules; geometry is in `TextEditorGeometry.kt`. `onEditText` returns true to take text editing over.
+  - The sample is rebuilt on the editor view, with a tool bar.
+  - Tried on the emulator: drawing a rectangle, selection handles, double tap → keyboard → typing in Excalifont → Escape commits and selects.
+  - Gaps:
+    - The text box isn't scrolled above the keyboard.
+    - The focus-loss commit has no 500 ms guard.
+    - No wheel zoom, keyboard shortcuts or crop keys.
+    - The sample's Undo and status line sit off screen in its scrolling tool bar.
+    - No instrumented tests for the view.
+- **iOS** (`ios/Sources/ExcalidrawMobileRendering`, a second library product):
+  - Platform-neutral code, tested on Linux: `CssColor`, `RenderOperations` (display list → `RenderOp`s, following `ExcalidrawCanvasRenderer.kt`), `OverlayOperations`, `EditorInput`, `EditorController` (input → document, view transform, `renderOperations`), `TextEditSession`.
+  - Apple-only code, **never compiled yet**: `CoreGraphicsRenderer`, `AppleResources` (bundled fonts with CoreText, images with ImageIO) and `ExcalidrawEditorView` (UIKit). The macOS CI's `swift test` and the simulator's `-Package` scheme will compile it once the repo has a GitHub remote. Expect fixes then.
+  - No bitmap caching yet: it redraws the culled display list each frame.
+
 ## Known gaps and open questions
 
 The README's "Not yet supported" section is the user-facing list. Beyond it:
@@ -570,7 +590,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
 - **API gaps found by the Android and acceptance tests:** all closed on 2026-12-09 (see "API gaps (done)").
 - **TypeScript defaults (fixed):** ubrn's generated `*Like` interfaces dropped UniFFI default arguments; `web/packages/excalidraw-mobile/scripts/fix-interface-defaults.mjs`, run by `pnpm generate`, makes them optional as in the classes. Remove it once ubrn does this itself.
 - **History performance:** every commit copies the whole scene into a new snapshot. Upstream shares unchanged objects. Measured at item 7: a commit costs ~1 ms on 2,000 elements, so it is not a bottleneck yet.
-- **iOS:** the Swift API is tested on Linux, but the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS renderer or sample app.
+- **iOS:** the Swift API and the renderer's and editor's platform-neutral parts are tested on Linux; the CoreGraphics/UIKit code, the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
   - **OFL reserved font names (follow up before release):** Lilita One and Cascadia Code are subsets that kept their reserved names. As a stopgap (user, 2026-12-09: "rename subset for now"), build.rs renames the built files to "Excalidraw Mobile Heading" / "Excalidraw Mobile Code"; the CSS identifiers stay upstream's. Before release, decide: keep the renames, ship the unmodified originals, or get permission; see `crates/excalidraw-fonts/README.md`, "Reserved Font Names".
