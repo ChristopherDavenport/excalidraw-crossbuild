@@ -235,5 +235,25 @@ final class CoreGraphicsRendererTests: XCTestCase {
             XCTAssertEqual(try DrawingScenes.number(doc, id, "width"), measure(text, css, 40), accuracy: 1, "\(css): \(text)")
         }
     }
+
+    func testTextOutsideTheBundledFontsFallsBack() {
+        let css = "Excalifont, sans-serif"
+        XCTAssertEqual(["Excalifont-Regular"], fontsDrawing("cafe\u{301}", css: css), "a letter and its accent")
+        let mixed = fontsDrawing("a\u{1F600}b", css: css)
+        XCTAssertEqual(2, mixed.count, "\(mixed)")
+        XCTAssertTrue(mixed.contains("Excalifont-Regular"), "\(mixed)")
+        XCTAssertEqual(["Helvetica"], fontsDrawing("Hamburg", css: "Helvetica, sans-serif"))
+        XCTAssertEqual([], fontsDrawing("", css: css))
+    }
+
+    /// A text field has one font: its other faces come by cascading.
+    func testATextFieldsFontCascadesToTheOtherFaces() {
+        let font = BundledFonts.font(css: "Excalifont, sans-serif", size: 20)
+        XCTAssertEqual("Excalifont-Regular", CTFontCopyPostScriptName(font) as String)
+        for text in ["Hamburg", "Привет"] {
+            let used = CTFontCreateForString(font, text as CFString, CFRange(location: 0, length: text.utf16.count))
+            XCTAssertEqual("Excalifont-Regular", CTFontCopyPostScriptName(used) as String, text)
+        }
+    }
 }
 #endif

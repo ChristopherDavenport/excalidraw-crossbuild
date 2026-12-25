@@ -1,10 +1,8 @@
-// Compiled by the macOS CI (.github/workflows/swift.yml), but NO TEST RUNS IT
-// yet: it builds only where CoreGraphics, CoreText and ImageIO exist, and was
-// written on Linux.
+// Apple platforms only: built and tested by the macOS CI
+// (.github/workflows/swift.yml, CoreGraphicsRendererTests.swift).
 //
 // The resources `CoreGraphicsRenderer` draws with: the bundled Excalidraw
-// fonts registered with CoreText, and the scene's images decoded with
-// ImageIO.
+// fonts as CTFonts, and the scene's images decoded with ImageIO.
 #if canImport(CoreGraphics) && canImport(CoreText) && canImport(ImageIO)
 import CoreGraphics
 import CoreText
@@ -13,32 +11,36 @@ import Foundation
 import ImageIO
 
 /// The bundled fonts (`bundledFonts()`: Excalifont, Nunito, Lilita One,
-/// Comic Shanns, Liberation Sans, Virgil, Cascadia, Xiaolai, ... with their
-/// unicode-range subsets) registered with CoreText for this process, once,
-/// and CTFonts for CSS `font-family` lists that use them.
+/// Comic Shanns, Liberation Sans, Virgil, Cascadia, Xiaolai, ...) as CTFonts,
+/// for CSS `font-family` lists that use them.
+///
+/// The fonts are made from their data and not registered by name: the
+/// unicode-range subsets of a family share one PostScript name, so CoreText
+/// would find only one of them, and some faces carry another name than their
+/// CSS family (Reserved Font Names, crates/excalidraw-fonts/README.md).
 public enum BundledFonts {
-    private static let lock = NSLock()
-    /// CSS family name → PostScript names of its registered faces, in
-    /// `bundledFonts()` order.
-    private static var faces: [String: [String]]?
+    /// One `@font-face`: a font file and the code points it is used for.
+    struct Face {
+        let descriptor: CTFontDescriptor
+        /// Empty: all of Unicode.
+        let ranges: [UnicodeRange]
 
-    /// Registers every bundled face (idempotent) and returns the map.
-    @discardableResult
-    public static func register() -> [String: [String]] {
-        lock.lock()
-        defer { lock.unlock() }
-        if let faces { return faces }
-        var map: [String: [String]] = [:]
-        for file in bundledFonts() {
-            guard let provider = CGDataProvider(data: file.data as CFData),
-                  let font = CGFont(provider) else { continue }
-            // a face already registered (e.g. by the app) is still usable
-            _ = CTFontManagerRegisterGraphicsFont(font, nil)
-            if let ps = font.postScriptName as String? { map[file.family, default: []].append(ps) }
+        func covers(_ c: Unicode.Scalar) -> Bool {
+            ranges.isEmpty || ranges.contains { $0.start <= c.value && c.value <= $0.end }
         }
-        faces = map
-        return map
+
+        func font(size: Double) -> CTFont { CTFontCreateWithFontDescriptor(descriptor, size, nil) }
     }
+
+    /// CSS family name → its faces, in the order a browser tries them.
+    private static let faces: [String: [Face]] = {
+        var map: [String: [Face]] = [:]
+        for file in bundledFonts() {
+            guard let descriptor = CTFontManagerCreateFontDescriptorFromData(file.data as CFData) else { continue }
+            map[file.family, default: []].append(Face(descriptor: descriptor, ranges: file.unicodeRanges))
+        }
+        return map
+    }()
 
     /// The families of a CSS `font-family` list, unquoted, in order.
     static func families(_ css: String) -> [String] {
@@ -47,26 +49,56 @@ public enum BundledFonts {
         }.filter { !$0.isEmpty }
     }
 
-    /// A font for the CSS list `css` at `size`: the first face of the first
-    /// family that is bundled (else the first family by name, as before),
-    /// cascading to the other faces of the listed bundled families (their
-    /// unicode-range subsets, e.g. Xiaolai's CJK), then CoreText's fallback.
+    /// A single font for the CSS list `css` at `size`, for a text field: the
+    /// Latin face of the first family that is bundled (else the first family
+    /// by name), cascading to the other faces of the listed bundled families,
+    /// then CoreText's fallback. To draw text, use `attributed`.
     public static func font(css: String, size: Double) -> CTFont {
-        let registered = register()
         let names = families(css)
-        let postScript = names.flatMap { registered[$0] ?? [] }
-        guard let primary = postScript.first else {
+        let listed = names.flatMap { faces[$0] ?? [] }
+        guard let family = names.lazy.compactMap({ faces[$0] }).first,
+              let primary = family.first(where: { $0.covers("A") }) ?? family.first else {
             return CTFontCreateWithName((names.first ?? "") as CFString, size, nil)
         }
-        let cascade = postScript.dropFirst().map {
-            CTFontDescriptorCreateWithNameAndSize($0 as CFString, size)
-        }
-        let attrs: [CFString: Any] = [
-            kCTFontNameAttribute: primary,
-            kCTFontCascadeListAttribute: cascade,
-        ]
-        let descriptor = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+        let cascade = listed.map(\.descriptor)
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+            primary.descriptor, [kCTFontCascadeListAttribute: cascade] as CFDictionary
+        )
         return CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+
+    /// `text` with the font of each character chosen as a browser does: the
+    /// first face, in the order of the CSS list `css`, whose unicode-range
+    /// has it; CoreText's fallback for a character of no bundled face.
+    static func attributed(_ text: String, css: String, size: Double, color: CGColor) -> NSAttributedString {
+        let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
+        let out = NSMutableAttributedString(string: text, attributes: [
+            fontKey: font(css: css, size: size),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+        ])
+        let listed = families(css).flatMap { faces[$0] ?? [] }
+        var fonts: [Int: CTFont] = [:]
+        /// The characters so far that share a face: its index in `listed`, and their UTF-16 range.
+        var run: (face: Int?, start: Int, end: Int) = (nil, 0, 0)
+        func close() {
+            guard let i = run.face, run.end > run.start else { return }
+            let font = fonts[i] ?? listed[i].font(size: size)
+            fonts[i] = font
+            out.addAttribute(fontKey, value: font, range: NSRange(location: run.start, length: run.end - run.start))
+        }
+        for character in text {
+            // a letter and its accent are one glyph when the font has it
+            let scalars = String(character).precomposedStringWithCanonicalMapping.unicodeScalars
+            let face = listed.firstIndex { f in scalars.allSatisfy(f.covers) }
+                ?? listed.firstIndex { f in scalars.first.map(f.covers) ?? false }
+            if face != run.face {
+                close()
+                run = (face, run.end, run.end)
+            }
+            run.end += character.utf16.count
+        }
+        close()
+        return out
     }
 }
 

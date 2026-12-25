@@ -1,5 +1,5 @@
-// Compiled by the macOS CI (.github/workflows/swift.yml), but NO TEST RUNS IT
-// yet: it builds only where UIKit exists, and was written on Linux.
+// UIKit only: built and tested on the iOS Simulator by the CI
+// (.github/workflows/swift.yml, ExcalidrawEditorViewTests.swift).
 //
 // A ready-made editor view: a thin UIKit shell over `EditorController`
 // (the logic, tested on Linux), the iOS counterpart of the Android
@@ -8,6 +8,7 @@
 // a `UITextView` for the controller's `TextEditSession`.
 #if canImport(UIKit) && canImport(CoreGraphics)
 import CoreGraphics
+import CoreText
 import ExcalidrawMobile
 import UIKit
 
@@ -22,7 +23,6 @@ public final class ExcalidrawEditorView: UIView, UITextViewDelegate {
     private var nextTouchId = 1
 
     public init(document: ExcalidrawDocument, frame: CGRect = .zero) {
-        _ = BundledFonts.register()
         let images = SceneImages(document: document)
         self.images = images
         renderer = CoreGraphicsRenderer(images: { images.image($0) })
@@ -168,8 +168,7 @@ public final class ExcalidrawEditorView: UIView, UITextViewDelegate {
     private func layoutTextView() {
         guard let tv = textView, let s = controller.textEdit else { return }
         let size = s.fontSize(zoom: controller.zoom)
-        tv.font = UIFont(name: CoreGraphicsRenderer.firstFamily(s.style.fontFamilyCss), size: CGFloat(size))
-            ?? UIFont.systemFont(ofSize: CGFloat(size))
+        tv.font = BundledFonts.font(css: s.style.fontFamilyCss, size: size) as UIFont
         // a label wraps at the label box's width; free text doesn't wrap
         let wrapWidth = s.wraps ? CGFloat(controller.textEditBox(contentWidth: 0, contentHeight: 0)?.width ?? 1) : .greatestFiniteMagnitude
         let natural = tv.sizeThatFits(CGSize(width: wrapWidth, height: .greatestFiniteMagnitude))

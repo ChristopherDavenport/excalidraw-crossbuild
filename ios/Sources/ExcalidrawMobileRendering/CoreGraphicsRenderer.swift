@@ -1,14 +1,13 @@
-// Compiled by the macOS CI (.github/workflows/swift.yml), but NO TEST RUNS IT
-// yet: it builds only where CoreGraphics exists, and was written on Linux.
+// Apple platforms only: built and tested by the macOS CI
+// (.github/workflows/swift.yml, CoreGraphicsRendererTests.swift).
 //
 // The CoreGraphics backend of `DisplayListTranslator`: a mechanical mapping
 // of each `RenderOp` onto a `CGContext`. The context must be y-down (UIKit's
 // `UIGraphicsGetCurrentContext()` in `draw(_:)`, or a flipped bitmap
 // context), with the view transform (scene to points) already applied.
 //
-// Text uses the bundled Excalidraw fonts (`BundledFonts`, AppleResources.swift,
-// registered on first use), else the font named first in the CSS family
-// list, with CoreText's fallback. Images: `SceneImages(document:).image`.
+// Text uses the bundled Excalidraw fonts (`BundledFonts`, AppleResources.swift),
+// else the font named first in the CSS family list, with CoreText's fallback. Images: `SceneImages(document:).image`.
 #if canImport(CoreGraphics) && canImport(CoreText)
 import CoreGraphics
 import CoreText
@@ -144,19 +143,8 @@ public final class CoreGraphicsRenderer {
         CGColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: c.alpha)
     }
 
-    /// The first family of a CSS `font-family` list, unquoted.
-    static func firstFamily(_ css: String) -> String {
-        let first = css.split(separator: ",").first.map(String.init) ?? ""
-        return first.trimmingCharacters(in: CharacterSet(charactersIn: "\"' ").union(.whitespaces))
-    }
-
     static func line(_ text: String, family: String, size: Double, color: CGColor) -> CTLine {
-        let font = BundledFonts.font(css: family, size: size)
-        let attrs: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
-        ]
-        return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        CTLineCreateWithAttributedString(BundledFonts.attributed(text, css: family, size: size, color: color))
     }
 }
 #endif
