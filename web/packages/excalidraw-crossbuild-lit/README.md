@@ -46,6 +46,8 @@ use. Set `doc` or `src`; both can be set before the element is connected.
 Methods:
 
 - `refresh()`: redraws now.
+- `loadImages()`: decodes the document's images and redraws. It runs when
+  `doc` is set; call it after adding images (`insertImages`, `paste`).
 - `zoomToFit()`: turns `fit` on and frames the scene.
 - `sceneToView(x, y)` / `viewToScene(x, y)`: convert between scene and CSS
   pixels inside the canvas.
@@ -161,15 +163,10 @@ since the last draw cross from WebAssembly and rebuild their `Path2D`s.
 - In the crop editor (unless a crop handle is being dragged): no transform
   handles, the border without padding, upstream's `renderCropHandles` "L"
   marks at the corners, and a cropped image's whole picture at 10% opacity
-  (`getUncroppedImageElement`) from the view's image cache, so not for
-  images added after loading (see below).
+  (`getUncroppedImageElement`) from the view's image cache (see
+  `loadImages()`).
 - The editor sets the document's form factor: desktop when the primary
   pointer is fine (a mouse), else upstream's `getFormFactor` breakpoints.
-
-## Not included
-
-- Images added to the scene after loading (`loadSceneImages` runs when `doc`
-  changes).
 
 ## Build
 
