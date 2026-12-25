@@ -92,22 +92,7 @@ These are harness effects, not library problems:
 - Our `export_svg` dates sticky notes in UTC. The browser export in step 2a
   runs with `timezoneId: "UTC"` so the two can be compared.
 
-## Open findings (why `run.sh` currently exits 1)
-
-These are library issues, reported to the library owners and not hidden by the tests:
-
-- **Text widths at some fractional font sizes.** These sizes come from
-  corner-resizing text or a labelled container. Integer and .5 sizes match
-  Chromium exactly. Others don't: `14.285714285714286px Helvetica` gives
-  "IFrame element" 100.0036 (ours) against 99.8943 (Chromium), and
-  `26.407766990291265px Excalifont` gives "with its" 100.2647 against 100.2049.
-  This shows up as the `all-types` browser-export difference (the embeddable
-  and iframe placeholder labels) and as `width` mismatches in the
-  `transforms` text check. Check it with `corpus-gen measure`.
-- **`copy` doesn't include labels.** `ExcalidrawDocument::copy([container])`
-  leaves out the container's label, which upstream's `actionCopy` includes
-  (`includeBoundTextElement`). See `apiErrors` of `clipboard` in
-  `out/corpus/manifest.json`.
+## Text the app measures differently
 
 Expected and not counted as failures: in `unicode-text`, text in scripts the
 bundled fonts don't cover (Hebrew, Arabic, emoji, CJK without the `cjk`

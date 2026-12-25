@@ -105,7 +105,10 @@ class RenderComparisonTest {
 
             val doc = ExcalidrawDocument.open(asset("render/scenes/${m.getString("scene")}"), Mono)
             val (actual, svgDiff) = try {
-                val svgDiff = firstDifference(body(doc.exportSvg(config)), body(upstreamSvg))
+                // upstream's expected SVGs are generated without inlined fonts
+                // (golden/generate.test.ts `skipInliningFonts: true`)
+                val svgConfig = JSONObject(config ?: "{}").put("skipInliningFonts", true).toString()
+                val svgDiff = firstDifference(body(doc.exportSvg(svgConfig)), body(upstreamSvg))
                 val layout = doc.exportCanvas(config)
                 val renderer = ExcalidrawCanvasRenderer(fonts, SceneImages.fromDocument(doc))
                 ExcalidrawPngExport.render(layout, renderer) to svgDiff

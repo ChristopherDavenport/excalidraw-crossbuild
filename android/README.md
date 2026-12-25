@@ -24,6 +24,7 @@ export JAVA_HOME=/path/to/android-studio/jbr ANDROID_HOME=/path/to/Android/Sdk
 - The NDK goes under `$ANDROID_HOME/ndk/`; `scripts/build-android.sh` finds it there.
 - Install `cargo install cargo-ndk`.
 - Add the Rust targets with `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android`.
+- `renderReferences` rasterizes with Playwright: run `npm ci` in `crates/excalidraw-crossbuild-fonts/tests/browser` (it needs a Chromium under `~/.cache/ms-playwright`, or `CHROMIUM_PATH`).
 - Android Studio writes `local.properties`; it is machine-specific and gitignored.
 
 ## Running
