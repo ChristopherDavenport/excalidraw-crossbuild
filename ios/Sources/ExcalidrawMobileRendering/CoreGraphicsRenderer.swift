@@ -26,7 +26,7 @@ public final class CoreGraphicsRenderer {
     /// A translator measuring text with CoreText as `draw` lays it out.
     public func translator(zoom: Double) -> DisplayListTranslator {
         DisplayListTranslator(zoom: zoom) { text, family, size in
-            let line = Self.line(text, family: family, size: size, color: .black)
+            let line = Self.line(text, family: family, size: size, color: Self.cg(.black))
             return Double(CTLineGetTypographicBounds(line, nil, nil, nil))
         }
     }
