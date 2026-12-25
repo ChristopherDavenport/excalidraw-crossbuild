@@ -151,7 +151,7 @@ private func arr(_ v: Any?) throws -> [Any] {
 }
 
 /** Kotlin's `getValue`: the key must be present (its value may be null). */
-private func value(_ o: [String: Any], _ key: String) throws -> Any {
+private func getValue(_ o: [String: Any], _ key: String) throws -> Any {
     try XCTUnwrap(o[key], "no key \(key)")
 }
 
@@ -166,7 +166,7 @@ private func strictlyIncreasing(_ xs: [String]) -> Bool {
 }
 
 private func indices(_ doc: ExcalidrawDocument) throws -> [String] {
-    try jsonArray(doc.elementsJson(includeDeleted: true)).map { try str(try value(try obj($0), "index")) }
+    try jsonArray(doc.elementsJson(includeDeleted: true)).map { try str(try getValue(try obj($0), "index")) }
 }
 
 private let noTransformModifiers = TransformModifiers(keepAspectRatio: false, fromCenter: false, snapAngle: false)
@@ -245,7 +245,7 @@ final class ApiScenarios: XCTestCase {
 
         XCTAssertEqual([b], try doc.deleteElements(ids: [b]))
         let saved = try jsonObject(doc.toJson(includeDeleted: false))
-        XCTAssertEqual(2, try arr(try value(saved, "elements")).count)
+        XCTAssertEqual(2, try arr(try getValue(saved, "elements")).count)
 
         // indices stay strictly increasing in z-order
         let idx = try indices(doc)
@@ -322,7 +322,7 @@ final class ApiScenarios: XCTestCase {
         let r = try el(doc, id)
         XCTAssertEqual(100.0, try num(r["width"]))
         XCTAssertEqual(60.0, try num(r["height"]))
-        XCTAssertEqual("#e03131", try str(try value(r, "strokeColor")))
+        XCTAssertEqual("#e03131", try str(try getValue(r, "strokeColor")))
         XCTAssertTrue(doc.undo())
         XCTAssertTrue(try jsonArray(doc.elementsJson(includeDeleted: false)).isEmpty)
 
@@ -336,10 +336,10 @@ final class ApiScenarios: XCTestCase {
         XCTAssertEqual(Tool.freedraw, stroke.activeTool.tool)
         XCTAssertTrue(doc.penMode())
         let freedraw = try obj(try single(try jsonArray(doc.elementsJson(includeDeleted: false))))
-        XCTAssertEqual(4, try arr(try value(freedraw, "points")).count)
+        XCTAssertEqual(4, try arr(try getValue(freedraw, "points")).count)
         XCTAssertEqual(
             [0.3, 0.6, 0.8, 0.0],
-            try arr(try value(freedraw, "pressures")).map { try num($0) }
+            try arr(try getValue(freedraw, "pressures")).map { try num($0) }
         )
 
         // a sticky note asks the app to edit its label
@@ -358,13 +358,13 @@ final class ApiScenarios: XCTestCase {
             _ = doc.pointerDown(x: 400.0, y: 400.0, pointer: .mouse, modifiers: mods)
             _ = try doc.pointerMove(x: 700.0, y: 400.0, modifiers: mods)
             let arrow = try el(doc, try single(try doc.pointerUp(x: 700.0, y: 400.0, modifiers: mods).selection.elementIds))
-            let start = try value(arrow, "startBinding")
+            let start = try getValue(arrow, "startBinding")
             if mods.ctrlOrCmd {
                 XCTAssertTrue(start is NSNull, "\(start)")
             } else {
-                XCTAssertEqual(note, try str(try value(try obj(start), "elementId")))
+                XCTAssertEqual(note, try str(try getValue(try obj(start), "elementId")))
             }
-            XCTAssertTrue(try value(arrow, "endBinding") is NSNull)
+            XCTAssertTrue(try getValue(arrow, "endBinding") is NSNull)
         }
         XCTAssertNil(doc.suggestedBinding())
     }
@@ -377,7 +377,7 @@ final class ApiScenarios: XCTestCase {
             _ = doc.pointerDown(x: x, y: y, pointer: .mouse, modifiers: mods)
             return try doc.pointerUp(x: x, y: y, modifiers: mods).selection.elementIds
         }
-        func points(_ id: String) throws -> Int { try arr(try value(try el(doc, id), "points")).count }
+        func points(_ id: String) throws -> Int { try arr(try getValue(try el(doc, id), "points")).count }
         let line = try doc.createElement(elementType: "line", optsJson: #"{"x":100,"y":100,"points":[[0,0],[100,0],[200,50]]}"#)
         try click(900.0, 900.0)
         doc.clearHistory()
@@ -389,7 +389,7 @@ final class ApiScenarios: XCTestCase {
         _ = doc.pointerDown(x: 300.0, y: 150.0, pointer: .mouse, modifiers: none)
         XCTAssertEqual(PointerAction.editPoints, try doc.pointerMove(x: 320.0, y: 170.0, modifiers: none))
         _ = try doc.pointerUp(x: 320.0, y: 170.0, modifiers: none)
-        let end = try arr(try arr(try value(try el(doc, line), "points"))[2]).map { try num($0) }
+        let end = try arr(try arr(try getValue(try el(doc, line), "points"))[2]).map { try num($0) }
         XCTAssertEqual([220.0, 70.0], end)
 
         // Enter opens the editor, a click selects a point, delete removes it
@@ -430,7 +430,7 @@ final class ApiScenarios: XCTestCase {
         _ = try doc.setProperty(ids: [a], action: "changeStrokeColor", valueJson: ##"{"color":"#e03131"}"##)
 
         XCTAssertTrue(doc.undo())
-        XCTAssertEqual("#1e1e1e", try str(try value(try el(doc, a), "strokeColor")))
+        XCTAssertEqual("#1e1e1e", try str(try getValue(try el(doc, a), "strokeColor")))
         XCTAssertEqual(resized, try num(try el(doc, a)["width"]))
         XCTAssertTrue(doc.undo())
         XCTAssertEqual(100.0, try num(try el(doc, a)["width"]))
@@ -457,7 +457,7 @@ final class ApiScenarios: XCTestCase {
     func testBackgroundColorIsUndoable() throws {
         let doc = ExcalidrawDocument.newEmpty(measurer: Mono())
         func background() throws -> String {
-            try str(try value(try obj(try value(try jsonObject(doc.toJson(includeDeleted: false)), "appState")), "viewBackgroundColor"))
+            try str(try getValue(try obj(try getValue(try jsonObject(doc.toJson(includeDeleted: false)), "appState")), "viewBackgroundColor"))
         }
         doc.setViewBackgroundColor(color: "#ffc9c9")
         XCTAssertEqual("#ffc9c9", try background())
@@ -476,7 +476,7 @@ final class ApiScenarios: XCTestCase {
         remote["y"] = 300
         try doc.reconcile(remoteElementsJson: try toJsonString([remote]))
         XCTAssertTrue(doc.undo())
-        XCTAssertEqual("transparent", try str(try value(try el(doc, a), "backgroundColor")))
+        XCTAssertEqual("transparent", try str(try getValue(try el(doc, a), "backgroundColor")))
         XCTAssertEqual(300.0, try num(try el(doc, a)["y"]))
     }
 
@@ -486,7 +486,7 @@ final class ApiScenarios: XCTestCase {
         doc.enableIncrements(enabled: true)
         let a = try doc.createElement(elementType: "rectangle", optsJson: #"{"x":0,"y":0,"width":100,"height":50}"#)
         doc.moveElements(ids: [a], dx: 5.0, dy: 0.0)
-        let types = try jsonArray(doc.takeIncrements()).map { try str(try value(try obj($0), "type")) }
+        let types = try jsonArray(doc.takeIncrements()).map { try str(try getValue(try obj($0), "type")) }
         XCTAssertEqual(["durable", "ephemeral"], types)
         XCTAssertEqual("[]", doc.takeIncrements())
     }
@@ -500,7 +500,7 @@ final class ApiScenarios: XCTestCase {
 
         // A long label wraps inside the 100px box and grows it vertically.
         _ = try doc.setText(textId: text, text: "a fairly long label that must wrap")
-        XCTAssertTrue(try str(try value(try el(doc, text), "text")).contains("\n"))
+        XCTAssertTrue(try str(try getValue(try el(doc, text), "text")).contains("\n"))
         XCTAssertTrue(try num(try el(doc, rect)["height"]) > 60.0)
 
         // Style change applies to the container and its label.
@@ -519,7 +519,7 @@ final class ApiScenarios: XCTestCase {
         XCTAssertTrue(doc.bindArrow(arrowId: arrow, end: .end, targetId: rect, mode: .orbit, focusX: 150.0, focusY: 30.0))
         XCTAssertEqual(
             canon(rect),
-            canon(try obj(try value(try el(doc, arrow), "endBinding"))["elementId"])
+            canon(try obj(try getValue(try el(doc, arrow), "endBinding"))["elementId"])
         )
         let before = canon(try el(doc, arrow)["points"])
         doc.moveElements(ids: [rect], dx: 0.0, dy: 50.0)
@@ -548,7 +548,7 @@ final class ApiScenarios: XCTestCase {
             optsJson: #"{"x":0,"y":0,"elbowed":true,"points":[[0,0],[100,100]]}"#
         )
         _ = try doc.updateElement(id: arrow, updatesJson: #"{"points":[[0,0],[200,100]]}"#)
-        let points = try arr(try value(try el(doc, arrow), "points"))
+        let points = try arr(try getValue(try el(doc, arrow), "points"))
         XCTAssertTrue(points.count > 2, "routed into orthogonal segments: \(canon(points))")
         for (a, b) in zip(points, points.dropFirst()) {
             let pa = try arr(a).map { try num($0) }
@@ -894,8 +894,8 @@ final class ApiScenarios: XCTestCase {
         let doc = ExcalidrawDocument.newEmpty()
         _ = try doc.createElement(elementType: "diamond", optsJson: #"{"x":1,"y":2,"width":3,"height":4}"#)
         let first = try obj(try jsonArray(doc.elementsJson(includeDeleted: false))[0])
-        XCTAssertEqual("diamond", try str(try value(first, "type")))
-        XCTAssertEqual(1.0, (try value(first, "x") as? NSNumber)?.doubleValue)
+        XCTAssertEqual("diamond", try str(try getValue(first, "type")))
+        XCTAssertEqual(1.0, (try getValue(first, "x") as? NSNumber)?.doubleValue)
     }
 
     // app_state_files.rs
@@ -926,9 +926,9 @@ final class ApiScenarios: XCTestCase {
         XCTAssertTrue(doc.redo())
         XCTAssertEqual("plan", doc.name())
 
-        let appState = try obj(try value(try jsonObject(doc.toJson(includeDeleted: false)), "appState"))
+        let appState = try obj(try getValue(try jsonObject(doc.toJson(includeDeleted: false)), "appState"))
         XCTAssertNil(appState["name"], "name is not saved")
-        XCTAssertEqual(canon(true), canon(try value(appState, "gridModeEnabled")))
+        XCTAssertEqual(canon(true), canon(try getValue(appState, "gridModeEnabled")))
         let reopened = try ExcalidrawDocument.open(bytes: Data(doc.toJson(includeDeleted: false).utf8), measurer: Mono())
         XCTAssertEqual(doc.grid(), reopened.grid())
     }
@@ -954,7 +954,7 @@ final class ApiScenarios: XCTestCase {
         XCTAssertEqual(["other"], doc.addFiles(files: [data, other]))
 
         _ = try doc.createElement(elementType: "image", optsJson: #"{"x":0,"y":0,"width":10,"height":10,"fileId":"\#(id)"}"#)
-        let files = try obj(try value(try jsonObject(doc.toJson(includeDeleted: false)), "files"))
+        let files = try obj(try getValue(try jsonObject(doc.toJson(includeDeleted: false)), "files"))
         XCTAssertEqual(Set([id]), Set(files.keys))
         let reopened = try ExcalidrawDocument.open(bytes: Data(doc.toJson(includeDeleted: false).utf8), measurer: Mono())
         XCTAssertEqual(png, reopened.fileBytes(id: id))

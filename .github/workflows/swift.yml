@@ -22,7 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust
         run: |
-          apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+          # gcc: rustc links through `cc`, which the swift image lacks
+          apt-get update && apt-get install -y --no-install-recommends curl ca-certificates gcc libc6-dev
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@v2
