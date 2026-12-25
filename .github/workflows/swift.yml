@@ -4,10 +4,22 @@
 #   and on an iOS Simulator.
 name: swift
 
+# macOS minutes cost ten times Linux ones, so it runs only for changes that
+# can affect the Swift package. To run it on a branch:
+#   gh workflow run swift.yml --ref <branch>
 on:
   push:
     branches: [main]
+    paths: &paths
+      - "ios/**"
+      - "!ios/README.md"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/build-ios.sh"
+      - ".github/workflows/swift.yml"
   pull_request:
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +31,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: swift:6.4-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust
         run: |
           # gcc: rustc links through `cc`, which the swift image lacks
@@ -33,7 +45,7 @@ jobs:
   apple:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2

@@ -1,0 +1,119 @@
+# The Rust workspace, the web package and the Android library, on Linux.
+# The Swift package has its own workflow (swift.yml): its macOS runner costs
+# ten times as much, so it runs only for changes that can affect it.
+# Push a branch named ci/<something> to try a change to this file.
+#
+# Not run here (see docs/handoff.md, "How to verify"): the Android tests on
+# an emulator, with the render comparison, and the acceptance tests.
+name: ci
+
+on:
+  push:
+    branches: [main, "ci/**"]
+    # not "**.md": the Obsidian test files are Markdown
+    paths-ignore: ["docs/**", "ios/**", "*.md", "*/README.md", "scripts/build-ios.sh", ".github/workflows/swift.yml"]
+  pull_request:
+    paths-ignore: ["docs/**", "ios/**", "*.md", "*/README.md", "scripts/build-ios.sh", ".github/workflows/swift.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # pinned: a new clippy's lints would fail an unchanged tree
+  RUST_VERSION: 1.95.0
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Clippy on the code only WebAssembly has
+        run: cargo clippy --locked --target wasm32-unknown-unknown -p excalidraw-core -p excalidraw-ffi --lib -- -D warnings
+      - run: cargo test --locked --workspace --no-fail-fast
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -t wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen
+        # the version in Cargo.lock; kept by rust-cache with ~/.cargo/bin
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install pnpm
+        # the version web/package.json names
+        run: npm install -g "$(node -p 'require("./web/package.json").packageManager')"
+      - name: Build the packages
+        run: scripts/build-web.sh
+      - name: Tests in Node.js
+        working-directory: web/packages/excalidraw-mobile
+        run: pnpm test
+      - name: Install the browsers
+        working-directory: web/apps/demo
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Tests in Chromium, Firefox and WebKit
+        working-directory: web/apps/demo
+        run: pnpm test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: web-test-results
+          path: |
+            web/apps/demo/test-results/
+            web/apps/demo/conformance-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -t x86_64-linux-android
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Kotlin tests on the JVM
+        working-directory: android
+        run: ./gradlew --no-daemon :jvm-tests:test
+      - name: Build the library, its device tests and the sample app
+        # one ABI: enough to check that it builds
+        working-directory: android
+        run: ./gradlew --no-daemon -Pexcalidraw.abis=x86_64 :excalidraw:assembleDebugAndroidTest :sample:assembleDebug
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-test-results
+          path: android/*/build/reports/
+          if-no-files-found: ignore
+          retention-days: 7
