@@ -18,12 +18,12 @@ tests.
   opacity layer, paths, aligned text, images and crops, frame-name labels
   cut by `fitFrameName`); `CssColor` ports `CssColor.kt`.
   `CoreGraphicsRenderer.swift` maps the operations onto a `CGContext`; it
-  only compiles on Apple platforms and is untested until the macOS CI runs.
+  only compiles on Apple platforms (CI builds it; no test runs it yet).
   Stage 2: `OverlayOperations` turns the editor overlays (selection
   borders and box, transform handles, rubber band, lasso, snap lines, focus
   points, crop marks and the faded uncropped image, line-editor points)
   into `RenderOp`s, a port of the Android `ExcalidrawOverlayRenderer` and
-  `OverlayGeometry`; `AppleResources.swift` (Apple only, untested)
+  `OverlayGeometry`; `AppleResources.swift` (Apple only, compiled in CI, no tests)
   registers the bundled fonts with CoreText (`BundledFonts`) and decodes
   scene images with ImageIO (`SceneImages`). Stage 3, the editor:
   `EditorController` (platform-neutral) owns the document, the view
@@ -37,7 +37,7 @@ tests.
   `EditorInput` (`EditorInput.swift`). `TextEditSession` ports the web
   text editor (`text-editor.ts`): the edit box, style and commit rules (a
   new label is one undo step). `ExcalidrawEditorView.swift` (UIKit only,
-  untested) forwards `UITouch`es, draws with `CoreGraphicsRenderer` and
+  compiled in CI, no tests) forwards `UITouch`es, draws with `CoreGraphicsRenderer` and
   hosts a `UITextView` for the text being edited.
   Tests: `Tests/ExcalidrawMobileRenderingTests/`, on Linux too.
 - `Tests/ExcalidrawMobileTests/`:
@@ -70,12 +70,12 @@ XCFramework, `swift test` and the iOS Simulator.
 
 ## Not yet
 
-- the CoreGraphics renderer run on Apple platforms (written, not yet
-  compiled), the bundled fonts (it uses system fonts by name), image
-  decoding from the scene's files, the drawing caches of the Android
-  renderer, PNG export, a render comparison and a sample app;
-- `ExcalidrawEditorView` (UIKit) compiled and run: written on Linux; its
-  logic (`EditorController`, `TextEditSession`) is tested there;
+- tests that run the Apple-only code: `CoreGraphicsRenderer`,
+  `BundledFonts`, `SceneImages` and `ExcalidrawEditorView` compile in CI,
+  but nothing draws with them yet. The editor's logic (`EditorController`,
+  `TextEditSession`) is tested on every platform;
+- the drawing caches of the Android renderer, PNG export, a render
+  comparison and a sample app;
 - distribution: an app can't depend on this package from git yet, since the
   XCFramework is built, not committed. Releases would publish it as a
   `binaryTarget(url:checksum:)`.

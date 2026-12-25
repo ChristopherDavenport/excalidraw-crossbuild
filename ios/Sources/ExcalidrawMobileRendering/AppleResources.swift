@@ -1,5 +1,5 @@
-// UNTESTED until the macOS CI runs (.github/workflows/swift.yml): this file
-// is compiled only where CoreGraphics, CoreText and ImageIO exist, and was
+// Compiled by the macOS CI (.github/workflows/swift.yml), but NO TEST RUNS IT
+// yet: it builds only where CoreGraphics, CoreText and ImageIO exist, and was
 // written on Linux.
 //
 // The resources `CoreGraphicsRenderer` draws with: the bundled Excalidraw

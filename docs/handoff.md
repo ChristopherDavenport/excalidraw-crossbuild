@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-09, with the API gaps, frame names, Obsidian CRLF and the OFL reserved-name check.
+Last updated: 2026-12-24, with the first green Swift CI run (`1dc7588`).
 
 ## Where things stand
 
@@ -117,17 +117,17 @@ Checks after drag performance stage 1:
      - set the repository URL, versions and the files list;
      - check the package from a fresh Vite app and in plain Node;
      - consider `@ubjs/worker`.
-     It needs the user's answers first: the repository URL (the repo has no remote), the package names (free on npm, or scoped?), and the first version.
+     It needs the user's answers first: the repository URL (the remote is now `ChristopherDavenport/excalidraw-crossbuild`), the package names (free on npm, or scoped?), and the first version.
      - **Done without those answers:** the files list with the licences, and the fresh Vite app and plain Node checks (`web/scripts/check-packages.sh`, passing in all three browsers). See "Packaging" in `web/README.md`.
      - **`@ubjs/worker`, considered:** not for the first release. It needs `--async` bindings (a second, all-Promise API) and would put callbacks across threads. It could be an opt-in entry point later.
      - **Left:** the repository URL (`package.json` has `https://github.com/christopherdavenport/excalidraw-mobile`, unconfirmed), the names and the version, `publishConfig`/provenance, and the publish itself.
 - **2026-12-09: not releasing yet.** The user asked to commit the packaging work (`6a04095`) and then "run down all of" the open items, in this order:
   1. ~~The API gaps~~ (done; see "API gaps (done)").
-  2. iOS: the renderer and sample app; the CI needs a GitHub remote, which only the user can add.
+  2. iOS: the renderer and editor are written and compile in CI, which is green since 2026-12-24. Left: tests that run the Apple-only code, and the sample app.
   3. ~~The selection tool's missing features~~ (done; see "Selection tool, item 3"): Alt-drag duplication, the lasso, the arrows' focus-point handles and label dragging, cropping, grid and object snapping for drags.
   4. ~~Smaller items~~ (done 2026-12-09): history sharing unchanged elements, library thumbnails, Obsidian CRLF, SVG font inlining; see "Smaller items (done)".
   5. Pre-release checks: OFL reserved names (renamed for now; **the final decision is open, before release**, see "Known gaps"), and Safari measurement (needs a Mac).
-- **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (the workflow is written; it runs once the repo has a GitHub remote). Not yet decided: whether stage 2 of item 2 or item 3 comes next, and when to write the iOS renderer and sample app.
+- **iOS / Swift (the user's choice, after stage 1 of item 2):** first the Swift API tested on Linux (done, see "Swift (done)"), then CI on GitHub for the iOS build and the simulator (done, 2026-12-24). The renderer and editor are written; not yet decided: when to write the sample app.
 - **Web:** the core is also a package "that can be used like the others": the same API, from the same UniFFI annotations, as an npm package. There is a Lit web-component stack, and a conformance page showing it matches upstream in every browser. Done; see "Web (done)".
   - **UniFFI 0.31, for ubrn:** the user chose to move the project from UniFFI 0.33 to 0.31, because ubrn (uniffi-bindgen-react-native) supports only 0.31. We used nothing from 0.32 or 0.33. Upgrade when ubrn does: 0.32 is tracked in ubrn's issue #449 and PR #468, 0.33 in issue #549. Keep the web build separate, so a lagging ubrn never blocks Kotlin or Swift. If it falls too far behind, a hand-written `wasm-bindgen` wrapper for the web package is the fallback. "We can always adjust later."
 
@@ -506,7 +506,7 @@ All in `web/packages/excalidraw-mobile-lit/src/`; the user-facing description is
 - **CI (`.github/workflows/swift.yml`):**
   - Linux: the `swift:6.4-noble` container plus rustup, then `ios/test.sh`.
   - macOS 15: `build-ios.sh`, `swift test`, then `xcodebuild test` on the first available iPhone simulator. The scheme is picked from `xcodebuild -list`, as its name (`ExcalidrawMobile` or `ExcalidrawMobile-Package`) couldn't be checked here.
-  - Neither job has run yet: the repository has no remote.
+  - Both jobs pass since `1dc7588` (2026-12-24); the scheme is `ExcalidrawMobile-Package`. The first runs needed `gcc` in the swift image, a test helper not named `value` (it clashes with an `XCTestCase` method on Apple), and no `CGColor.black` (macOS only).
 - **What the generated Swift API does** (found by the port):
   - A callback that throws any Swift error becomes `MeasureError::Failed` with `String(describing: error)` as the reason; it doesn't crash.
   - `ExcalidrawError` cases are capitalized (`.Failed(reason:)`). Read `reason`, not `localizedDescription`.
@@ -563,7 +563,7 @@ The gaps the Android and acceptance tests found, closed on 2026-12-09:
 - **Golden drives selection drags now** (`drag_selection`/`drop_selection` in `tests/golden.rs`). Upstream's `scene.mutateElement` and `replaceAllElements` draw a scene nonce (`triggerUpdate`) on each change: `drag_selected_elements_in_scene(.., inform_mutation: true, ..)` and the drag pointer-up (`trigger_update` after `update_frame_membership_after_drag`, in the FFI and golden) reproduce it. Draw-exact comparison needs `"recordDrawing": true` (the runner with the store, whose deltas draw too). Case: `app-selection-alt-duplicate`.
 - Lesson, again: when nonces drift, log upstream's draws with stack traces (instrument `random.ts`, a step marker in the copied harness, a scratch `GOLDEN_DIR`), log ours the same way (a temporary `eprintln!` in `DeterministicEnv::random_integer`), and line the two up. Both are reverted after.
 
-## Native editors (Android done, iOS written but uncompiled): how they fit together
+## Native editors (Android done, iOS compiled but its drawing untested): how they fit together
 
 The user asked for native parity with the web Lit editor (2026-12-09).
 - **Android library** (`android/excalidraw`):
@@ -580,7 +580,7 @@ The user asked for native parity with the web Lit editor (2026-12-09).
     - No instrumented tests for the view.
 - **iOS** (`ios/Sources/ExcalidrawMobileRendering`, a second library product):
   - Platform-neutral code, tested on Linux: `CssColor`, `RenderOperations` (display list → `RenderOp`s, following `ExcalidrawCanvasRenderer.kt`), `OverlayOperations`, `EditorInput`, `EditorController` (input → document, view transform, `renderOperations`), `TextEditSession`.
-  - Apple-only code, **never compiled yet**: `CoreGraphicsRenderer`, `AppleResources` (bundled fonts with CoreText, images with ImageIO) and `ExcalidrawEditorView` (UIKit). The macOS CI's `swift test` and the simulator's `-Package` scheme will compile it once the repo has a GitHub remote. Expect fixes then.
+  - Apple-only code, **compiled in CI but run by no test**: `CoreGraphicsRenderer`, `AppleResources` (bundled fonts with CoreText, images with ImageIO) and `ExcalidrawEditorView` (UIKit). Expect fixes once something draws with it.
   - No bitmap caching yet: it redraws the culled display list each frame.
 
 ## Smaller items (done): how they fit together
@@ -597,7 +597,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
 - **API gaps found by the Android and acceptance tests:** all closed on 2026-12-09 (see "API gaps (done)").
 - **TypeScript defaults (fixed):** ubrn's generated `*Like` interfaces dropped UniFFI default arguments; `web/packages/excalidraw-mobile/scripts/fix-interface-defaults.mjs`, run by `pnpm generate`, makes them optional as in the classes. Remove it once ubrn does this itself.
 - **History performance:** a commit shares unchanged elements (same id, version and versionNonce) with the previous snapshot, as upstream does, and deep-copies only the changed ones (`elements_map_shared` in `history/store.rs`). Bench `history_commit` (2,000 elements, one strokeColor edit, medians): `update_element` 1.72 → ~1.0 ms; `Store::commit` of an unchanged scene 1.27 → 0.44 ms. What's left is O(n) key/Arc map building and id lookups.
-- **iOS:** the Swift API and the renderer's and editor's platform-neutral parts are tested on Linux; the CoreGraphics/UIKit code, the iOS build, the simulator run and `build-ios.sh` have never run: they wait for the CI workflow (the repo has no remote yet). There is no iOS sample app.
+- **iOS:** the Swift API and the renderer's and editor's platform-neutral parts are tested on Linux, macOS and an iOS Simulator in CI. The CoreGraphics/UIKit code compiles there, but no test runs it. There is no iOS sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
   - **OFL reserved font names (follow up before release):** Lilita One and Cascadia Code are subsets that kept their reserved names. As a stopgap (user, 2026-12-09: "rename subset for now"), build.rs renames the built files to "Excalidraw Mobile Heading" / "Excalidraw Mobile Code"; the CSS identifiers stay upstream's. Before release, decide: keep the renames, ship the unmodified originals, or get permission; see `crates/excalidraw-fonts/README.md`, "Reserved Font Names".

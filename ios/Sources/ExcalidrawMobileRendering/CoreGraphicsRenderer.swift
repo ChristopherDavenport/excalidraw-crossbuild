@@ -1,5 +1,5 @@
-// UNTESTED until the macOS CI runs (.github/workflows/swift.yml): this file
-// is compiled only where CoreGraphics exists, and was written on Linux.
+// Compiled by the macOS CI (.github/workflows/swift.yml), but NO TEST RUNS IT
+// yet: it builds only where CoreGraphics exists, and was written on Linux.
 //
 // The CoreGraphics backend of `DisplayListTranslator`: a mechanical mapping
 // of each `RenderOp` onto a `CGContext`. The context must be y-down (UIKit's

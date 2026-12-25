@@ -1,5 +1,5 @@
-// UNTESTED until the macOS CI runs (.github/workflows/swift.yml): this file
-// is compiled only where UIKit exists, and was written on Linux.
+// Compiled by the macOS CI (.github/workflows/swift.yml), but NO TEST RUNS IT
+// yet: it builds only where UIKit exists, and was written on Linux.
 //
 // A ready-made editor view: a thin UIKit shell over `EditorController`
 // (the logic, tested on Linux), the iOS counterpart of the Android
