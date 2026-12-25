@@ -38,11 +38,14 @@ jobs:
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Build the XCFramework and the bindings
+        id: build
         run: scripts/build-ios.sh
       - name: Swift tests on macOS
         working-directory: ios
         run: swift test
       - name: Swift tests on an iOS Simulator
+        # also after a failure on macOS: it runs the UIKit tests, which macOS lacks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
         run: |
           device=$(xcrun simctl list devices available -j \
