@@ -14,18 +14,18 @@ final class SampleUITests: XCTestCase {
     func testDrawTypeSaveAndReopen() throws {
         app.launchArguments = ["-fresh"]
         app.launch()
-        expectStatus("18 elements")
+        expectStatus("19 elements")
         try screenshot("1-opened")
 
         // the free part of the drawing is right of its center
         app.buttons["Rect"].tap()
         at(45, 60).press(forDuration: 0.05, thenDragTo: at(130, 120))
-        expectStatus("19 elements (unsaved)")
+        expectStatus("20 elements (unsaved)")
         try screenshot("2-rectangle")
         app.buttons["Undo"].tap()
-        expectStatus("18 elements (unsaved)")
-        app.buttons["Redo"].tap()
         expectStatus("19 elements (unsaved)")
+        app.buttons["Redo"].tap()
+        expectStatus("20 elements (unsaved)")
 
         app.buttons["Text"].tap()
         at(20, -50).tap()
@@ -36,23 +36,23 @@ final class SampleUITests: XCTestCase {
         XCTAssertEqual("Typed on iOS", field.value as? String)
         try screenshot("3-typing")
         app.buttons["Save"].tap()
-        expectStatus("20 elements (saved)")
+        expectStatus("21 elements (saved)")
         XCTAssertFalse(field.exists, "a toolbar button commits the text")
         try screenshot("4-saved")
 
         app.buttons["Select"].tap()
         at(45, 90).tap() // the rectangle's left side
         app.buttons["Delete"].tap()
-        expectStatus("19 elements (unsaved)")
+        expectStatus("20 elements (unsaved)")
 
         canvas.pinch(withScale: 2, velocity: 2)
-        expectStatus("19 elements (unsaved)") // it zooms, and edits nothing
+        expectStatus("20 elements (unsaved)") // it zooms, and edits nothing
         try screenshot("5-zoomed")
 
         app.terminate()
         app.launchArguments = []
         app.launch()
-        expectStatus("20 elements")
+        expectStatus("21 elements")
         try screenshot("6-reopened")
     }
 
