@@ -1,4 +1,6 @@
-# excalidraw-mobile
+# excalidraw-crossbuild
+
+> An unofficial, independent project. It is not affiliated with or endorsed by Excalidraw.
 
 A Rust library that reads, edits and writes [Excalidraw](https://excalidraw.com) drawings the same way the official JS library does, exposed to Kotlin (Android) and Swift (iOS) through [UniFFI](https://mozilla.github.io/uniffi-rs/), and to TypeScript (browsers, Node.js) as WebAssembly with bindings generated from the same UniFFI annotations.
 
@@ -50,7 +52,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Libraries:** installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, an overlay renderer, a ready-made `ExcalidrawEditorView` with text editing, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift (`ios/`): the API scenarios and the renderer's and editor's platform-neutral parts pass on Linux, macOS and an iOS Simulator in CI (`.github/workflows/swift.yml`); there the CoreGraphics renderer is tested on bitmaps, and the UIKit `ExcalidrawEditorView` on the simulator. There is no iOS sample app yet. Nothing is published (npm, Maven, Swift packages).
 - **Web:**
-  - not published to npm yet; `package.json` has a placeholder `repository`;
+  - not published to npm yet;
   - the Lit editor edits text with its own overlay: the text is applied when editing ends, not on each keystroke.
 - **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
 
@@ -136,7 +138,7 @@ drawDisplayList(canvas.getContext("2d")!, doc.displayList(false));
 
 ## Verification
 
-`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 197 scripted cases (1,373 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
+`golden/` runs the official Excalidraw code, pinned to the commit in `golden/UPSTREAM_COMMIT`, on 198 scripted cases (1,387 steps) and records every resulting element. `cargo test` replays the same cases in Rust and requires every field to match, including `version`, `versionNonce` and fractional `index`.
 
 That works because randomness and time are injected (`env::DeterministicEnv` mirrors upstream's test mode exactly), and because trigonometry uses a port of V8's math (`rough::jsmath`). The standard library's `sin`/`cos` differ from V8's in the last bit on a few percent of inputs.
 

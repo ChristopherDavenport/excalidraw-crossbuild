@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "description": "<excalidraw-view> and <excalidraw-editor> Lit web components over excalidraw-mobile (the Rust core as WebAssembly)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChristopherDavenport/excalidraw-crossbuild.git",
+    "directory": "web/packages/excalidraw-mobile-lit"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

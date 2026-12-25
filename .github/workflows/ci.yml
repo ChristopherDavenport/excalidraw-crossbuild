@@ -3,8 +3,8 @@
 # ten times as much, so it runs only for changes that can affect it.
 # Push a branch named ci/<something> to try a change to this file.
 #
-# Not run here (see docs/handoff.md, "How to verify"): the Android tests on
-# an emulator, with the render comparison, and the acceptance tests.
+# Not run here: the Android tests on an emulator, with the render comparison
+# (android/README.md), and the acceptance tests (acceptance/README.md).
 name: ci
 
 on:

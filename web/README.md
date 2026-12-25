@@ -41,13 +41,11 @@ scripts/build-web.sh
 The first `npx ubrn` compiles ubrn itself, which takes a minute. The `.wasm`
 is 4.9 MB, 2.0 MB gzipped, most of it the bundled fonts.
 
-ubrn supports UniFFI 0.31, so the whole project uses 0.31 (see
-`docs/handoff.md`).
+ubrn supports UniFFI 0.31, so the whole project uses 0.31.
 
 ## Packaging
 
-The two packages are ready to pack, not yet published (see `docs/handoff.md`,
-item 5, for the open questions).
+The two packages are ready to pack, not yet published.
 
 - `pnpm pack` runs `prepack` (`scripts/package-licenses.mjs`), which copies
   in the project's `LICENSE` and `THIRD_PARTY_NOTICES.md`. Into

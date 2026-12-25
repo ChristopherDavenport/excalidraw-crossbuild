@@ -5,7 +5,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/christopherdavenport/excalidraw-mobile"
+    "url": "git+https://github.com/ChristopherDavenport/excalidraw-crossbuild.git",
+    "directory": "web/packages/excalidraw-mobile"
   },
   "type": "module",
   "main": "dist/index.js",

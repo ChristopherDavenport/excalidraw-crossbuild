@@ -217,16 +217,11 @@ the renderers' font registration refer to the fonts by them, exactly as
 upstream and excalidraw.com do; they are references to the family, not the
 name our modified file presents.
 
-**Follow up before release (open):**
-- decide for good: keep these renames, choose other names, ship the
-  unmodified originals (the full Lilita One from google/fonts and Cascadia
-  Code from Microsoft's release; larger, and then no rename is needed), or
-  get the holders' permission;
-- whether the CSS identifiers above are acceptable to the holders (OFL FAQ
-  2.x on webfonts; upstream does the same);
-- the source files in `fonts/` (upstream's WOFF2 subsets) still carry the
-  reserved names: publishing this crate's source distributes them as they
-  are, as upstream's repository does.
+The source files in `fonts/` are upstream's WOFF2 subsets as they are, with
+the reserved names, as in upstream's own repository (decided 2026-12-24).
+The alternative is to ship the unmodified originals: the full Lilita One from
+google/fonts and Cascadia Code from Microsoft's release, which are larger and
+would need no renaming.
 
 ## Verification against browsers
 

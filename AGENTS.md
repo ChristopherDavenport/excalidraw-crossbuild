@@ -1,8 +1,8 @@
-# excalidraw-mobile
+# excalidraw-crossbuild
 
 A Rust library for reading, normalizing, editing and writing Excalidraw scenes the way the official JS library does. It is exposed to Kotlin and Swift through UniFFI.
 
-**Picking up the work: read `docs/handoff.md` first.** It has the current state, the user's decisions, the roadmap with the next item, and lessons learned. See `docs/format-spec.md` for the format and edit semantics, and `docs/prior-art.md` for why we built our own.
+`README.md` has the status, what isn't supported yet, and how the results are verified. See `docs/format-spec.md` for the format and edit semantics, and `docs/prior-art.md` for why we built our own.
 
 ## Layout
 
@@ -28,10 +28,26 @@ A Rust library for reading, normalizing, editing and writing Excalidraw scenes t
 - **Tests:** port upstream's unit tests for the code you port, and add golden cases under `golden/cases/`. Regenerate one case with `golden/generate.sh <case>`.
 - **Unfinished work is marked:** `DEVIATION:` for known differences from upstream, and `DUP(...)` for code duplicated until it can be deduplicated.
 
+## Project rules
+
+- **Licences:** the project is MIT. Bundled fonts must be OFL or permissive, never GPL. The Obsidian plugin is AGPL: implement its file format, never copy its code. Test data needs a licence that allows it, and a record of its source.
+- **UniFFI stays at the version ubrn supports** (uniffi-bindgen-react-native, which generates the TypeScript): check it before upgrading.
+- **Bindings:**
+  - An error field can't be named `message`: it clashes with Kotlin's `Throwable.message`. Ours use `reason`.
+  - A foreign callback that can throw needs a `Result` whose error implements `From<uniffi::UnexpectedUniFFICallbackError>`. Without it a throw panics, and on WebAssembly that aborts the module.
+  - Keep the API scenarios in step: `ApiScenarios.kt`, `ApiScenarios.swift` and `api-scenarios.ts`.
+- **Golden files:** regenerate only the cases you changed. `golden/generate.sh` without a case rewrites every expected file.
+- **`acceptance/corpus-gen` is its own Cargo workspace:** rebuild it after library changes.
+- **Comparing display lists:** an elbow arrow without a shape has NaN centers, so `==` on equal lists is false. Compare their `{:?}` text.
+- **Comparing rendered SVGs:** use whole-pixel sizes. Browsers rasterize fractional ones differently.
+
 ## Commands
 
 - `cargo test --workspace`
 - `cargo fmt --all`
-- `cargo clippy --workspace --all-targets`
+- `cargo clippy --workspace --all-targets`, and for the code only WebAssembly has: `cargo clippy --target wasm32-unknown-unknown -p excalidraw-core -p excalidraw-ffi --lib`
+- Web: `scripts/build-web.sh`, then `pnpm test` in `web/packages/excalidraw-mobile` (Node.js) and `web/apps/demo` (three browsers).
+- Kotlin on the JVM: `./gradlew :jvm-tests:test` in `android/`. Swift: `ios/test.sh`.
+- CI (`.github/workflows/`) runs all of these. It doesn't run the Android emulator tests or the acceptance tests: run those by hand after changes to rendering or the file format.
 - Golden harness: see `golden/README.md`. Acceptance: `acceptance/README.md`. Android: `android/README.md`.
 - New ported sources need an entry in `THIRD_PARTY_NOTICES.md`.

@@ -25,8 +25,7 @@ fn parse_ranges(s: &str) -> Vec<(u32, u32)> {
 /// Font Names (OFL-1.1 condition 3; OFL FAQ 2.6), so the built TrueType
 /// carries a name of ours. `family` is the manifest's (CSS) family, which
 /// stays: scenes and renderers refer to the font by it, as upstream does.
-/// See README.md, "Reserved Font Names". TODO before release: replace with
-/// the unmodified originals, or confirm these names.
+/// See README.md, "Reserved Font Names".
 struct Rename {
     family: &'static str,
     /// The new family name (name IDs 1, 4, 16).
