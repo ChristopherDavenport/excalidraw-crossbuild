@@ -222,6 +222,7 @@ final class CoreGraphicsRendererTests: XCTestCase {
             (5, "Hamburg", "Excalifont-Regular"),
             (5, "Привет", "Excalifont-Regular"),
             (5, "Hi Привет", "Excalifont-Regular"),
+            (5, "cafe\u{301}", "Excalifont-Regular"),
             (6, "Hamburg", "NunitoExtraLight-Medium"),
             (6, "Привет", "NunitoExtraLight-Medium"),
             (7, "Hamburg", "ExcalidrawMobileHeading-Regular"),

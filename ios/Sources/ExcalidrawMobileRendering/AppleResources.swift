@@ -70,34 +70,38 @@ public enum BundledFonts {
     /// `text` with the font of each character chosen as a browser does: the
     /// first face, in the order of the CSS list `css`, whose unicode-range
     /// has it; CoreText's fallback for a character of no bundled face.
+    /// A letter and its combining accents become one code point where there
+    /// is one, as HarfBuzz does: the fonts have the accented letters, and
+    /// CoreText would take both from another font for want of the accent.
     static func attributed(_ text: String, css: String, size: Double, color: CGColor) -> NSAttributedString {
+        let listed = families(css).flatMap { faces[$0] ?? [] }
+        var drawn = ""
+        /// The runs of characters that share a face: its index in `listed`, and their UTF-16 length.
+        var runs: [(face: Int?, length: Int)] = []
+        for character in text {
+            let c = character.unicodeScalars.count > 1
+                ? String(character).precomposedStringWithCanonicalMapping : String(character)
+            let face = listed.firstIndex { f in c.unicodeScalars.allSatisfy(f.covers) }
+                ?? listed.firstIndex { f in c.unicodeScalars.first.map(f.covers) ?? false }
+            drawn += c
+            if let last = runs.last, last.face == face {
+                runs[runs.count - 1].length += c.utf16.count
+            } else {
+                runs.append((face, c.utf16.count))
+            }
+        }
         let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
-        let out = NSMutableAttributedString(string: text, attributes: [
+        let out = NSMutableAttributedString(string: drawn, attributes: [
             fontKey: font(css: css, size: size),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
         ])
-        let listed = families(css).flatMap { faces[$0] ?? [] }
-        var fonts: [Int: CTFont] = [:]
-        /// The characters so far that share a face: its index in `listed`, and their UTF-16 range.
-        var run: (face: Int?, start: Int, end: Int) = (nil, 0, 0)
-        func close() {
-            guard let i = run.face, run.end > run.start else { return }
-            let font = fonts[i] ?? listed[i].font(size: size)
-            fonts[i] = font
-            out.addAttribute(fontKey, value: font, range: NSRange(location: run.start, length: run.end - run.start))
-        }
-        for character in text {
-            // a letter and its accent are one glyph when the font has it
-            let scalars = String(character).precomposedStringWithCanonicalMapping.unicodeScalars
-            let face = listed.firstIndex { f in scalars.allSatisfy(f.covers) }
-                ?? listed.firstIndex { f in scalars.first.map(f.covers) ?? false }
-            if face != run.face {
-                close()
-                run = (face, run.end, run.end)
+        var start = 0
+        for run in runs {
+            if let i = run.face {
+                out.addAttribute(fontKey, value: listed[i].font(size: size), range: NSRange(location: start, length: run.length))
             }
-            run.end += character.utf16.count
+            start += run.length
         }
-        close()
         return out
     }
 }
