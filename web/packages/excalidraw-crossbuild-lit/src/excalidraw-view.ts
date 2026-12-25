@@ -57,8 +57,8 @@ export const MAX_ZOOM = 30;
 /**
  * Scene-space bounds [minX, minY, maxX, maxY] of what a display list paints,
  * as `android/jvm-tests/.../RenderReferences.kt` `bounds()` computes them.
- * Text is approximated as `length × fontSize × 0.7` wide, so this is for
- * framing, not for hit testing.
+ * Text counts as its element's box, which `cx` and `cy` are the center of.
+ * For framing, not for hit testing: curves count with their control points.
  */
 export function displayListBounds(list: DisplayList): SceneBounds | undefined {
   let minX = Infinity;
@@ -102,13 +102,11 @@ export function displayListBounds(list: DisplayList): SceneBounds | undefined {
             }
           }
           break;
-        case DrawPrimitive_Tags.Text: {
-          const { text, x, y, fontSize } = p.inner;
-          const w = text.length * fontSize * 0.7;
-          add(t, x - w, y - fontSize * 1.2);
-          add(t, x + w, y + fontSize * 0.5);
+        case DrawPrimitive_Tags.Text:
+          for (const x of [0, 2 * t.cx]) {
+            for (const y of [0, 2 * t.cy]) add(t, x, y);
+          }
           break;
-        }
         case DrawPrimitive_Tags.Image:
           add(t, p.inner.x, p.inner.y);
           add(t, p.inner.x + p.inner.width, p.inner.y + p.inner.height);
@@ -395,16 +393,25 @@ export class ExcalidrawView extends LitElement {
     if (this.fit) this.fitNow();
     else this.syncDocView();
     this.refresh();
-    if (doc) {
-      try {
-        const images = await loadSceneImages(doc);
-        if (doc === this.doc) {
-          this._images = images;
-          this.refresh();
-        }
-      } catch (e) {
-        this.emitError(e);
+    await this.loadImages();
+  }
+
+  /**
+   * Decodes the document's images and redraws. It runs when `doc` is set;
+   * call it after adding images to the document (`insertImages`, `paste`).
+   */
+  async loadImages(): Promise<void> {
+    const doc = this.doc;
+    if (!doc) return;
+    try {
+      await ensureLoaded();
+      const images = await loadSceneImages(doc);
+      if (doc === this.doc) {
+        this._images = images;
+        this.refresh();
       }
+    } catch (e) {
+      this.emitError(e);
     }
   }
 
