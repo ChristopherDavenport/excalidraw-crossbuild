@@ -22,6 +22,11 @@ the same UniFFI annotations as the Kotlin and Swift ones. A pnpm workspace:
     below);
   - `editor.html`, the Lit editor;
   - `scenarios.html`, the API scenarios.
+- `apps/site`: the public example page, one full-screen editor with a toolbar,
+  a style panel, example drawings, and opening, pasting and saving files.
+  `.github/workflows/pages.yml` publishes it on GitHub Pages from `main`.
+  `pnpm dev` there serves it; `pnpm test` builds it and uses it in a desktop
+  and a phone Chromium.
 
 ## Build
 

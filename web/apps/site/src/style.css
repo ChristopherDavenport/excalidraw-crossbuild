@@ -1,0 +1,242 @@
+:root {
+  --bar: #ffffff;
+  --text: #1e1e1e;
+  --line: #dee2e6;
+  --on: #e0dfff;
+  --accent: #5b57d1;
+  color-scheme: light;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --bar: #232329;
+  --text: #e3e3e8;
+  --line: #3d3d45;
+  --on: #403e6a;
+  --accent: #a8a5ff;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: none;
+  color: var(--text);
+  background: var(--bar);
+}
+header,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+footer {
+  border-top: 1px solid var(--line);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+h1 {
+  font-size: 1rem;
+  margin: 0;
+}
+a {
+  color: var(--accent);
+}
+.group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.end {
+  margin-left: auto;
+  order: 1;
+}
+button,
+select {
+  font: inherit;
+  color: inherit;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bar);
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button[aria-pressed="true"] {
+  background: var(--on);
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+excalidraw-editor {
+  outline: none;
+}
+#loading {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+}
+#tools {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+}
+#tools button {
+  width: 38px;
+  height: 38px;
+  padding: 8px;
+  flex: none;
+}
+#tools svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#info {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+#style {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bar);
+}
+#style summary {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+#style-groups {
+  padding: 0 12px;
+}
+#style fieldset {
+  border: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  gap: 4px;
+}
+#style legend {
+  font-size: 12px;
+  padding: 0 0 2px;
+}
+#style button {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+#style button.swatch {
+  width: 28px;
+  padding: 0;
+}
+#style button.swatch[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#modes {
+  display: flex;
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+#message {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  color: #fff;
+  background: #c92a2a;
+}
+dialog {
+  max-width: 34rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--bar);
+}
+dialog::backdrop {
+  background: #0006;
+}
+dialog h2 {
+  margin-top: 0;
+}
+/* room for the style panel beside the canvas */
+@media (min-width: 900px) {
+  main {
+    display: flex;
+  }
+  #style {
+    order: -1;
+    flex: none;
+    position: static;
+    max-height: none;
+    border-width: 0 1px 0 0;
+    border-radius: 0;
+  }
+  excalidraw-editor {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (max-width: 700px) {
+  header,
+  footer {
+    padding: 6px 8px;
+    gap: 6px 10px;
+  }
+  #tools {
+    order: 1;
+    width: 100%;
+  }
+  .end {
+    order: 0;
+  }
+  #save {
+    width: 7.5em;
+  }
+  #info {
+    position: absolute;
+    right: 12px;
+    top: -28px;
+    pointer-events: none;
+  }
+  footer {
+    position: relative;
+  }
+}

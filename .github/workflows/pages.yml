@@ -1,0 +1,74 @@
+# Publishes the example page (web/apps/site) on GitHub Pages:
+# https://christopherdavenport.github.io/excalidraw-crossbuild/
+# The repository's Pages source must be "GitHub Actions".
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+      - "scripts/build-web.sh"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+# one at a time; a running deployment is let finish
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: 1.95.0 # as ci.yml
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -t wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install pnpm
+        run: npm install -g "$(node -p 'require("./web/package.json").packageManager')"
+      - name: Build the packages
+        run: scripts/build-web.sh
+      - name: Build and test the page
+        working-directory: web/apps/site
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/apps/site/dist
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
