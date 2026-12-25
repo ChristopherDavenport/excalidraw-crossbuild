@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (m) => {
     if (m.type() === "error") expect.soft(m.text(), "console error").toBe("");
   });
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.locator("#loading")).toBeHidden();
 });
 

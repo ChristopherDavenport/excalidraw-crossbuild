@@ -3,13 +3,16 @@
 import { chromium, defineConfig, devices } from "@playwright/test";
 import { chromiumPath } from "../../scripts/chromium-path";
 
+/** Set to test a published page instead, with a slash at the end. */
+const published = process.env.SITE_URL;
+
 export default defineConfig({
   testDir: "tests",
   timeout: 60_000,
   workers: 1,
   reporter: "list",
-  use: { baseURL: "http://localhost:4174", screenshot: "only-on-failure", launchOptions: { executablePath: chromiumPath(chromium.executablePath()) } },
-  webServer: {
+  use: { baseURL: published ?? "http://localhost:4174/", screenshot: "only-on-failure", launchOptions: { executablePath: chromiumPath(chromium.executablePath()) } },
+  webServer: published ? undefined : {
     command: "pnpm build && pnpm preview",
     url: "http://localhost:4174",
     timeout: 120_000,
