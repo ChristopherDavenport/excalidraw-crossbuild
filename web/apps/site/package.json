@@ -1,0 +1,23 @@
+{
+  "name": "excalidraw-crossbuild-site",
+  "private": true,
+  "type": "module",
+  "description": "The public example page (GitHub Pages): the editor component with a toolbar",
+  "scripts": {
+    "dev": "node scripts/licenses.mjs && vite",
+    "build": "node scripts/licenses.mjs && tsc && vite build",
+    "preview": "vite preview --port 4174 --strictPort",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "excalidraw-crossbuild-lit": "workspace:*",
+    "excalidraw-crossbuild-web": "workspace:*",
+    "lit": "^3.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1",
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}

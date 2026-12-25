@@ -1,0 +1,4 @@
+dist/
+public/licenses/
+test-results/
+playwright-report/

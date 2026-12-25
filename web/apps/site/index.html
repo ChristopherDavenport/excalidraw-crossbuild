@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>excalidraw-crossbuild in the browser</title>
+    <meta
+      name="description"
+      content="Draw on a canvas with excalidraw-crossbuild: a Rust port of Excalidraw's editing core, here as WebAssembly."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236965db' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M4 20 18 6M14 4l6 6'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>excalidraw-crossbuild</h1>
+      <span class="group end">
+        <button id="about-open">About</button>
+        <a href="https://github.com/ChristopherDavenport/excalidraw-crossbuild">GitHub</a>
+      </span>
+      <select id="example" aria-label="Example"></select>
+      <span class="group">
+        <button id="open">Open</button>
+        <select id="save" aria-label="Save as">
+          <option value="">Save as…</option>
+          <option value="json">.excalidraw</option>
+          <option value="png">PNG (can be reopened)</option>
+          <option value="svg">SVG (can be reopened)</option>
+          <option value="obsidian">Obsidian Markdown</option>
+        </select>
+      </span>
+      <span class="group">
+        <label><input type="checkbox" id="dark" /> Dark</label>
+      </span>
+      <input type="file" id="file" hidden />
+    </header>
+
+    <main>
+      <excalidraw-editor id="editor"></excalidraw-editor>
+      <p id="loading" role="status">Loading the editor (about 4 MB)…</p>
+      <details id="style">
+        <summary>Style</summary>
+        <div id="style-groups"></div>
+        <div id="modes">
+          <label><input type="checkbox" id="grid" /> Grid</label>
+          <label><input type="checkbox" id="snap" /> Snap to objects</label>
+        </div>
+      </details>
+      <p id="message" role="alert" hidden></p>
+    </main>
+
+    <footer>
+      <div id="tools" role="toolbar" aria-label="Tools"></div>
+      <span class="group">
+        <button id="lock" aria-pressed="false" title="Keep the tool after drawing">Lock</button>
+        <button id="undo">Undo</button>
+        <button id="redo">Redo</button>
+        <button id="delete">Delete</button>
+        <button id="fit">Fit</button>
+      </span>
+      <output id="info"></output>
+    </footer>
+
+    <dialog id="about">
+      <h2>What this is</h2>
+      <p>
+        An example of <a href="https://github.com/ChristopherDavenport/excalidraw-crossbuild">excalidraw-crossbuild</a>,
+        a Rust port of Excalidraw's editing core. The same code runs on Android, on iOS and, compiled to WebAssembly, on
+        this page. It decides what every touch does and what to draw; the page only paints the result on a canvas.
+      </p>
+      <p>It is unofficial: not made or endorsed by the Excalidraw team. Your drawings stay in this browser tab.</p>
+      <ul>
+        <li>Double-click a shape, an arrow or empty canvas to type.</li>
+        <li>Scroll to pan, Ctrl or ⌘ + scroll to zoom. On a touch screen, use two fingers.</li>
+        <li>Drop or paste an image, or a drawing copied from excalidraw.com.</li>
+        <li>Open <code>.excalidraw</code> files, PNG and SVG exports that contain a scene, and Obsidian drawings.</li>
+      </ul>
+      <p>
+        Licences: <a href="./licenses/excalidraw-crossbuild.txt">this project</a>,
+        <a href="./licenses/third-party.txt">ported code</a>, <a href="./licenses/fonts.txt">fonts</a> (<a
+          href="./licenses/OFL-1.1.txt"
+          >OFL</a
+        >, <a href="./licenses/MIT-ComicShanns.txt">MIT</a>), <a href="./licenses/lit.txt">Lit</a>.
+      </p>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

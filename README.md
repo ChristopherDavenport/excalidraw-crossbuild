@@ -4,6 +4,8 @@
 
 A Rust library that reads, edits and writes [Excalidraw](https://excalidraw.com) drawings the same way the official JS library does, exposed to Kotlin (Android) and Swift (iOS) through [UniFFI](https://mozilla.github.io/uniffi-rs/), and to TypeScript (browsers, Node.js) as WebAssembly with bindings generated from the same UniFFI annotations.
 
+**Try it in the browser:** [christopherdavenport.github.io/excalidraw-crossbuild](https://christopherdavenport.github.io/excalidraw-crossbuild/), the WebAssembly build drawing on a canvas.
+
 "The same way" is checked, not assumed: every operation is verified against the real upstream code (see [Verification](#verification)).
 
 ## Status
@@ -167,7 +169,7 @@ ios/test.sh                                        # Swift: the API scenarios ag
 - `crates/excalidraw-crossbuild-fonts`: the Excalidraw fonts and a browser-compatible text measurer.
 - `crates/excalidraw-crossbuild-ffi`: UniFFI bindings (Kotlin, Swift, and TypeScript over WebAssembly).
 - `ios/`: the Swift package (bindings, renderer, editor view and tests) and a sample app; `.github/workflows/swift.yml` runs it on Linux, macOS and an iOS Simulator.
-- `web/`: the npm packages (`excalidraw-crossbuild-web`, `excalidraw-crossbuild-lit`) and the demo, conformance and test pages.
+- `web/`: the npm packages (`excalidraw-crossbuild-web`, `excalidraw-crossbuild-lit`), the public example page, and the demo, conformance and test pages.
 - `golden/`: harness that runs upstream code, with its cases and expected outputs.
 - `docs/`: [format and semantics spec](docs/format-spec.md) and [prior-art evaluation](docs/prior-art.md).
 
