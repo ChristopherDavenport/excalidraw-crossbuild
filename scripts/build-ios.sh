@@ -6,8 +6,6 @@
 # `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin`.
 # Then, in ios/: `swift test` (macOS) or
 # `xcodebuild test -scheme ExcalidrawCrossbuild -destination 'platform=iOS Simulator,name=<device>'`.
-#
-# NOTE: written on Linux; not yet run on a Mac (the CI workflow is its first run).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 pkg=ios

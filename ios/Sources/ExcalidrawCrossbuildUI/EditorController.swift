@@ -35,14 +35,31 @@ public final class EditorController {
     public let doc: ExcalidrawDocument
 
     /// The active tool. Drawing ends back at `.selection` unless `toolLocked`.
+    /// Setting it ends `textTool`.
     public var tool: Tool = .selection {
         didSet {
+            textTool = false
             guard tool != oldValue else { return }
             doc.setActiveTool(tool: tool, locked: toolLocked)
             onToolChange?(tool)
             onInvalidate?()
         }
     }
+
+    /// The text tool, which is not a core tool (as the web editor's "text"):
+    /// the document keeps `.selection` while a tap starts a new text at the
+    /// tap. It ends after that tap unless `toolLocked`.
+    public var textTool: Bool {
+        get { textToolOn }
+        set {
+            guard newValue != textToolOn else { return }
+            if newValue { tool = .selection }
+            textToolOn = newValue
+            onTextToolChange?(newValue)
+            onInvalidate?()
+        }
+    }
+    private var textToolOn = false
 
     /// Keeps `tool` after each drawing.
     public var toolLocked = false {
@@ -69,6 +86,8 @@ public final class EditorController {
     public var onChange: (() -> Void)?
     /// Called when the active tool changes (also when the document changes it).
     public var onToolChange: ((Tool) -> Void)?
+    /// Called when `textTool` changes.
+    public var onTextToolChange: ((Bool) -> Void)?
     /// Called when a text edit opens (`textEdit` is set): the view shows its text field.
     public var onTextEdit: ((TextEditSession) -> Void)?
     /// Called when the view must redraw.
@@ -87,6 +106,8 @@ public final class EditorController {
 
     /// The touch whose gesture goes to the document.
     private var pointerId: Int?
+    /// The touch of a tap with the text tool.
+    private var textPointerId: Int?
     /// The scene point of the gesture's last event.
     private var lastPoint: (x: Double, y: Double)?
     /// The elements' JSON before the gesture in progress, to detect edits.
@@ -121,6 +142,31 @@ public final class EditorController {
 
     /// 100 %, the scene origin at the top left.
     public func resetView() { setView(zoom: 1, scrollX: 0, scrollY: 0) }
+
+    /// Shows the whole scene, centered, with `padding` points around it; at
+    /// 100 % if it is smaller than the view. Does nothing before the view has
+    /// a size.
+    public func zoomToFit(padding: Double = 30) {
+        let (w, h) = viewSize
+        guard w > 0, h > 0 else { return }
+        var x1 = Double.infinity, y1 = Double.infinity, x2 = -Double.infinity, y2 = -Double.infinity
+        for id in doc.elementIds() {
+            guard let b = doc.elementBounds(id: id) else { continue }
+            let (c, s) = (cos(b.angle), sin(b.angle))
+            for (x, y) in [(b.x1, b.y1), (b.x2, b.y1), (b.x2, b.y2), (b.x1, b.y2)] {
+                let px = b.cx + (x - b.cx) * c - (y - b.cy) * s
+                let py = b.cy + (x - b.cx) * s + (y - b.cy) * c
+                x1 = min(x1, px)
+                y1 = min(y1, py)
+                x2 = max(x2, px)
+                y2 = max(y2, py)
+            }
+        }
+        guard x1 <= x2, y1 <= y2 else { return resetView() }
+        let fit = min((w - 2 * padding) / max(x2 - x1, 1), (h - 2 * padding) / max(y2 - y1, 1))
+        let z = min(1, EditorInput.clampZoom(fit))
+        setView(zoom: z, scrollX: (x1 + x2) / 2 - w / (2 * z), scrollY: (y1 + y2) / 2 - h / (2 * z))
+    }
 
     /// The view was resized (points).
     public func setViewSize(width: Double, height: Double) {
@@ -244,7 +290,12 @@ public final class EditorController {
                     continue
                 }
             }
-            if pointerId != nil { continue }
+            if pointerId != nil || textPointerId != nil { continue }
+            if textTool {
+                // the text tool's tap is not forwarded to the document
+                textPointerId = t.id
+                continue
+            }
             pointerId = t.id
             lastPointerKind = t.kind
             let p = view.toScene(t.x, t.y)
@@ -280,6 +331,14 @@ public final class EditorController {
         for t in ended {
             let wasPinch = pinch != nil
             releaseTouch(t.id)
+            if t.id == textPointerId {
+                textPointerId = nil
+                if wasPinch { continue }
+                let p = view.toScene(t.x, t.y)
+                if !toolLocked { textTool = false }
+                beginTextEdit(TextEditTarget(textId: nil, containerId: nil, x: p.x, y: p.y))
+                continue
+            }
             guard t.id == pointerId, !wasPinch else { continue }
             pointerId = nil
             let p = view.toScene(t.x, t.y)
@@ -313,6 +372,7 @@ public final class EditorController {
             _ = guarded { try doc.pointerCancel(x: p.x, y: p.y) }
             finishGesture()
         }
+        textPointerId = nil
         touches.removeAll()
         pinch = nil
     }

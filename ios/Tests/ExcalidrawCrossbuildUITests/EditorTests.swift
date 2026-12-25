@@ -107,6 +107,58 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(["hello"], elements(e.doc).compactMap { $0["text"] as? String })
     }
 
+    func testTextToolStartsATextAtTheTap() throws {
+        let e = editor()
+        var states: [Bool] = []
+        e.onTextToolChange = { states.append($0) }
+        func tap(_ x: Double, _ y: Double, time: TimeInterval) {
+            e.touchesBegan([EditorTouch(id: 1, x: x, y: y)], time: time)
+            e.touchesEnded([EditorTouch(id: 1, x: x, y: y)], time: time + 0.05)
+        }
+        e.tool = .rectangle
+        e.textTool = true
+        XCTAssertEqual(.selection, e.tool)
+        e.setView(zoom: 2, scrollX: 10, scrollY: 20)
+        tap(100, 100, time: 0)
+        XCTAssertEqual([true, false], states, "one text per use")
+        XCTAssertEqual([60, 70], [e.textEdit?.at?.x, e.textEdit?.at?.y])
+        e.commitTextEdit("hi")
+        XCTAssertEqual(1, elements(e.doc).count)
+
+        e.toolLocked = true
+        e.textTool = true
+        tap(300, 300, time: 5)
+        XCTAssertTrue(e.textTool, "locked")
+        XCTAssertNotNil(e.textEdit)
+        e.commitTextEdit("")
+        // a second finger makes it a pinch, not a text
+        e.touchesBegan([EditorTouch(id: 1, x: 300, y: 300)], time: 9)
+        e.touchesBegan([EditorTouch(id: 2, x: 400, y: 300)], time: 9)
+        e.touchesEnded([EditorTouch(id: 1, x: 300, y: 300), EditorTouch(id: 2, x: 400, y: 300)], time: 9.1)
+        XCTAssertNil(e.textEdit)
+        e.tool = .ellipse
+        XCTAssertFalse(e.textTool, "another tool ends it")
+    }
+
+    func testZoomToFitShowsTheWholeScene() throws {
+        let e = editor()
+        e.setView(zoom: 3, scrollX: 5, scrollY: 5)
+        e.zoomToFit()
+        XCTAssertEqual(EditorInput.View(zoom: 1, scrollX: 0, scrollY: 0), e.view, "an empty scene")
+        // turned a quarter: 100 wide and 2160 high, centered on (1080, 50)
+        _ = try e.doc.createElement(elementType: "rectangle", optsJson: "{\"x\":0,\"y\":0,\"width\":2160,\"height\":100,\"angle\":\(Double.pi / 2)}")
+        e.zoomToFit()
+        XCTAssertEqual(0.25, e.zoom, accuracy: 1e-9) // (600 - 60) / 2160
+        let center = e.view.toView(1080, 50)
+        XCTAssertEqual(400, center.x, accuracy: 1e-6)
+        XCTAssertEqual(300, center.y, accuracy: 1e-6)
+        // a small scene isn't enlarged
+        let small = editor()
+        _ = try small.doc.createElement(elementType: "rectangle", optsJson: #"{"x":0,"y":0,"width":10,"height":10}"#)
+        small.zoomToFit()
+        XCTAssertEqual(1, small.zoom)
+    }
+
     func testNewLabelIsOneUndoStep() throws {
         let e = editor()
         let rect = try e.doc.createElement(elementType: "rectangle", optsJson: #"{"x":100,"y":100,"width":200,"height":100}"#)

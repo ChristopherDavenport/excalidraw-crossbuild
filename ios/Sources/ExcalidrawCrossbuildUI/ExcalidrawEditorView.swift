@@ -64,6 +64,29 @@ public final class ExcalidrawEditorView: UIView, UITextViewDelegate {
         set { controller.onToolChange = newValue }
     }
 
+    /// The text tool: the next tap starts a new text (see `EditorController.textTool`).
+    public var textTool: Bool {
+        get { controller.textTool }
+        set { controller.textTool = newValue }
+    }
+
+    public var onTextToolChange: ((Bool) -> Void)? {
+        get { controller.onTextToolChange }
+        set { controller.onTextToolChange = newValue }
+    }
+
+    /// Called with an error the document threw.
+    public var onError: ((Error) -> Void)? {
+        get { controller.onError }
+        set { controller.onError = newValue }
+    }
+
+    /// Shows the whole scene, at 100 % at most.
+    public func zoomToFit(padding: Double = 30) {
+        controller.setViewSize(width: Double(bounds.width), height: Double(bounds.height))
+        controller.zoomToFit(padding: padding)
+    }
+
     @discardableResult public func undo() -> Bool { controller.undo() }
     @discardableResult public func redo() -> Bool { controller.redo() }
     public func deleteSelection() { controller.deleteSelection() }
