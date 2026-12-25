@@ -14,4 +14,6 @@ node_modules/
 /ios/Sources/excalidraw_crossbuild_ffiFFI/
 /ios/ExcalidrawCrossbuildFFI.xcframework/
 /ios/*.resolved
+xcuserdata/
+/ios/sample/*.xcodeproj/project.xcworkspace/
 /build/

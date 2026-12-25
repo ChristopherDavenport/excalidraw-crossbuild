@@ -1,11 +1,12 @@
 # The Swift package (ios/): the generated bindings and their tests.
 # - linux: the host library, as ios/test.sh runs it locally;
 # - apple: scripts/build-ios.sh (the XCFramework), then the tests on macOS
-#   and on an iOS Simulator.
+#   and on an iOS Simulator, and the sample app (ios/sample) used by its UI
+#   test there. Its screenshots are the run's artifact "ios-sample".
 name: swift
 
-# macOS minutes cost ten times Linux ones, so it runs only for changes that
-# can affect the Swift package. To run it on a branch:
+# It is slow, so it runs only for changes that can affect the Swift package or
+# the sample app. To run it on a branch:
 #   gh workflow run swift.yml --ref <branch>
 on:
   push:
@@ -13,6 +14,7 @@ on:
     paths: &paths
       - "ios/**"
       - "!ios/README.md"
+      - "android/sample/src/main/assets/**" # the iOS sample opens it too
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -63,8 +65,27 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: ios
         run: |
+          # the on-screen keyboard, for the sample's test
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           device=$(xcrun simctl list devices available -j \
             | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
           # a package's scheme is "<package>-Package" when Xcode makes one, else the product's
           scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; s=json.load(sys.stdin)["workspace"]["schemes"]; print(next((x for x in s if x.endswith("-Package")), s[0]))')
           xcodebuild test -scheme "$scheme" -destination "id=$device"
+      - name: The sample app on the iOS Simulator
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ios/sample
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          xcrun simctl bootstatus "$DEVICE" -b
+          # no introduction to swipe typing over the keyboard
+          xcrun simctl spawn "$DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          TEST_RUNNER_SCREENSHOT_DIR="$RUNNER_TEMP/screenshots" \
+            xcodebuild test -project ExcalidrawSample.xcodeproj -scheme ExcalidrawSample -destination "id=$DEVICE"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-sample
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore

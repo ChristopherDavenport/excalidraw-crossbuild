@@ -50,7 +50,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Undo/redo:**
   - each commit still walks the whole scene (as upstream does) and builds an id map of it, but unchanged elements are shared with the previous snapshot, not copied: ~1 ms for a one-element edit on 2,000 elements, ~0.45 ms of it the commit (`cargo bench -p excalidraw-crossbuild-ffi --bench history_commit`).
 - **Libraries:** installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
-- **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, an overlay renderer, a ready-made `ExcalidrawEditorView` with text editing, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift (`ios/`): the API scenarios and the renderer's and editor's platform-neutral parts pass on Linux, macOS and an iOS Simulator in CI (`.github/workflows/swift.yml`); there the CoreGraphics renderer is tested on bitmaps, and the UIKit `ExcalidrawEditorView` on the simulator. There is no iOS sample app yet. Nothing is published (npm, Maven, Swift packages).
+- **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, an overlay renderer, a ready-made `ExcalidrawEditorView` with text editing, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift (`ios/`): the API scenarios and the renderer's and editor's platform-neutral parts pass on Linux, macOS and an iOS Simulator in CI (`.github/workflows/swift.yml`); there the CoreGraphics renderer is tested on bitmaps, and the UIKit `ExcalidrawEditorView` on the simulator. A sample app (`ios/sample`) is used there with real touches by its UI test. Nothing is published (npm, Maven, Swift packages).
 - **Web:**
   - not published to npm yet;
   - the Lit editor edits text with its own overlay: the text is applied when editing ends, not on each keystroke.
@@ -166,7 +166,7 @@ ios/test.sh                                        # Swift: the API scenarios ag
 - `crates/excalidraw-crossbuild-core`: the library. Module overview in `src/lib.rs`.
 - `crates/excalidraw-crossbuild-fonts`: the Excalidraw fonts and a browser-compatible text measurer.
 - `crates/excalidraw-crossbuild-ffi`: UniFFI bindings (Kotlin, Swift, and TypeScript over WebAssembly).
-- `ios/`: the Swift package (bindings and tests); `.github/workflows/swift.yml` runs it on Linux, macOS and an iOS Simulator.
+- `ios/`: the Swift package (bindings, renderer, editor view and tests) and a sample app; `.github/workflows/swift.yml` runs it on Linux, macOS and an iOS Simulator.
 - `web/`: the npm packages (`excalidraw-crossbuild-web`, `excalidraw-crossbuild-lit`) and the demo, conformance and test pages.
 - `golden/`: harness that runs upstream code, with its cases and expected outputs.
 - `docs/`: [format and semantics spec](docs/format-spec.md) and [prior-art evaluation](docs/prior-art.md).

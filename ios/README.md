@@ -47,6 +47,10 @@ tests.
 
   Keep the scenarios in step with the Kotlin and TypeScript ports (`web/packages/excalidraw-crossbuild-web/test/api-scenarios.ts`).
 
+- `sample/`: the sample app, the counterpart of `android/sample` (it opens the
+  same drawing): `ExcalidrawEditorView` with a toolbar. Its UI test uses it
+  with real touches and the on-screen keyboard.
+
 ## Linux
 
 Install the Swift toolchain for your distribution from
@@ -66,15 +70,23 @@ cd ios && swift test                 # on macOS
 xcodebuild test -scheme <scheme> -destination 'platform=iOS Simulator,name=<iPhone>'
 ```
 
-`.github/workflows/swift.yml` runs both: the Linux tests, and on macOS the
-XCFramework, `swift test` and the iOS Simulator.
+The sample app needs Xcode 16 or later, and `scripts/build-ios.sh` run first.
+Open `sample/ExcalidrawSample.xcodeproj`, or run its test:
+
+```sh
+cd ios/sample && xcodebuild test -project ExcalidrawSample.xcodeproj -scheme ExcalidrawSample \
+  -destination 'platform=iOS Simulator,name=<iPhone>'
+```
+
+`.github/workflows/swift.yml` runs all of these: the Linux tests, and on macOS
+the XCFramework, `swift test`, the iOS Simulator and the sample app, whose
+screenshots are the run's artifact `ios-sample`.
 
 ## Not yet
 
-- real `UITouch`es, the keyboard and focus in a test (the editor view's
-  tests call its controller and delegate methods), and right-to-left text;
-- the drawing caches of the Android renderer, PNG export, a render
-  comparison and a sample app;
+- a real device: the tests run on the simulator; and right-to-left text;
+- the drawing caches of the Android renderer, PNG export and a render
+  comparison;
 - distribution: an app can't depend on this package from git yet, since the
   XCFramework is built, not committed. Releases would publish it as a
   `binaryTarget(url:checksum:)`.
