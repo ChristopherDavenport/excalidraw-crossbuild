@@ -1,6 +1,6 @@
 # Android
 
-Gradle project that uses `excalidraw-ffi` from Kotlin.
+Gradle project that uses `excalidraw-crossbuild-ffi` from Kotlin.
 
 - `excalidraw/`: Android library: the generated Kotlin bindings, the `.so` files, and `ExcalidrawCanvasRenderer`, which draws a `DisplayList` on an `android.graphics.Canvas` with the bundled fonts. `DisplayListMirror` applies a `DisplayListSession`'s deltas (only changed items cross the FFI), `drawCached` replays its unchanged items from recorded `Picture`s, and `drawBitmaps` draws them from bitmaps at the current zoom (upstream's `elementWithCanvasCache`; much faster zoomed out, above all on the GPU). `ExcalidrawEditorView` (below) draws with `drawBitmaps`. Frame names (`DrawPrimitive.FrameName`) keep a constant size on screen: set `renderer.screenDensity` to `displayMetrics.density`, and pass the view matrix to `draw`/`drawCached`/`drawItem`; they are never cached.
   - `ExcalidrawOverlayRenderer` draws the editing overlays from the document (selection borders and transform handles, the multi-selection box, line-editor handles, focus points, snap lines, the lasso trail, the crop editor's marks and uncropped image), as the web editor's `paintOverlay`.
@@ -35,7 +35,7 @@ Run these from `android/`:
 ./gradlew :jvm-tests:renderReferences     # golden render steps + upstream's SVGs + Chromium PNGs into build/render-ref
 emulator -avd <avd> -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
 ./gradlew :excalidraw:connectedDebugAndroidTest -Pexcalidraw.abis=x86_64   # runs scripts/build-android.sh first
-./gradlew :sample:installDebug && adb shell am start -n excalidraw.mobile.sample/.MainActivity --ez fresh true
+./gradlew :sample:installDebug && adb shell am start -n excalidraw.crossbuild.sample/.MainActivity --ez fresh true
 ```
 
 - Add `-Pexcalidraw.skipRust=true` to reuse what is already in `dist/android`.

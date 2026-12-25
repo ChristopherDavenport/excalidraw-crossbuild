@@ -11,11 +11,11 @@ publish = false
 [workspace]
 
 [dependencies]
-excalidraw-ffi = { path = "../../crates/excalidraw-ffi" }
+excalidraw-crossbuild-ffi = { path = "../../crates/excalidraw-crossbuild-ffi" }
 # only for PNG embedding, which the FFI does not offer (see README.md)
-excalidraw-core = { path = "../../crates/excalidraw-core" }
+excalidraw-crossbuild-core = { path = "../../crates/excalidraw-crossbuild-core" }
 # only for the `measure` subcommand (comparing with a browser)
-excalidraw-fonts = { path = "../../crates/excalidraw-fonts" }
+excalidraw-crossbuild-fonts = { path = "../../crates/excalidraw-crossbuild-fonts" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1"
 crc32fast = "1"

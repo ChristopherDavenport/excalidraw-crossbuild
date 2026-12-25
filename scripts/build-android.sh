@@ -7,7 +7,7 @@
 # $ANDROID_HOME/ndk (or ~/Android/Sdk/ndk).
 # ABIS (comma-separated, default arm64-v8a,armeabi-v7a,x86_64) picks the ABIs,
 # e.g. ABIS=x86_64 for the emulator only.
-# Output: dist/android/jniLibs/<abi>/libexcalidraw_ffi.so and dist/android/kotlin/.
+# Output: dist/android/jniLibs/<abi>/libexcalidraw_crossbuild_ffi.so and dist/android/kotlin/.
 # The Kotlin bindings use JNA: add `net.java.dev.jna:jna:<ver>@aar` to the app
 # (android/excalidraw does this).
 set -euo pipefail
@@ -27,11 +27,11 @@ targets=()
 for abi in ${abis//,/ }; do targets+=(-t "$abi"); done
 
 rm -rf "$out"
-cargo ndk "${targets[@]}" -o "$out/jniLibs" build --release -p excalidraw-ffi
+cargo ndk "${targets[@]}" -o "$out/jniLibs" build --release -p excalidraw-crossbuild-ffi
 # Bindings are generated from a host build of the same crate (metadata only).
-cargo build --release -p excalidraw-ffi
-lib=target/release/libexcalidraw_ffi.so
-[[ -f $lib ]] || lib=target/release/libexcalidraw_ffi.dylib
-cargo run -q --release -p excalidraw-ffi --bin uniffi-bindgen -- \
+cargo build --release -p excalidraw-crossbuild-ffi
+lib=target/release/libexcalidraw_crossbuild_ffi.so
+[[ -f $lib ]] || lib=target/release/libexcalidraw_crossbuild_ffi.dylib
+cargo run -q --release -p excalidraw-crossbuild-ffi --bin uniffi-bindgen -- \
   generate --library "$lib" --language kotlin --out-dir "$out/kotlin" --no-format
 echo "Android artifacts in $out"

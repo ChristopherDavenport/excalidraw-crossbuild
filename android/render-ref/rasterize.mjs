@@ -11,7 +11,7 @@
 //
 //   node android/render-ref/rasterize.mjs android/build/render-ref
 //
-// playwright-core comes from crates/excalidraw-fonts/tests/browser
+// playwright-core comes from crates/excalidraw-crossbuild-fonts/tests/browser
 // (npm install there); the browser from ~/.cache/ms-playwright, picked as
 // web/apps/demo/playwright.config.ts picks it, so both use the same build.
 import fs from "node:fs";
@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
-const require = createRequire(path.join(repo, "crates/excalidraw-fonts/tests/browser/package.json"));
+const require = createRequire(path.join(repo, "crates/excalidraw-crossbuild-fonts/tests/browser/package.json"));
 const pw = require("playwright-core");
 
 const dir = path.resolve(process.argv[2] ?? path.join(repo, "android/build/render-ref"));

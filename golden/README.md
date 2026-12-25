@@ -2,7 +2,7 @@
 
 Runs the real upstream excalidraw code (the commit in `UPSTREAM_COMMIT`) on the
 cases in `cases/` and writes what it produced to `expected/`. Rust tests load
-both and check that `excalidraw-core` gets the same result.
+both and check that `excalidraw-crossbuild-core` gets the same result.
 
 ## Running
 
@@ -132,7 +132,7 @@ whose indices are already valid (run `restore` first).
 
 ### Actions ops
 
-Structural editing actions, ported in `crates/excalidraw-core/src/actions/`.
+Structural editing actions, ported in `crates/excalidraw-crossbuild-core/src/actions/`.
 The action ops (`deleteSelected`, `duplicateSelection`, `zindex`, `group`,
 `ungroup`) mirror `actionManager.executeAction`. The harness builds the
 appState the editor would have after selecting `selectedElementIds` while
@@ -158,7 +158,7 @@ hooks.
 ### Transform ops
 
 Resizing, rotating, property changes, text editing and binding, ported in
-`crates/excalidraw-core/src/transform/`. Each op builds
+`crates/excalidraw-crossbuild-core/src/transform/`. Each op builds
 `new Scene(elements, {skipValidation: true})` and works on the scene's
 objects. `runCase` empties `originalContainerCache` (module state in
 `element/src/textElement.ts`) before each run.
@@ -176,8 +176,8 @@ objects. `runCase` empties `originalContainerCache` (module state in
 ### Frames ops
 
 Frame membership by geometry, ported in
-`crates/excalidraw-core/src/geometry/frame.rs` and
-`crates/excalidraw-core/src/actions/frame.rs`. The editor runs these after
+`crates/excalidraw-crossbuild-core/src/geometry/frame.rs` and
+`crates/excalidraw-crossbuild-core/src/actions/frame.rs`. The editor runs these after
 the user releases the pointer. `App.getTopLayerFrameAtSceneCoords` and the
 App methods it calls (`getElementsAtPosition`, `hitElement`,
 `isClippedByFrameAt`) are TRANSCRIBED as `topLayerFrameAt`, with the appState
@@ -254,7 +254,7 @@ instead.
 
 ### Library ops
 
-`.excalidrawlib` libraries (`crates/excalidraw-core/src/library.rs`). The
+`.excalidrawlib` libraries (`crates/excalidraw-crossbuild-core/src/library.rs`). The
 harness keeps a library in `state.library`, empty at the start of a case.
 Each op records the library, or what it returned, in the step's `result`.
 Only `insertLibraryItems` changes the elements. `Date.now()` is mocked to `1`
@@ -282,7 +282,7 @@ order once their values match.
 
 ### Skeleton ops
 
-The skeleton API (`crates/excalidraw-core/src/skeleton.rs`).
+The skeleton API (`crates/excalidraw-crossbuild-core/src/skeleton.rs`).
 
 | Op | Fields | Upstream call |
 |---|---|---|

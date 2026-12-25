@@ -1,5 +1,5 @@
-// The packed excalidraw-mobile in plain Node.js, as a user would install it.
-import { init, ExcalidrawDocument, ItemBitmapCache, bundledFonts } from "excalidraw-mobile";
+// The packed excalidraw-crossbuild-web in plain Node.js, as a user would install it.
+import { init, ExcalidrawDocument, ItemBitmapCache, bundledFonts } from "excalidraw-crossbuild-web";
 
 await init();
 const doc = ExcalidrawDocument.newEmpty(undefined);

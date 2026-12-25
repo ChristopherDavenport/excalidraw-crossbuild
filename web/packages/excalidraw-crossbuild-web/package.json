@@ -1,0 +1,45 @@
+{
+  "name": "excalidraw-crossbuild-web",
+  "version": "0.1.0",
+  "description": "Read, normalize, edit, render and write Excalidraw scenes the way the official JS library does: the Rust core as WebAssembly",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChristopherDavenport/excalidraw-crossbuild.git",
+    "directory": "web/packages/excalidraw-crossbuild-web"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./excalidraw_crossbuild_ffi.wasm": "./dist/excalidraw_crossbuild_ffi.wasm"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses"
+  ],
+  "scripts": {
+    "generate": "ubrn build wasm2 --config ubrn.config.yaml --release && node scripts/fix-interface-defaults.mjs",
+    "bundle": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --external:@ubjs/* --outfile=dist/index.js",
+    "build": "pnpm generate && pnpm build:ts",
+    "build:ts": "pnpm bundle && tsc -p tsconfig.json && node scripts/copy-wasm.mjs",
+    "test": "vitest run",
+    "prepack": "node ../../scripts/package-licenses.mjs --fonts"
+  },
+  "dependencies": {
+    "@ubjs/core": "0.31.0-8",
+    "@ubjs/wasm": "0.31.0-8"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.0",
+    "uniffi-bindgen-react-native": "0.31.0-8",
+    "vitest": "^3.2.7"
+  }
+}

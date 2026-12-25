@@ -10,12 +10,12 @@ importers:
 
   apps/demo:
     dependencies:
-      excalidraw-mobile:
+      excalidraw-crossbuild-lit:
         specifier: workspace:*
-        version: link:../../packages/excalidraw-mobile
-      excalidraw-mobile-lit:
+        version: link:../../packages/excalidraw-crossbuild-lit
+      excalidraw-crossbuild-web:
         specifier: workspace:*
-        version: link:../../packages/excalidraw-mobile-lit
+        version: link:../../packages/excalidraw-crossbuild-web
       lit:
         specifier: ^3.3.0
         version: 3.3.3
@@ -33,7 +33,20 @@ importers:
         specifier: ^7.1.0
         version: 7.3.8(@types/node@24.19.4)
 
-  packages/excalidraw-mobile:
+  packages/excalidraw-crossbuild-lit:
+    dependencies:
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
+    devDependencies:
+      excalidraw-crossbuild-web:
+        specifier: workspace:*
+        version: link:../excalidraw-crossbuild-web
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/excalidraw-crossbuild-web:
     dependencies:
       '@ubjs/core':
         specifier: 0.31.0-8
@@ -54,19 +67,6 @@ importers:
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@24.19.4)
-
-  packages/excalidraw-mobile-lit:
-    dependencies:
-      lit:
-        specifier: ^3.3.3
-        version: 3.3.3
-    devDependencies:
-      excalidraw-mobile:
-        specifier: workspace:*
-        version: link:../excalidraw-mobile
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
 
 packages:
 

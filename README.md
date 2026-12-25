@@ -27,7 +27,7 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 | Shapes, display list, SVG export | `shape.ts`, `renderElement.ts`, `staticSvgScene.ts`, `scene/export.ts`, perfect-freehand | 17 golden cases: SVG identical byte for byte |
 | PNG export (layout; the app paints and encodes), scene embedded in the PNG | `exportToCanvas`, `exportToBlob` (`scene/export.ts`) | canvas size against the golden SVG exports, PNG round trips on the JVM and an emulator |
 | App state (background, name, grid) and files | `actionCanvas.tsx`, `actionExport.tsx`, `actionToggleGridMode.tsx`, `App.addFiles`, `data/blob.ts` | 1 golden history case (14 steps), FFI tests |
-| Text measurement with the Excalidraw fonts (`excalidraw-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
+| Text measurement with the Excalidraw fonts (`excalidraw-crossbuild-fonts`) | the bundled font files; browsers' `measureText` | about 31,000 widths measured in real browsers, fractional sizes included: all exact in Chromium, WebKit and Firefox |
 | Undo/redo, change capture for sync | `packages/history` (`store.ts`, `delta.ts`, `history.ts`), `actionHistory.tsx` | 21 golden cases (193 steps: elements, both stacks, emitted increments), 19 ported tests |
 | Selection, hit testing, tap/drag/box-select/double-tap gestures, transform handles, selection overlay | `App.selection.ts`, `App.selectionTool.ts`, `selection.ts`, `transformHandles.ts`, `resizeTest.ts`, `interactiveScene.ts` | 7 golden cases driving the real editor (184 steps), 1 golden case of handle geometry, 51 ported tests |
 | Libraries (`.excalidrawlib` v1 and v2): load, save, merge, add the selection, insert items, item thumbnails (`itemSvg`, `itemCanvasExport`) | `data/library.ts`, `hooks/useLibraryItemSvg.ts`, `data/blob.ts`, `data/json.ts`, `restoreLibraryItems`, `actionAddToLibrary.ts`, `App.addElementsFromPasteOrLibrary` | 4 golden cases (38 steps), 11 ported tests, FFI tests |
@@ -48,13 +48,13 @@ Milestone 1 (the model and the editing core) is done, along with elbow arrows, f
 - **Obsidian:** adding new embedded images to the vault.
 - **Selection tool:** links; snapping to other elements while resizing, drawing or editing line points (drags snap to the grid and to elements); the grab cursor over an arrow's label (the API reports no cursors). Remote collaborators' selections aren't drawn.
 - **Undo/redo:**
-  - each commit still walks the whole scene (as upstream does) and builds an id map of it, but unchanged elements are shared with the previous snapshot, not copied: ~1 ms for a one-element edit on 2,000 elements, ~0.45 ms of it the commit (`cargo bench -p excalidraw-ffi --bench history_commit`).
+  - each commit still walks the whole scene (as upstream does) and builds an id map of it, but unchanged elements are shared with the previous snapshot, not copied: ~1 ms for a one-element edit on 2,000 elements, ~0.45 ms of it the commit (`cargo bench -p excalidraw-crossbuild-ffi --bench history_commit`).
 - **Libraries:** installing from a `#addLibrary=` URL, and upstream's persistence adapter and change events (the app stores the `toJson` output).
 - **Packaging:** Android is built and tested (`android/`: Kotlin tests on the JVM and an emulator, a Canvas renderer, an overlay renderer, a ready-made `ExcalidrawEditorView` with text editing, a sample app). The web package is built and tested in Node.js, Chromium, Firefox and WebKit (`web/`). Swift (`ios/`): the API scenarios and the renderer's and editor's platform-neutral parts pass on Linux, macOS and an iOS Simulator in CI (`.github/workflows/swift.yml`); there the CoreGraphics renderer is tested on bitmaps, and the UIKit `ExcalidrawEditorView` on the simulator. There is no iOS sample app yet. Nothing is published (npm, Maven, Swift packages).
 - **Web:**
   - not published to npm yet;
   - the Lit editor edits text with its own overlay: the text is applied when editing ends, not on each keystroke.
-- **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-fonts/README.md`.
+- **Fonts versus the web app:** we bundle Liberation Sans 2.1.5 (OFL) where upstream ships 1.05 (GPL), so "·" (middle dot) and a few characters 1.05 lacks measure differently. See `crates/excalidraw-crossbuild-fonts/README.md`.
 
 ## Using it from Kotlin or Swift
 
@@ -118,23 +118,23 @@ Other operations:
 Generate the bindings with `scripts/gen-bindings.sh`; they are written to `bindings/kotlin` and `bindings/swift`. To build for devices:
 - `scripts/build-android.sh`: `.so` files for each ABI plus Kotlin, using cargo-ndk;
 - `scripts/build-ios.sh`: the XCFramework and bindings of the Swift package in `ios/`, on macOS; see [ios/README.md](ios/README.md);
-- `scripts/build-web.sh`: the WebAssembly npm package (`web/packages/excalidraw-mobile`) and the Lit components (`web/packages/excalidraw-mobile-lit`); see [web/README.md](web/README.md).
+- `scripts/build-web.sh`: the WebAssembly npm package (`web/packages/excalidraw-crossbuild-web`) and the Lit components (`web/packages/excalidraw-crossbuild-lit`); see [web/README.md](web/README.md).
 
 ## Using it from TypeScript
 
-The npm package `excalidraw-mobile` is the same `ExcalidrawDocument` API, generated by [uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native)'s `wasm2` flavor from the same Rust crate, plus a Canvas 2D renderer for the display list. It runs in browsers and in Node.js.
+The npm package `excalidraw-crossbuild-web` is the same `ExcalidrawDocument` API, generated by [uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native)'s `wasm2` flavor from the same Rust crate, plus a Canvas 2D renderer for the display list. It runs in browsers and in Node.js.
 
 ```ts
-import { init, ExcalidrawDocument, drawDisplayList, loadBundledFonts } from "excalidraw-mobile";
+import { init, ExcalidrawDocument, drawDisplayList, loadBundledFonts } from "excalidraw-crossbuild-web";
 
-await init();                                   // loads excalidraw_ffi.wasm
+await init();                                   // loads excalidraw_crossbuild_ffi.wasm
 await loadBundledFonts();                       // the fonts text was measured with
 const doc = ExcalidrawDocument.open(bytes);     // an ArrayBuffer
 doc.createElement("rectangle", JSON.stringify({ x: 10, y: 10, width: 100, height: 50 }));
 drawDisplayList(canvas.getContext("2d")!, doc.displayList(false));
 ```
 
-`excalidraw-mobile-lit` wraps it as `<excalidraw-view>` and `<excalidraw-editor>`.
+`excalidraw-crossbuild-lit` wraps it as `<excalidraw-view>` and `<excalidraw-editor>`.
 
 ## Verification
 
@@ -144,9 +144,9 @@ That works because randomness and time are injected (`env::DeterministicEnv` mir
 
 ```sh
 cargo test --workspace                                   # everything
-cargo test -p excalidraw-core --test golden -- --nocapture   # golden report
+cargo test -p excalidraw-crossbuild-core --test golden -- --nocapture   # golden report
 golden/setup.sh && golden/generate.sh [case]             # regenerate expected outputs (needs node + pnpm)
-cargo bench -p excalidraw-ffi --bench display_list       # display-list timings on a generated 2,000-element scene
+cargo bench -p excalidraw-crossbuild-ffi --bench display_list       # display-list timings on a generated 2,000-element scene
 ```
 
 The golden runner also builds each step's display list with a cache kept across the case and without one, and requires both to be identical.
@@ -156,21 +156,21 @@ The web package is checked the same way through WebAssembly (see [web/README.md]
 - in Chromium, Firefox and WebKit (Playwright), the same scenarios, the Lit editor, and a conformance page. That page requires our `exportSvg`, run in the browser, to be byte-identical to upstream's for every golden render step (35 steps), and our canvas renderer to match that browser's rendering of upstream's SVG. Android's render comparison checks the same steps against the same SVGs with the same rule, and `scripts/conformance-report.mjs` combines all four platforms into one table. Every step passes in every browser (the worst differs by 0.025 % of its pixels) and on Android, apart from one understood difference.
 
 ```sh
-(cd web/packages/excalidraw-mobile && pnpm test)   # Node.js
+(cd web/packages/excalidraw-crossbuild-web && pnpm test)   # Node.js
 (cd web/apps/demo && pnpm test)                    # Chromium, Firefox, WebKit
 ios/test.sh                                        # Swift: the API scenarios against the host library (Linux or macOS)
 ```
 
 ## Layout
 
-- `crates/excalidraw-core`: the library. Module overview in `src/lib.rs`.
-- `crates/excalidraw-fonts`: the Excalidraw fonts and a browser-compatible text measurer.
-- `crates/excalidraw-ffi`: UniFFI bindings (Kotlin, Swift, and TypeScript over WebAssembly).
+- `crates/excalidraw-crossbuild-core`: the library. Module overview in `src/lib.rs`.
+- `crates/excalidraw-crossbuild-fonts`: the Excalidraw fonts and a browser-compatible text measurer.
+- `crates/excalidraw-crossbuild-ffi`: UniFFI bindings (Kotlin, Swift, and TypeScript over WebAssembly).
 - `ios/`: the Swift package (bindings and tests); `.github/workflows/swift.yml` runs it on Linux, macOS and an iOS Simulator.
-- `web/`: the npm packages (`excalidraw-mobile`, `excalidraw-mobile-lit`) and the demo, conformance and test pages.
+- `web/`: the npm packages (`excalidraw-crossbuild-web`, `excalidraw-crossbuild-lit`) and the demo, conformance and test pages.
 - `golden/`: harness that runs upstream code, with its cases and expected outputs.
 - `docs/`: [format and semantics spec](docs/format-spec.md) and [prior-art evaluation](docs/prior-art.md).
 
 ## Licence
 
-MIT. The code ports Excalidraw and several smaller libraries, whose notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bundled fonts are OFL-1.1 or MIT (see `crates/excalidraw-fonts`).
+MIT. The code ports Excalidraw and several smaller libraries, whose notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bundled fonts are OFL-1.1 or MIT (see `crates/excalidraw-crossbuild-fonts`).

@@ -1,5 +1,5 @@
 // Host-JVM tests of the generated Kotlin bindings against a host build of
-// libexcalidraw_ffi (no NDK, no device): ./gradlew :jvm-tests:test
+// libexcalidraw_crossbuild_ffi (no NDK, no device): ./gradlew :jvm-tests:test
 //
 // Also produces the reference rasters for the on-device render comparison:
 //   ./gradlew :jvm-tests:renderReferences
@@ -25,9 +25,9 @@ kotlin {
 java { targetCompatibility = JavaVersion.VERSION_17 }
 
 val cargoHostBuild by tasks.registering(Exec::class) {
-    description = "cargo build --release -p excalidraw-ffi (host library for JNA)"
+    description = "cargo build --release -p excalidraw-crossbuild-ffi (host library for JNA)"
     workingDir = repoRoot
-    commandLine("cargo", "build", "--release", "-p", "excalidraw-ffi")
+    commandLine("cargo", "build", "--release", "-p", "excalidraw-crossbuild-ffi")
 }
 
 val generateBindings by tasks.registering(Exec::class) {
@@ -36,13 +36,13 @@ val generateBindings by tasks.registering(Exec::class) {
     workingDir = repoRoot
     val out = generatedBindings.get().asFile
     // regenerate whenever the library (and so its API) changes
-    inputs.file(File(hostLibDir, "libexcalidraw_ffi.so"))
+    inputs.file(File(hostLibDir, "libexcalidraw_crossbuild_ffi.so"))
     outputs.dir(out)
     doFirst { out.deleteRecursively() }
-    val lib = File(hostLibDir, "libexcalidraw_ffi.so").path
+    val lib = File(hostLibDir, "libexcalidraw_crossbuild_ffi.so").path
     commandLine(
         "bash", "-c",
-        "cargo run -q --release -p excalidraw-ffi --bin uniffi-bindgen -- generate --library '$lib' " +
+        "cargo run -q --release -p excalidraw-crossbuild-ffi --bin uniffi-bindgen -- generate --library '$lib' " +
             "--language kotlin --out-dir '${out.path}' --no-format",
     )
 }
@@ -65,7 +65,7 @@ dependencies {
 
 tasks.test {
     systemProperty("jna.library.path", hostLibDir.path)
-    systemProperty("excalidraw.testData", File(repoRoot, "crates/excalidraw-core/tests/data").path)
+    systemProperty("excalidraw.testData", File(repoRoot, "crates/excalidraw-crossbuild-core/tests/data").path)
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
@@ -79,7 +79,7 @@ val exportRenderScenes by tasks.registering(JavaExec::class) {
     description = "Write each golden render step's scene, upstream SVG, export size and the bundled fonts' CSS"
     dependsOn("testClasses")
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("excalidraw.mobile.jvm.RenderReferencesKt")
+    mainClass.set("excalidraw.crossbuild.jvm.RenderReferencesKt")
     systemProperty("jna.library.path", hostLibDir.path)
     args(File(repoRoot, "golden/cases").path, File(repoRoot, "golden/expected").path, renderRefDir.get().asFile.path)
 }

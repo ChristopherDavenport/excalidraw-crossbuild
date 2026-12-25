@@ -1,4 +1,4 @@
-// Android/JVM harness for excalidraw-ffi.
+// Android/JVM harness for excalidraw-crossbuild-ffi.
 //
 //   export JAVA_HOME=/path/to/jdk21 ANDROID_HOME=/path/to/Android/Sdk
 //   ./gradlew :jvm-tests:test                      # host JVM, no NDK needed
@@ -23,5 +23,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "excalidraw-android"
+rootProject.name = "excalidraw-crossbuild-android"
 include(":excalidraw", ":jvm-tests", ":sample")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Packs the two npm packages as they would be published and uses them the
 # way a user would, outside the workspace (in build/npm-check/, gitignored):
-#   1. plain Node.js: npm install the excalidraw-mobile tarball, run
+#   1. plain Node.js: npm install the excalidraw-crossbuild-web tarball, run
 #      package-check/node/check.mjs (open, edit, export, save, reopen);
 #   2. a fresh Vite + TypeScript app: npm install both tarballs, type-check
 #      against their .d.ts (skipLibCheck off), vite build, serve it, and in
@@ -16,10 +16,10 @@ out="$repo/build/npm-check"
 rm -rf "$out"
 mkdir -p "$out"
 
-(cd "$web/packages/excalidraw-mobile" && pnpm pack --pack-destination "$out" >/dev/null)
-(cd "$web/packages/excalidraw-mobile-lit" && pnpm pack --pack-destination "$out" >/dev/null)
-core="$(ls "$out"/excalidraw-mobile-[0-9]*.tgz)"
-lit="$(ls "$out"/excalidraw-mobile-lit-[0-9]*.tgz)"
+(cd "$web/packages/excalidraw-crossbuild-web" && pnpm pack --pack-destination "$out" >/dev/null)
+(cd "$web/packages/excalidraw-crossbuild-lit" && pnpm pack --pack-destination "$out" >/dev/null)
+core="$(ls "$out"/excalidraw-crossbuild-web-[0-9]*.tgz)"
+lit="$(ls "$out"/excalidraw-crossbuild-lit-[0-9]*.tgz)"
 for t in "$core" "$lit"; do
   echo "== $(basename "$t")"
   tar tzf "$t" | sed 's/^package\//  /'

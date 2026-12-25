@@ -1,0 +1,31 @@
+[package]
+name = "excalidraw-crossbuild-fonts"
+description = "Excalidraw's fonts and a deterministic, browser-compatible TextMeasurer built on them"
+version.workspace = true
+edition.workspace = true
+# wuff (build-time WOFF2 decoding) needs 1.85
+rust-version = "1.85"
+# code: MIT; bundled fonts: see LICENSES/ and README.md
+license = "MIT AND OFL-1.1"
+include = ["src/**", "build.rs", "fonts/faces.tsv", "fonts/*/*.woff2", "fonts/*/*.ttf", "LICENSES/**", "README.md"]
+
+[features]
+default = []
+# Xiaolai, the hand-drawn CJK fallback of Excalifont (209 unicode-range
+# subsets, ~13 MB as WOFF2, ~2x that once decoded into the binary). Its files
+# are not in the repository: run scripts/fetch-cjk.sh first.
+cjk = []
+
+[dependencies]
+excalidraw-crossbuild-core = { path = "../excalidraw-crossbuild-core" }
+rustybuzz = "0.20"
+self_cell = "1"
+unicode-script = "0.5"
+unicode-normalization = "0.1"
+
+[build-dependencies]
+wuff = "0.2"
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

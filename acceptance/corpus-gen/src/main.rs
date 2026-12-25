@@ -29,8 +29,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use base64::Engine;
-use excalidraw_ffi::MeasureError;
-use excalidraw_ffi::{
+use excalidraw_crossbuild_ffi::MeasureError;
+use excalidraw_crossbuild_ffi::{
     ArrowBindMode, ArrowEnd, ExcalidrawDocument, TextMeasurer, TransformModifiers, ZOrder,
 };
 use serde_json::{json, Map, Value};
@@ -406,7 +406,7 @@ fn save(s: &Session, dir: &Path) -> Value {
                     files.push(file.clone());
                     self_check(".excalidraw.svg", svg.as_bytes(), &elements, &mut self_checks);
                     let (w, h) = svg_size(&svg);
-                    match excalidraw_core::embed::embed_scene_in_png(
+                    match excalidraw_crossbuild_core::embed::embed_scene_in_png(
                         &solid_png(w, h, [255, 255, 255]),
                         &json_text,
                     ) {
@@ -1091,8 +1091,8 @@ fn main() {
         Some("measure") => {
             // line widths with the bundled fonts, to compare with a browser's
             // canvas measureText: measure <css font> <text>...
-            use excalidraw_core::text::measurements::TextMeasurer as _;
-            let m = excalidraw_fonts::FontMeasurer::new();
+            use excalidraw_crossbuild_core::text::measurements::TextMeasurer as _;
+            let m = excalidraw_crossbuild_fonts::FontMeasurer::new();
             let font = args.get(2).expect("font");
             for text in &args[3..] {
                 println!("{}", json!({"font": font, "text": text, "width": m.line_width(text, font)}));

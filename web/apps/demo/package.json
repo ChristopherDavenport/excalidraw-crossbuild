@@ -1,5 +1,5 @@
 {
-  "name": "excalidraw-mobile-demo",
+  "name": "excalidraw-crossbuild-demo",
   "private": true,
   "type": "module",
   "description": "Demo and conformance pages for the web package, and the cross-browser tests",
@@ -10,8 +10,8 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "excalidraw-mobile": "workspace:*",
-    "excalidraw-mobile-lit": "workspace:*",
+    "excalidraw-crossbuild-web": "workspace:*",
+    "excalidraw-crossbuild-lit": "workspace:*",
     "lit": "^3.3.0"
   },
   "devDependencies": {

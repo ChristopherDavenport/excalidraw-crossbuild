@@ -1,7 +1,7 @@
 // The Lit components on one document: an editor and a view that follows it.
-import { init, ExcalidrawDocument } from "excalidraw-mobile";
-import "excalidraw-mobile-lit";
-import type { ExcalidrawEditor, ExcalidrawView } from "excalidraw-mobile-lit";
+import { init, ExcalidrawDocument } from "excalidraw-crossbuild-web";
+import "excalidraw-crossbuild-lit";
+import type { ExcalidrawEditor, ExcalidrawView } from "excalidraw-crossbuild-lit";
 
 declare global {
   interface Window {

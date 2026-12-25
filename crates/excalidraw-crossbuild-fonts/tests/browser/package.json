@@ -1,0 +1,12 @@
+{
+  "name": "excalidraw-crossbuild-fonts-browser-measure",
+  "private": true,
+  "type": "module",
+  "description": "Measures the corpus with canvas measureText in Chromium, WebKit and Firefox",
+  "scripts": {
+    "measure": "node measure.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.55.1"
+  }
+}

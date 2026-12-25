@@ -8,7 +8,7 @@ export default defineConfig({
   server: { fs: { allow: [repo] } },
   // pre-bundling would move the package away from its .wasm, which init()
   // finds next to itself (new URL(..., import.meta.url))
-  optimizeDeps: { exclude: ["excalidraw-mobile"] },
+  optimizeDeps: { exclude: ["excalidraw-crossbuild-web"] },
   build: {
     target: "es2022",
     rollupOptions: {

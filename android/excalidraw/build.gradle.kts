@@ -1,4 +1,4 @@
-// Android library: the generated UniFFI bindings + libexcalidraw_ffi.so per
+// Android library: the generated UniFFI bindings + libexcalidraw_crossbuild_ffi.so per
 // ABI (from scripts/build-android.sh, output in dist/android) + a Canvas
 // renderer for display lists.
 //
@@ -21,7 +21,7 @@ val repoRoot: File = rootDir.parentFile
 val dist = File(repoRoot, "dist/android")
 
 android {
-    namespace = "excalidraw.mobile"
+    namespace = "excalidraw.crossbuild"
     compileSdk = 36
 
     defaultConfig {
@@ -60,7 +60,7 @@ val cargoNdk by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(cargoNdk) }
 
-// androidTest assets: test data from crates/excalidraw-core/tests/data and the
+// androidTest assets: test data from crates/excalidraw-crossbuild-core/tests/data and the
 // render references from :jvm-tests:renderReferences (if generated).
 abstract class TestAssets : DefaultTask() {
     @get:InputDirectory abstract val testData: DirectoryProperty
@@ -85,7 +85,7 @@ abstract class TestAssets : DefaultTask() {
     }
 }
 val testAssets = tasks.register<TestAssets>("androidTestAssets") {
-    testData.set(File(repoRoot, "crates/excalidraw-core/tests/data"))
+    testData.set(File(repoRoot, "crates/excalidraw-crossbuild-core/tests/data"))
     renderRef.set(rootProject.layout.buildDirectory.dir("render-ref"))
     outputs.upToDateWhen { false }
 }

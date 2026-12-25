@@ -1,17 +1,17 @@
 # iOS / Swift
 
-The Swift package `ExcalidrawMobile`: the bindings UniFFI generates from
-`crates/excalidraw-ffi`, the same API as Kotlin and TypeScript, and its
+The Swift package `ExcalidrawCrossbuild`: the bindings UniFFI generates from
+`crates/excalidraw-crossbuild-ffi`, the same API as Kotlin and TypeScript, and its
 tests.
 
 - `Package.swift`:
   - on Linux, links the host build of the library (`target/release`);
-  - on Apple platforms, uses `ExcalidrawFFI.xcframework`, with iOS, iOS Simulator and macOS slices.
+  - on Apple platforms, uses `ExcalidrawCrossbuildFFI.xcframework`, with iOS, iOS Simulator and macOS slices.
 - `generate.sh`: builds the host library and generates the bindings into
   `Sources/` (gitignored).
 - `test.sh`: `generate.sh`, then `swift test`.
-- `Sources/ExcalidrawMobileRendering/` (hand-written; its own target so
-  that `ExcalidrawMobile` holds only the generated bindings): the display
+- `Sources/ExcalidrawCrossbuildUI/` (hand-written; its own target so
+  that `ExcalidrawCrossbuild` holds only the generated bindings): the display
   list renderer, stage 1. `DisplayListTranslator` turns a `DisplayList`
   into platform-neutral `RenderOp`s, following the Android
   `ExcalidrawCanvasRenderer` step by step (frame clip, transform, clip-out,
@@ -40,12 +40,12 @@ tests.
   new label is one undo step). `ExcalidrawEditorView.swift` (UIKit only,
   tested on the simulator) forwards `UITouch`es, draws with `CoreGraphicsRenderer` and
   hosts a `UITextView` for the text being edited.
-  Tests: `Tests/ExcalidrawMobileRenderingTests/`, on Linux too.
-- `Tests/ExcalidrawMobileTests/`:
+  Tests: `Tests/ExcalidrawCrossbuildUITests/`, on Linux too.
+- `Tests/ExcalidrawCrossbuildTests/`:
   - `ApiScenarios.swift`, every scenario of the Kotlin `android/shared-tests/.../ApiScenarios.kt`;
   - a smoke test.
 
-  Keep the scenarios in step with the Kotlin and TypeScript ports (`web/packages/excalidraw-mobile/test/api-scenarios.ts`).
+  Keep the scenarios in step with the Kotlin and TypeScript ports (`web/packages/excalidraw-crossbuild-web/test/api-scenarios.ts`).
 
 ## Linux
 
@@ -61,7 +61,7 @@ ios/test.sh
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
-scripts/build-ios.sh                 # ios/ExcalidrawFFI.xcframework and the bindings
+scripts/build-ios.sh                 # ios/ExcalidrawCrossbuildFFI.xcframework and the bindings
 cd ios && swift test                 # on macOS
 xcodebuild test -scheme <scheme> -destination 'platform=iOS Simulator,name=<iPhone>'
 ```

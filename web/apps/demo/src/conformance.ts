@@ -29,7 +29,7 @@ import {
   type CanvasExport,
   type ImageSource,
   type TextMeasurer,
-} from "excalidraw-mobile";
+} from "excalidraw-crossbuild-web";
 
 /** A pixel differs when a channel differs by more than this from every pixel within RADIUS. */
 export const THRESHOLD = 64;

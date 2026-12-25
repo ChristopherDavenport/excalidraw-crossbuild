@@ -1,15 +1,15 @@
 // Minimal app: opens a bundled .excalidraw file, draws it with
 // ExcalidrawCanvasRenderer, drags the tapped element through the API, saves.
-//   ./gradlew :sample:installDebug && adb shell am start -n excalidraw.mobile.sample/.MainActivity
+//   ./gradlew :sample:installDebug && adb shell am start -n excalidraw.crossbuild.sample/.MainActivity
 plugins {
     id("com.android.application")
 }
 
 android {
-    namespace = "excalidraw.mobile.sample"
+    namespace = "excalidraw.crossbuild.sample"
     compileSdk = 36
     defaultConfig {
-        applicationId = "excalidraw.mobile.sample"
+        applicationId = "excalidraw.crossbuild.sample"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

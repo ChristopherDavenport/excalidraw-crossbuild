@@ -1,6 +1,6 @@
 // Timing of the operations an app does per frame or per gesture on a large
 // scene, the web counterpart of Android's PerfTest
-// (android/excalidraw/src/androidTest/kotlin/excalidraw/mobile/PerfTest.kt):
+// (android/excalidraw/src/androidTest/kotlin/excalidraw/crossbuild/PerfTest.kt):
 // the same scene, the same labels, medians of RUNS runs after a warm-up.
 // Publishes `window.perfResults` and `window.perfDone` for
 // tests/perf.spec.ts (PERF=1 pnpm exec playwright test perf).
@@ -27,11 +27,11 @@ import {
   type Bounds,
   type DisplayList,
   type ExcalidrawDocumentLike,
-} from "excalidraw-mobile";
+} from "excalidraw-crossbuild-web";
 // The generated bindings' converters, which the package does not re-export:
 // pure JavaScript (no WebAssembly), the same code the package's bundle lifts
 // a display list with. Used to time the lift alone ("displayList lift only").
-import generated from "../../../packages/excalidraw-mobile/src/generated/excalidraw_ffi";
+import generated from "../../../packages/excalidraw-crossbuild-web/src/generated/excalidraw_crossbuild_ffi";
 
 export interface PerfStat {
   medianMs: number;

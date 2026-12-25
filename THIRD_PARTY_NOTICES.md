@@ -1,17 +1,17 @@
 # Third-party notices
 
-excalidraw-mobile ports code from the projects below, and its tests use data
+excalidraw-crossbuild ports code from the projects below, and its tests use data
 from some of them. Their licences require these notices to be kept with
 copies of the code. The bundled fonts and their licences are listed in
-[crates/excalidraw-fonts/README.md](crates/excalidraw-fonts/README.md) and
-`crates/excalidraw-fonts/LICENSES/`. The Obsidian test drawings are listed in
-[crates/excalidraw-core/tests/data/obsidian/SOURCES.md](crates/excalidraw-core/tests/data/obsidian/SOURCES.md).
+[crates/excalidraw-crossbuild-fonts/README.md](crates/excalidraw-crossbuild-fonts/README.md) and
+`crates/excalidraw-crossbuild-fonts/LICENSES/`. The Obsidian test drawings are listed in
+[crates/excalidraw-crossbuild-core/tests/data/obsidian/SOURCES.md](crates/excalidraw-crossbuild-core/tests/data/obsidian/SOURCES.md).
 
 ## MIT-licensed sources
 
 | Project | Copyright | Used for |
 |---|---|---|
-| [Excalidraw](https://github.com/excalidraw/excalidraw), including its `sloppy` (roughjs fork) and `laser-pointer` packages | Copyright (c) 2020 Excalidraw | most of `excalidraw-core` is a port; in `web/`, the bitmap cache of `canvas-renderer.ts` (`renderElement.ts`) and the Lit editor's text editor, gestures and cursors (`textWysiwyg.tsx`, `App.tsx`, `resizeTest.ts`); the `golden/` harness runs it; test fixtures in `crates/excalidraw-core/tests/data/embed/` and `tests/data/library/` |
+| [Excalidraw](https://github.com/excalidraw/excalidraw), including its `sloppy` (roughjs fork) and `laser-pointer` packages | Copyright (c) 2020 Excalidraw | most of `excalidraw-crossbuild-core` is a port; in `web/`, the bitmap cache of `canvas-renderer.ts` (`renderElement.ts`) and the Lit editor's text editor, gestures and cursors (`textWysiwyg.tsx`, `App.tsx`, `resizeTest.ts`); the `golden/` harness runs it; test fixtures in `crates/excalidraw-crossbuild-core/tests/data/embed/` and `tests/data/library/` |
 | [roughjs](https://github.com/rough-stuff/rough) | Copyright (c) 2019 Preet Shihn | `rough/` (via Excalidraw's fork) |
 | [points-on-curve](https://github.com/pshihn/bezier-points) | Copyright (c) 2020 Preet Shihn | `rough/` |
 | [points-on-path](https://github.com/pshihn/points-on-path) | Copyright (c) 2020 Preet Shihn | `rough/` |
@@ -91,7 +91,7 @@ functions as V8 vendors them (`src/base/ieee754.cc`).
 
 ## Libraries linked into the binaries (MPL-2.0)
 
-The built libraries (`libexcalidraw_ffi.so`, the iOS framework, `excalidraw_ffi.wasm`) and the generated bindings contain code from these libraries, used unmodified. Their source is available where they are published:
+The built libraries (`libexcalidraw_crossbuild_ffi.so`, the iOS framework, `excalidraw_crossbuild_ffi.wasm`) and the generated bindings contain code from these libraries, used unmodified. Their source is available where they are published:
 
 - [UniFFI](https://github.com/mozilla/uniffi-rs) (Mozilla, MPL-2.0): the scaffolding in every build and the generated Kotlin and Swift.
 - [uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native) (MPL-2.0): `uniffi-runtime-wasm` in the `.wasm`, the generated TypeScript, and the npm runtime packages `@ubjs/core` and `@ubjs/wasm` the web package depends on.

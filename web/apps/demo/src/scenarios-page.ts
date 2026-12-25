@@ -1,8 +1,8 @@
-// Runs the shared API scenarios (web/packages/excalidraw-mobile/test/api-scenarios.ts)
+// Runs the shared API scenarios (web/packages/excalidraw-crossbuild-web/test/api-scenarios.ts)
 // in the browser, and publishes the results on `window.scenarios` for the
 // Playwright tests.
-import { init } from "excalidraw-mobile";
-import { apiScenarios } from "../../../packages/excalidraw-mobile/test/api-scenarios";
+import { init } from "excalidraw-crossbuild-web";
+import { apiScenarios } from "../../../packages/excalidraw-crossbuild-web/test/api-scenarios";
 
 declare global {
   interface Window {
@@ -10,9 +10,9 @@ declare global {
   }
 }
 
-// crates/excalidraw-core/tests/data, as URLs the dev server and the build serve
-const prefix = "../../../../crates/excalidraw-core/tests/data/";
-const files = import.meta.glob("../../../../crates/excalidraw-core/tests/data/**/*", {
+// crates/excalidraw-crossbuild-core/tests/data, as URLs the dev server and the build serve
+const prefix = "../../../../crates/excalidraw-crossbuild-core/tests/data/";
+const files = import.meta.glob("../../../../crates/excalidraw-crossbuild-core/tests/data/**/*", {
   query: "?url",
   import: "default",
   eager: true,

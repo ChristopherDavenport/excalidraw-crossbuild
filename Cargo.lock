@@ -234,7 +234,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "excalidraw-core"
+name = "excalidraw-crossbuild-core"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -250,12 +250,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "excalidraw-ffi"
+name = "excalidraw-crossbuild-ffi"
 version = "0.1.0"
 dependencies = [
  "base64",
- "excalidraw-core",
- "excalidraw-fonts",
+ "excalidraw-crossbuild-core",
+ "excalidraw-crossbuild-fonts",
  "serde_json",
  "thiserror",
  "uniffi",
@@ -263,10 +263,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "excalidraw-fonts"
+name = "excalidraw-crossbuild-fonts"
 version = "0.1.0"
 dependencies = [
- "excalidraw-core",
+ "excalidraw-crossbuild-core",
  "rustybuzz",
  "self_cell",
  "serde",

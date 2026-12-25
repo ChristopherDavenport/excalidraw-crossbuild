@@ -41,7 +41,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Clippy on the code only WebAssembly has
-        run: cargo clippy --locked --target wasm32-unknown-unknown -p excalidraw-core -p excalidraw-ffi --lib -- -D warnings
+        run: cargo clippy --locked --target wasm32-unknown-unknown -p excalidraw-crossbuild-core -p excalidraw-crossbuild-ffi --lib -- -D warnings
       - run: cargo test --locked --workspace --no-fail-fast
 
   web:
@@ -68,7 +68,7 @@ jobs:
       - name: Build the packages
         run: scripts/build-web.sh
       - name: Tests in Node.js
-        working-directory: web/packages/excalidraw-mobile
+        working-directory: web/packages/excalidraw-crossbuild-web
         run: pnpm test
       - name: Install the browsers
         working-directory: web/apps/demo

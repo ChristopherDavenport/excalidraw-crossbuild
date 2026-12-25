@@ -1,7 +1,7 @@
 // A fresh app using the packed packages as a user would.
-import { ExcalidrawDocument, init } from "excalidraw-mobile";
-import "excalidraw-mobile-lit";
-import type { ExcalidrawEditor } from "excalidraw-mobile-lit";
+import { ExcalidrawDocument, init } from "excalidraw-crossbuild-web";
+import "excalidraw-crossbuild-lit";
+import type { ExcalidrawEditor } from "excalidraw-crossbuild-lit";
 
 declare global {
   interface Window {
