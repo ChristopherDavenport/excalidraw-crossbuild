@@ -2,7 +2,7 @@
 
 The state of the project and what comes next, for picking the work up in a new session. Read `AGENTS.md` (porting rules) and `README.md` (status, API, verification) first. This file holds what those don't: decisions taken, the roadmap, known gaps, and practical lessons.
 
-Last updated: 2026-12-24, with the first green Swift CI run (`1dc7588`).
+Last updated: 2026-12-24, with the Swift CI running and the iOS drawing code tested in it.
 
 ## Where things stand
 
@@ -123,7 +123,7 @@ Checks after drag performance stage 1:
      - **Left:** the repository URL (`package.json` has `https://github.com/christopherdavenport/excalidraw-mobile`, unconfirmed), the names and the version, `publishConfig`/provenance, and the publish itself.
 - **2026-12-09: not releasing yet.** The user asked to commit the packaging work (`6a04095`) and then "run down all of" the open items, in this order:
   1. ~~The API gaps~~ (done; see "API gaps (done)").
-  2. iOS: the renderer and editor are written and compile in CI, which is green since 2026-12-24. Left: tests that run the Apple-only code, and the sample app.
+  2. iOS: the renderer and editor are written and tested in CI (2026-12-24). Left: the sample app.
   3. ~~The selection tool's missing features~~ (done; see "Selection tool, item 3"): Alt-drag duplication, the lasso, the arrows' focus-point handles and label dragging, cropping, grid and object snapping for drags.
   4. ~~Smaller items~~ (done 2026-12-09): history sharing unchanged elements, library thumbnails, Obsidian CRLF, SVG font inlining; see "Smaller items (done)".
   5. Pre-release checks: OFL reserved names (renamed for now; **the final decision is open, before release**, see "Known gaps"), and Safari measurement (needs a Mac).
@@ -563,7 +563,7 @@ The gaps the Android and acceptance tests found, closed on 2026-12-09:
 - **Golden drives selection drags now** (`drag_selection`/`drop_selection` in `tests/golden.rs`). Upstream's `scene.mutateElement` and `replaceAllElements` draw a scene nonce (`triggerUpdate`) on each change: `drag_selected_elements_in_scene(.., inform_mutation: true, ..)` and the drag pointer-up (`trigger_update` after `update_frame_membership_after_drag`, in the FFI and golden) reproduce it. Draw-exact comparison needs `"recordDrawing": true` (the runner with the store, whose deltas draw too). Case: `app-selection-alt-duplicate`.
 - Lesson, again: when nonces drift, log upstream's draws with stack traces (instrument `random.ts`, a step marker in the copied harness, a scratch `GOLDEN_DIR`), log ours the same way (a temporary `eprintln!` in `DeterministicEnv::random_integer`), and line the two up. Both are reverted after.
 
-## Native editors (Android done, iOS compiled but its drawing untested): how they fit together
+## Native editors (done): how they fit together
 
 The user asked for native parity with the web Lit editor (2026-12-09).
 - **Android library** (`android/excalidraw`):
@@ -580,7 +580,7 @@ The user asked for native parity with the web Lit editor (2026-12-09).
     - No instrumented tests for the view.
 - **iOS** (`ios/Sources/ExcalidrawMobileRendering`, a second library product):
   - Platform-neutral code, tested on Linux: `CssColor`, `RenderOperations` (display list → `RenderOp`s, following `ExcalidrawCanvasRenderer.kt`), `OverlayOperations`, `EditorInput`, `EditorController` (input → document, view transform, `renderOperations`), `TextEditSession`.
-  - Apple-only code, **compiled in CI but run by no test**: `CoreGraphicsRenderer`, `AppleResources` (bundled fonts with CoreText, images with ImageIO) and `ExcalidrawEditorView` (UIKit). Expect fixes once something draws with it.
+  - Apple-only code, tested in CI (`CoreGraphicsRendererTests` on bitmaps, macOS and simulator; `ExcalidrawEditorViewTests` on the simulator): `CoreGraphicsRenderer`, `AppleResources` (bundled fonts with CoreText, images with ImageIO) and `ExcalidrawEditorView` (UIKit). Fonts are made from their data, never found by name: a family's subsets share one PostScript name, and the renamed fonts don't carry their CSS name (the first tests found most text drawn in Helvetica). `BundledFonts.attributed` picks each character's face by unicode-range. Not tested: real touches, the keyboard and focus, right-to-left text.
   - No bitmap caching yet: it redraws the culled display list each frame.
 
 ## Smaller items (done): how they fit together
@@ -597,7 +597,7 @@ The README's "Not yet supported" section is the user-facing list. Beyond it:
 - **API gaps found by the Android and acceptance tests:** all closed on 2026-12-09 (see "API gaps (done)").
 - **TypeScript defaults (fixed):** ubrn's generated `*Like` interfaces dropped UniFFI default arguments; `web/packages/excalidraw-mobile/scripts/fix-interface-defaults.mjs`, run by `pnpm generate`, makes them optional as in the classes. Remove it once ubrn does this itself.
 - **History performance:** a commit shares unchanged elements (same id, version and versionNonce) with the previous snapshot, as upstream does, and deep-copies only the changed ones (`elements_map_shared` in `history/store.rs`). Bench `history_commit` (2,000 elements, one strokeColor edit, medians): `update_element` 1.72 → ~1.0 ms; `Store::commit` of an unchanged scene 1.27 → 0.44 ms. What's left is O(n) key/Arc map building and id lookups.
-- **iOS:** the Swift API and the renderer's and editor's platform-neutral parts are tested on Linux, macOS and an iOS Simulator in CI. The CoreGraphics/UIKit code compiles there, but no test runs it. There is no iOS sample app.
+- **iOS:** the Swift API and the renderer's and editor's platform-neutral parts are tested on Linux, macOS and an iOS Simulator in CI. The CoreGraphics/UIKit code is tested there too (see "Native editors"). There is no iOS sample app.
 - **Fonts:**
   - Safari was not measured, only Playwright's WebKit on Linux.
   - **OFL reserved font names (follow up before release):** Lilita One and Cascadia Code are subsets that kept their reserved names. As a stopgap (user, 2026-12-09: "rename subset for now"), build.rs renames the built files to "Excalidraw Mobile Heading" / "Excalidraw Mobile Code"; the CSS identifiers stay upstream's. Before release, decide: keep the renames, ship the unmodified originals, or get permission; see `crates/excalidraw-fonts/README.md`, "Reserved Font Names".

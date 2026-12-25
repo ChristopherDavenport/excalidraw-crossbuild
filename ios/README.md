@@ -18,13 +18,14 @@ tests.
   opacity layer, paths, aligned text, images and crops, frame-name labels
   cut by `fitFrameName`); `CssColor` ports `CssColor.kt`.
   `CoreGraphicsRenderer.swift` maps the operations onto a `CGContext`; it
-  only compiles on Apple platforms (CI builds it; no test runs it yet).
+  only compiles on Apple platforms, where its tests look at bitmaps.
   Stage 2: `OverlayOperations` turns the editor overlays (selection
   borders and box, transform handles, rubber band, lasso, snap lines, focus
   points, crop marks and the faded uncropped image, line-editor points)
   into `RenderOp`s, a port of the Android `ExcalidrawOverlayRenderer` and
-  `OverlayGeometry`; `AppleResources.swift` (Apple only, compiled in CI, no tests)
-  registers the bundled fonts with CoreText (`BundledFonts`) and decodes
+  `OverlayGeometry`; `AppleResources.swift` (Apple only)
+  makes CTFonts of the bundled fonts and picks each character's face by
+  its unicode-range, as a browser does (`BundledFonts`), and decodes
   scene images with ImageIO (`SceneImages`). Stage 3, the editor:
   `EditorController` (platform-neutral) owns the document, the view
   transform and the tool, takes abstract touches (`EditorTouch`: id, view
@@ -37,7 +38,7 @@ tests.
   `EditorInput` (`EditorInput.swift`). `TextEditSession` ports the web
   text editor (`text-editor.ts`): the edit box, style and commit rules (a
   new label is one undo step). `ExcalidrawEditorView.swift` (UIKit only,
-  compiled in CI, no tests) forwards `UITouch`es, draws with `CoreGraphicsRenderer` and
+  tested on the simulator) forwards `UITouch`es, draws with `CoreGraphicsRenderer` and
   hosts a `UITextView` for the text being edited.
   Tests: `Tests/ExcalidrawMobileRenderingTests/`, on Linux too.
 - `Tests/ExcalidrawMobileTests/`:
@@ -70,10 +71,8 @@ XCFramework, `swift test` and the iOS Simulator.
 
 ## Not yet
 
-- tests that run the Apple-only code: `CoreGraphicsRenderer`,
-  `BundledFonts`, `SceneImages` and `ExcalidrawEditorView` compile in CI,
-  but nothing draws with them yet. The editor's logic (`EditorController`,
-  `TextEditSession`) is tested on every platform;
+- real `UITouch`es, the keyboard and focus in a test (the editor view's
+  tests call its controller and delegate methods), and right-to-left text;
 - the drawing caches of the Android renderer, PNG export, a render
   comparison and a sample app;
 - distribution: an app can't depend on this package from git yet, since the
